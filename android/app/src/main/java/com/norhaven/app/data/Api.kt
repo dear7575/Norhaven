@@ -1,0 +1,350 @@
+package com.norhaven.app.data
+
+import com.norhaven.app.notify.PushTarget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
+import okhttp3.Call
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.io.OutputStream
+import java.net.URLEncoder
+import java.time.ZoneOffset
+import java.util.concurrent.TimeUnit
+
+data class Session(val baseUrl: String, val password: String) {
+    val host get() = baseUrl.toHttpUrlOrNull()?.host ?: baseUrl
+}
+
+/** 服务器返回的错误，[message] 可直接显示给用户。 */
+class ApiException(val code: Int, message: String) : IOException(message)
+
+/**
+ * 整理用户输入的服务器地址，只保留协议、域名和端口。
+ * 密码随每次请求发送，因此正式版只接受 https。
+ */
+fun normalizeServer(input: String, allowHttp: Boolean): String? {
+    val raw = input.trim().ifEmpty { return null }
+    val url = (if ("://" in raw) raw else "https://$raw").toHttpUrlOrNull() ?: return null
+    if (!url.isHttps && !allowHttp) return null
+    return HttpUrl.Builder().scheme(url.scheme).host(url.host).port(url.port).build().toString().trimEnd('/')
+}
+
+class Api(private val session: Session) {
+
+    /** 登录前确认地址后面是 Norhaven 服务器，密码也正确。 */
+    suspend fun check() {
+        val fine = try {
+            call("GET", "/api/server") { it.optString("name") == "Norhaven" }
+        } catch (error: ApiException) {
+            // 密码不对和服务器出错照原样提示，其余说明那里是别的网站。
+            if (error.code == 401 || error.code == 429 || error.code >= 500) throw error
+            false
+        }
+        if (!fine) throw ApiException(0, NOT_NORHAVEN)
+    }
+
+    // ---------- 服务器设置 ----------
+
+    suspend fun network(): NetworkSettings = call("GET", "/api/system/network-settings") { it.toNetwork() }
+
+    suspend fun save(value: NetworkSettings): NetworkSettings = call("PUT", "/api/system/network-settings", body = value.toBody()) { it.toNetwork() }
+
+    suspend fun telegram(): TelegramSettings = call("GET", "/api/telegram/settings") { it.toTelegram() }
+
+    /** [token] 为空时保留原来的 Token。 */
+    suspend fun saveTelegram(value: TelegramSettings, token: String): TelegramSettings = call("PUT", "/api/telegram/settings", body = value.toBody(token)) { it.toTelegram() }
+
+    suspend fun sendTelegram(text: String) {
+        call("POST", "/api/telegram/send", body = JSONObject().put("text", text)) {}
+    }
+
+    // ---------- 服务和通知 ----------
+
+    /** 接入的服务和它们的节点。 */
+    suspend fun hubOverview(): Overview = call("GET", "/api/hub/overview") { body ->
+        Overview(body.getJSONArray("items").mapObjects { it.toHubService() }, body.optBoolean("encryption"))
+    }
+
+    /** 用账号或密钥登录服务；[id] 不为空时重新登录已有的服务。 */
+    suspend fun loginService(id: String?, form: LoginForm): LoginReply = call(
+        "POST", "/api/hub/services/login",
+        body = JSONObject().put("id", id ?: JSONObject.NULL).put("kind", form.kind).put("name", form.name.trim()).put("baseUrl", form.url.trim())
+            .put("account", form.account.trim()).put("password", form.password).put("token", form.token.trim())
+            .apply { if (form.shareUrl != null) put("shareUrl", form.shareUrl.trim()) },
+    ) { it.toLoginReply() }
+
+    suspend fun enterServiceCode(ticket: String, code: String): LoginReply =
+        call("POST", "/api/hub/services/login/${segment(ticket)}", body = JSONObject().put("code", code.trim())) { it.toLoginReply() }
+
+    suspend fun serviceActions(id: String): List<ServiceAction> =
+        call("GET", "/api/hub/services/${segment(id)}/actions") { body -> body.getJSONArray("items").mapObjects { it.toServiceAction() } }
+
+    /** 调用服务自己的接口，登录信息由服务器带上；[path] 里的名称要先编码，[body] 是 JSON 对象或列表。较慢的操作会等到完成。 */
+    suspend fun outside(id: String, method: String, path: String, body: Any? = null, query: Map<String, String?> = emptyMap()): Any? {
+        var reply = call(method, "/api/hub/services/${segment(id)}/api/$path", query, body ?: if (method == "PUT" || method == "PATCH") JSONObject() else null) { it }
+        while (reply.has("job")) {
+            val job = reply.getString("job")
+            reply = call("GET", "/api/hub/jobs/${segment(job)}") { it }
+        }
+        return reply.opt("data")
+    }
+
+    /** 验证能否连上，返回读到的节点数。 */
+    suspend fun testService(url: String, secret: String): Int = call("POST", "/api/hub/services/test", body = service(url, secret)) { it.getInt("nodes") }
+
+    /** [id] 为空时新建；[secret] 为 null 时保留原来的密钥。 */
+    suspend fun saveService(id: String?, name: String, url: String, secret: String?): HubService {
+        val body = service(url, secret).put("name", name.trim())
+        return if (id == null) call("POST", "/api/hub/services", body = body) { it.toHubService() }
+        else call("PUT", "/api/hub/services/${segment(id)}", body = body) { it.toHubService() }
+    }
+
+    private fun service(url: String, secret: String?) = JSONObject().put("baseUrl", url.trim()).apply { if (secret != null) put("secret", secret.trim()) }
+
+    /** 停用后服务器不再读取它，也不提醒。 */
+    suspend fun enableService(id: String, on: Boolean) {
+        call("PATCH", "/api/hub/services/${segment(id)}", body = JSONObject().put("enabled", on)) {}
+    }
+
+    suspend fun deleteService(id: String) {
+        call("DELETE", "/api/hub/services/${segment(id)}") {}
+    }
+
+    suspend fun nodeHistory(node: Node, hours: Int): NodeHistory =
+        call("GET", "/api/hub/services/${segment(node.serviceId)}/nodes/${segment(node.id)}/history", mapOf("hours" to "$hours")) { it.toHistory() }
+
+    /** [after] 只取编号更大的通知，用来补上没推送到的。 */
+    suspend fun notices(limit: Int, offset: Int = 0, after: Long? = null, unread: Boolean = false, alert: Boolean = false, sourceId: String? = null, keyword: String = "", mails: Boolean = false): NoticePage =
+        call("GET", "/api/notices", mapOf(
+            "limit" to "$limit",
+            "offset" to "$offset",
+            "after" to after?.toString(),
+            "unread" to if (unread) "true" else null,
+            "alert" to if (alert) "true" else null,
+            "sourceId" to sourceId,
+            "keyword" to keyword.trim().ifEmpty { null },
+            "mails" to if (mails) "true" else null,
+        )) { body -> NoticePage(body.getJSONArray("items").mapObjects { it.toNotice() }, body.optInt("total"), body.optInt("unread")) }
+
+    /** 标记已读；两项都为空时表示全部，返回标记的条数。 */
+    suspend fun readNotices(id: Long? = null, sourceId: String? = null): Int =
+        call("POST", "/api/notices/read", body = JSONObject().put("id", id ?: JSONObject.NULL).put("sourceId", sourceId ?: JSONObject.NULL)) { it.optInt("updated") }
+
+    suspend fun deleteNotice(id: Long) {
+        call("DELETE", "/api/notices/$id") {}
+    }
+
+    suspend fun noticeSources(): List<NoticeSource> = call("GET", "/api/notice-sources") { body -> body.getJSONArray("items").mapObjects { it.toNoticeSource() } }
+
+    suspend fun addSource(name: String): NoticeSource = call("POST", "/api/notice-sources", body = JSONObject().put("name", name.trim())) { it.toNoticeSource() }
+
+    suspend fun saveSource(value: NoticeSource): NoticeSource = call(
+        "PATCH", "/api/notice-sources/${segment(value.id)}",
+        body = JSONObject().put("name", value.name).put("level", value.level.value).put("forwardTelegram", value.telegram).put("nightMute", value.nightMute)
+            .apply { if (value.chatId != null) put("chatId", value.chatId) },
+    ) { it.toNoticeSource() }
+
+    /** 停用后脚本照常能发，但服务器不保存也不提醒。 */
+    suspend fun enableSource(id: String, on: Boolean): NoticeSource =
+        call("PATCH", "/api/notice-sources/${segment(id)}", body = JSONObject().put("enabled", on)) { it.toNoticeSource() }
+
+    /** 打开脚本的菜单首页。 */
+    suspend fun openMenu(id: String): MenuReply = call("POST", "/api/notice-sources/${segment(id)}/menu", body = JSONObject()) { it.toMenuReply() }
+
+    /** 按下页面上的按钮。 */
+    suspend fun pressMenu(id: String, messageId: Long, data: String): MenuReply =
+        call("POST", "/api/notice-sources/${segment(id)}/menu", body = JSONObject().put("messageId", messageId).put("data", data)) { it.toMenuReply() }
+
+    /** 页面的最新内容，服务器已经不记得时为空。 */
+    suspend fun menuPage(id: String, messageId: Long): MenuPage? = call("GET", "/api/notice-sources/${segment(id)}/menu/$messageId") { it.toMenuReply().page }
+
+    suspend fun renewToken(id: String): NoticeSource = call("POST", "/api/notice-sources/${segment(id)}/token") { it.toNoticeSource() }
+
+    suspend fun testSource(id: String) {
+        call("POST", "/api/notice-sources/${segment(id)}/test") {}
+    }
+
+    suspend fun deleteSource(id: String) {
+        call("DELETE", "/api/notice-sources/${segment(id)}") {}
+    }
+
+    /** 服务器推送用的公钥，申请推送地址时需要。 */
+    suspend fun pushKey(): String = call("GET", "/api/push") { it.getString("publicKey") }
+
+    suspend fun pushDevices(): List<PushDevice> = call("GET", "/api/push") { body ->
+        body.getJSONArray("devices").mapObjects {
+            PushDevice(it.getString("id"), it.getString("label"), parseTime(it.text("createdAt"), ZoneOffset.UTC), parseTime(it.text("lastSentAt"), ZoneOffset.UTC))
+        }
+    }
+
+    /** 登记这台手机，返回设备编号。 */
+    suspend fun savePush(target: PushTarget, label: String): String {
+        val keys = JSONObject().put("p256dh", target.publicKey).put("auth", target.auth)
+        val body = JSONObject().put("endpoint", target.url).put("keys", keys).put("label", label)
+        return call("POST", "/api/push/subscriptions", body = body) { it.getString("id") }
+    }
+
+    suspend fun deletePush(id: String) {
+        call("DELETE", "/api/push/subscriptions/$id") {}
+    }
+
+    /** 让服务器立即推送一条测试消息；服务器连不上推送服务时会抛出带原因的异常。 */
+    suspend fun testPush(id: String) {
+        call("POST", "/api/push/subscriptions/$id/test", body = JSONObject()) {}
+    }
+
+    /** 下载邮件里的附件。 */
+    suspend fun downloadFile(service: String, mail: String, file: String, target: OutputStream) = onIo {
+        execute(slow.newCall(request("GET", url("/api/hub/services/${segment(service)}/files/${segment(mail)}/${segment(file)}")))).use { it.body.byteStream().copyTo(target) }
+        Unit
+    }
+
+    /**
+     * 与服务器保持连接，直到断开。会阻塞当前线程，调用 [Call.cancel] 可提前结束。
+     *
+     * [onRead] 通知在别处被读过；参数为 null 表示不止一条。
+     * [onChange] 收到新通知或状态变化。
+     */
+    fun listen(onCall: (Call) -> Unit, onOpen: () -> Unit, onRead: (id: Long?) -> Unit = {}, onChange: () -> Unit) {
+        val call = stream.newCall(request("GET", url("/api/events")))
+        onCall(call)
+        execute(call).use { response ->
+            onOpen()
+            val source = response.body.source()
+            while (true) {
+                val line = source.readUtf8Line() ?: return
+                if (!line.startsWith("data:")) continue
+                val data = runCatching { JSONObject(line.removePrefix("data:").trim()) }.getOrNull() ?: continue
+                if (data.optString("type") == "notice_read") onRead(data.optJSONObject("data")?.optLong("noticeId")?.takeIf { it > 0 })
+                onChange()
+            }
+        }
+    }
+
+    private suspend fun <T> call(
+        method: String,
+        path: String,
+        query: Map<String, String?> = emptyMap(),
+        body: Any? = null,
+        client: OkHttpClient = slow,
+        parse: (JSONObject) -> T,
+    ): T = onIo {
+        read(client, request(method, url(path) { query.forEach { (key, value) -> if (value != null) addQueryParameter(key, value) } }, body), parse)
+    }
+
+    private fun <T> read(client: OkHttpClient, request: Request, parse: (JSONObject) -> T): T = execute(client.newCall(request)).use { response ->
+        try {
+            parse(JSONObject(response.body.string()))
+        } catch (_: JSONException) {
+            throw ApiException(response.code, NOT_NORHAVEN)
+        }
+    }
+
+    private fun url(path: String, block: HttpUrl.Builder.() -> Unit = {}): HttpUrl =
+        (session.baseUrl + path).toHttpUrlOrNull()?.newBuilder()?.apply(block)?.build()
+            ?: throw ApiException(0, "服务器地址无效")
+
+    private fun request(method: String, url: HttpUrl, body: Any? = null): Request = Request.Builder()
+        .url(url)
+        .header("x-admin-password", session.password)
+        .method(method, (body ?: if (method == "POST") JSONObject() else null)?.toString()?.toRequestBody(JSON))
+        .build()
+
+    private fun execute(call: Call): Response {
+        val response = call.execute()
+        if (response.isSuccessful) return response
+        response.use {
+            val body = runCatching { JSONObject(it.body.string()) }.getOrNull()
+            val detail = body?.opt("error") as? String
+            throw ApiException(it.code, when {
+                it.code == 401 -> "密码不正确"
+                it.code == 503 && detail == "backend unavailable" -> "服务器正在启动或暂时不可用，请稍后再试"
+                it.code == 422 || detail == "invalid input" -> invalid((body?.optJSONArray("detail") ?: body?.optJSONArray("details"))?.optJSONObject(0))
+                !detail.isNullOrBlank() -> detail
+                else -> "服务器返回错误（${it.code}）"
+            })
+        }
+    }
+
+    companion object {
+        private val JSON = "application/json".toMediaType()
+
+        // 不跟随跳转，避免把密码带到其他网站。
+        private val base = OkHttpClient.Builder()
+            .followRedirects(false)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .build()
+
+        // 同步邮箱、生成地址要等上游响应，读取时间放宽。
+        private val slow = base.newBuilder().readTimeout(90, TimeUnit.SECONDS).build()
+
+        // 服务器每 50 秒发一次心跳，两次都没收到就视为连接已断。
+        private val stream = base.newBuilder().readTimeout(110, TimeUnit.SECONDS).build()
+
+        private suspend fun <T> onIo(block: () -> T): T = try {
+            runInterruptible(Dispatchers.IO, block)
+        } catch (error: IOException) {
+            // 主动取消请求也会抛出网络异常，此时应按取消处理，不能提示连接失败。
+            currentCoroutineContext().ensureActive()
+            throw error
+        }
+    }
+}
+
+/** 服务器校验没有通过的那一项；没有中文说明时按字段给出提示。 */
+private fun invalid(detail: JSONObject?): String {
+    val message = detail?.optString("msg").orEmpty().removePrefix("Value error, ")
+    if (message.any { it.code > 0x2E80 }) return message
+    val field = detail?.optJSONArray("loc")?.let { loc -> (0 until loc.length()).map { loc.optString(it) } }.orEmpty()
+    return when {
+        "proxyUrl" in field -> "代理地址格式不正确，要以 http:// 或 https:// 开头"
+        "baseUrl" in field || "webhookBaseUrl" in field -> "地址格式不正确，要以 http:// 或 https:// 开头"
+        field.any { it == "to" || it == "cc" || it == "bcc" } -> "收件地址格式不正确"
+        "token" in field || "botToken" in field -> "Token 格式不正确"
+        else -> "填写的内容不符合要求，请检查后重试"
+    }
+}
+
+/** 把异常转成能看懂的提示。 */
+fun Throwable.readable(): String = when (this) {
+    is ApiException -> message.orEmpty()
+    is java.net.UnknownHostException -> "找不到服务器，请检查地址和网络"
+    is java.net.SocketTimeoutException -> "服务器响应超时，请稍后再试"
+    is javax.net.ssl.SSLException -> "无法建立安全连接，请检查服务器的 HTTPS 证书"
+    is IOException -> "连接不上服务器，请检查网络"
+    else -> message ?: "操作失败"
+}
+
+const val NOT_NORHAVEN = "这不是 Norhaven 服务器的地址"
+
+internal fun NetworkSettings.toBody() = JSONObject().put("proxyUrl", proxy).put("timeoutMs", timeoutMs)
+
+internal fun JSONObject.toNetwork() = NetworkSettings(text("proxyUrl").orEmpty(), getInt("timeoutMs"))
+
+internal fun TelegramSettings.toBody(token: String): JSONObject {
+    val body = JSONObject().put("enabled", enabled).put("chatId", chatId.trim())
+    if (mail != null) body.put("messageFormat", if (mail.html) "html" else "plain").put("webhookBaseUrl", mail.webhook.trim())
+    if (token.isNotBlank()) body.put("botToken", token.trim())
+    return body
+}
+
+internal fun JSONObject.toTelegram() = TelegramSettings(
+    enabled = optBoolean("enabled"),
+    chatId = text("chatId").orEmpty(),
+    tokenPreview = text("botTokenPreview"),
+    hasToken = optBoolean("hasBotToken"),
+    mail = if (has("messageFormat")) TelegramMail(text("messageFormat") != "plain", text("webhookBaseUrl").orEmpty(), optBoolean("commandsInstalled")) else null,
+)
+
+/** 编码网址路径里的一段。 */
+fun segment(id: String): String = URLEncoder.encode(id, "UTF-8").replace("+", "%20")
