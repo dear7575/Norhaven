@@ -57,12 +57,13 @@ fun ServicePage(model: AppModel, onBack: () -> Unit) {
     val kind = remember { found?.kind ?: model.hub.newKind.ifEmpty { Module.KOMARI } }
     var code by remember { mutableStateOf<Pair<LoginForm, LoginReply>?>(null) }
     Nested(model, code?.first, { code = null }, { modifier ->
-        PageFrame(old?.name ?: "添加 ${SERVICES[kind]?.label.orEmpty()}", onBack, modifier) {
+        PageFrame(old?.name ?: if (kind == HubService.MAIL) "添加邮件" else "添加 ${SERVICES[kind]?.label.orEmpty()}", onBack, modifier) {
             block(14.dp) {
                 when (kind) {
                     "komari" -> KomariAccess(model, old, onBack) { form, reply -> code = form to reply }
                     "substore" -> StoreLogin(model, old, onBack)
                     "mailpit" -> MailpitLogin(model, old, onBack)
+                    HubService.MAIL -> MailLogin(model, old, onBack)
                     else -> AccountForm(model, old, kind, onBack) { form, reply -> code = form to reply }
                 }
             }
@@ -116,7 +117,7 @@ private fun AddressField(title: String, value: String, hint: String, onChange: (
 @Composable
 private fun StoreLogin(model: AppModel, old: HubService?, onBack: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     val ready = model.hub.encryption
-    if (ready != true) EncryptionCard(model, old = ready == null)
+    if (ready == false) EncryptionCard(model)
     var name by rememberSaveable { mutableStateOf(old?.name ?: "Sub-Store") }
     var url by remember { mutableStateOf("") }
     val saved = old?.shareUrl?.takeIf { it != old.baseUrl }.orEmpty()
@@ -148,7 +149,7 @@ private fun StoreLogin(model: AppModel, old: HubService?, onBack: () -> Unit) = 
 private fun MailpitLogin(model: AppModel, old: HubService?, onBack: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     val ready = model.hub.encryption
     if (old == null) Card { CardRow("Mailpit", "连接你自己的 Mailpit", { IconTile(Glyph.Tray, Hue.AMBER, 38.dp) }) }
-    if (ready != true) EncryptionCard(model, old = ready == null)
+    if (ready == false) EncryptionCard(model)
     var name by rememberSaveable { mutableStateOf(old?.name ?: "Mailpit") }
     var url by rememberSaveable { mutableStateOf(old?.baseUrl.orEmpty()) }
     var account by rememberSaveable { mutableStateOf(old?.account.orEmpty()) }
@@ -173,6 +174,38 @@ private fun MailpitLogin(model: AppModel, old: HubService?, onBack: () -> Unit) 
 
 private const val MAILPIT_NOTE = "地址填 Norhaven 服务器能访问的内网地址，不用把 Mailpit 开放到公网。密码加密保存在服务器上，手机里不留。\n如果“邮件”也在同步这个 Mailpit，连接后这些邮件只在这个模块里显示和提醒，不会收到两次。"
 
+private fun aboutPassword(error: String) = "密码" in error
+
+/** 邮件连接的是自己的 ClawEmail，只要地址和它的管理密码。 */
+@Composable
+private fun MailLogin(model: AppModel, old: HubService?, onBack: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val ready = model.hub.encryption
+    if (old == null) Card { CardRow("邮件", "连接你自己的 ClawEmail", { IconTile(Glyph.Mail, Hue.BLUE, 38.dp) }) }
+    if (ready == false) EncryptionCard(model)
+    var name by rememberSaveable { mutableStateOf(old?.name ?: "邮件") }
+    var url by rememberSaveable { mutableStateOf(old?.baseUrl.orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    // 密码的问题写在密码框下面。
+    var problem by remember { mutableStateOf(old?.error?.takeIf { old.needsLogin }) }
+    val same = old != null && url.trim() == old.baseUrl
+    val kept = same && !old.needsLogin
+    Box(Modifier.alpha(if (ready == true) 1f else 0.5f)) {
+        Form("可以填域名；和 Norhaven 装在同一台机器上时，也可以填 http://host.docker.internal:3000。\n密码加密保存在 Norhaven 服务器上，手机里不留。") {
+            old?.error?.takeIf { !old.needsLogin }?.let { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), palette.danger, lines = 4) }
+            FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 邮件") }
+            AddressField("地址", url, "ClawEmail 的地址，如 mail.example.com") { url = it }
+            FieldGroup("管理密码") {
+                SecretField(password, { password = it; problem = null }, if (kept) "已保存，没改过就不用填" else "登录 ClawEmail 网页版的密码", wrong = problem != null)
+                problem?.let { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), palette.danger, lines = 3) }
+            }
+            if (kept && password.isEmpty()) SubmitButton("保存", enabled = name.isNotBlank() && name != old.name, onDone = onBack) { model.hub.rename(old, name) }
+            else SubmitButton(if (old == null) "连接" else "保存", enabled = ready == true && name.isNotBlank() && url.isNotBlank() && password.isNotEmpty(), onDone = onBack, elsewhere = ::aboutPassword) {
+                model.hub.login(old, LoginForm(HubService.MAIL, name, url, password = password)) {}.also { error -> problem = error?.takeIf(::aboutPassword) }
+            }
+        }
+    }
+}
+
 /** 把域名后面的路径显示成圆点。 */
 private val HidePath = VisualTransformation { text ->
     val at = text.text.indexOf('/', text.text.indexOf("://").let { if (it < 0) 0 else it + 3 })
@@ -194,7 +227,7 @@ private fun AccountForm(
         return@Column
     }
     val ready = model.hub.encryption
-    if (ready != true) EncryptionCard(model, old = ready == null)
+    if (ready == false) EncryptionCard(model)
     var name by nameState
     var url by urlState
     var account by rememberSaveable(kind) { mutableStateOf(old?.account.orEmpty()) }
@@ -251,21 +284,16 @@ private const val TOKEN_NOTE = "粘贴已有的 Token，服务器会换成 30 �
 
 /** 服务器不能安全地保存登录信息时，先说明怎么设置。 */
 @Composable
-private fun EncryptionCard(model: AppModel, old: Boolean) = Card {
+private fun EncryptionCard(model: AppModel) = Card {
     Row(Modifier.padding(14.dp), Arrangement.spacedBy(12.dp)) {
         Glyph(Glyph.Alert, 20.dp, tint = palette.warning)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-            Label(if (old) "先更新服务器" else "先开启凭据加密", Type.row)
-            Label(
-                if (old) "服务器版本太旧，还不能用账号接入服务。更新后再回来登录。" else "服务器还没有设置加密密钥，登录信息会以明文存进数据库。设置后重启服务器，再回来登录。",
-                Type.facts, color = palette.text2, lines = 5,
-            )
+            Label("先开启凭据加密", Type.row)
+            Label("服务器还没有设置加密密钥，登录信息会以明文存进数据库。设置后重启服务器，再回来登录。", Type.facts, color = palette.text2, lines = 5)
         }
     }
-    if (!old) {
-        Divider(0.dp)
-        Box(Modifier.fillMaxWidth(), Alignment.Center) { TextAction("复制设置方法", feel = Feel.DONE) { model.copy(ENCRYPTION_STEPS, "已复制设置方法") } }
-    }
+    Divider(0.dp)
+    Box(Modifier.fillMaxWidth(), Alignment.Center) { TextAction("复制设置方法", feel = Feel.DONE) { model.copy(ENCRYPTION_STEPS, "已复制设置方法") } }
 }
 
 private val ENCRYPTION_STEPS = """

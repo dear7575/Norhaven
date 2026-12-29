@@ -115,56 +115,6 @@ private fun BoxRow(name: String, note: String, unread: Int, current: Boolean, le
     }
 }
 
-/** 列出 Claw 的全部邮箱；邮箱可能很多，逐行加载。 */
-@Composable
-fun MailboxPage(model: AppModel, onBack: () -> Unit) {
-    var keyword by rememberSaveable { mutableStateOf("") }
-    var opened by remember { mutableStateOf<Mailbox?>(null) }
-    var creating by rememberSaveable { mutableStateOf(false) }
-    var syncing by remember { mutableStateOf(false) }
-    val work = rememberCoroutineScope()
-    val connections = model.mail.server.connections.orEmpty()
-    fun isRoot(box: Mailbox) = connections.any { it.isRoot(box) }
-    val all = model.mail.mailboxes.filter { !it.fromMailpit }.sortedByDescending(::isRoot)
-    val shown = all.filter { keyword.isBlank() || it.email.contains(keyword.trim(), ignoreCase = true) }
-
-    PageFrame("Claw 邮箱", onBack) {
-        block(14.dp) {
-            Group {
-                SettingRow("新建邮箱", Glyph.Plus, go = Go.NEXT) { creating = true }
-                Divider()
-                SettingRow("从 Claw 同步邮箱", Glyph.Sync, value = if (syncing) "正在同步" else null, enabled = !syncing) {
-                    work.launch {
-                        syncing = true
-                        model.mail.syncMailboxes()?.let(model::show)
-                        syncing = false
-                    }
-                }
-            }
-        }
-        if (all.size > 8) block(14.dp) { Field(keyword, { keyword = it }, "搜索邮箱地址", minHeight = 42.dp, leading = Glyph.Search, clearable = true) }
-        if (shown.isEmpty()) item {
-            if (all.isNotEmpty()) EmptyState("没有找到相关邮箱", "换个关键词试试。")
-            else EmptyState("还没有 Claw 邮箱", "绑定 Claw 账号后会自动同步。", "添加账号") { model.openSettings(SettingsPage.CLAW_LINK) }
-        }
-        itemsIndexed(shown, key = { _, it -> it.key }) { index, box ->
-            // 首尾两行带圆角，连起来仍是一张卡片。
-            val first = if (index == 0) 15.dp else 0.dp
-            val last = if (index == shown.lastIndex) 15.dp else 0.dp
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = if (index == 0) 14.dp else 0.dp).clip(RoundedCornerShape(first, first, last, last)).background(palette.card)) {
-                if (index > 0) Divider()
-                SettingRow(
-                    box.email, leading = { Avatar(box.email, 24.dp) }, go = Go.NEXT,
-                    note = if (isRoot(box)) "主邮箱" else null,
-                    value = if (box.status != "active") "已停用" else ruleName(box),
-                ) { opened = box }
-            }
-        }
-    }
-    if (creating) CreateMailboxSheet(model) { creating = false }
-    opened?.let { MailboxActions(model, it) { opened = null } }
-}
-
 /** 按需读取各邮箱的邮件数，滚动到哪里读到哪里，同一批合并成一次请求。 */
 private class Summaries(private val model: AppModel, private val work: CoroutineScope) {
     private val known = mutableStateMapOf<String, MailboxSummary>()
@@ -266,14 +216,14 @@ private fun RulesSheet(model: AppModel, box: Mailbox, onDismiss: (saved: Boolean
 
 @Composable
 fun CreateMailboxSheet(model: AppModel, onDismiss: () -> Unit) = FormSheet("新建 Claw 邮箱", onDismiss) { busy ->
-    LaunchedEffect(Unit) { if (model.mail.server.connections == null) model.loadServer() }
+    LaunchedEffect(Unit) { if (model.mail.server.connections == null) model.mail.loadServer() }
     val connections = model.mail.server.connections?.filter { it.online && it.manageable && it.rootEmail != null }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     var picking by rememberSaveable { mutableStateOf(false) }
     var suffix by rememberSaveable { mutableStateOf("") }
     val connection = connections?.firstOrNull { it.id == (chosen ?: model.mail.scope?.connectionId) } ?: connections?.firstOrNull()
     when {
-        connections == null -> model.server.error?.let { EmptyState("读取失败", it, "重试", model::loadServer) } ?: Loading()
+        connections == null -> model.mail.server.error?.let { EmptyState("读取失败", it, "重试", model.mail::loadServer) } ?: Loading()
         connection == null -> EmptyState("还没有可用的 Claw 账号", "绑定并在线后才能新建邮箱。", "查看 Claw 连接") {
             model.openSettings(SettingsPage.CLAW_LINK)
             onDismiss()

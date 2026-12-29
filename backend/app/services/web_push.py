@@ -6,7 +6,6 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from email.utils import parseaddr
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -20,7 +19,6 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from app.db.push_repository import PushRepository, push_repository
 from app.db.settings_repository import SettingsRepository, settings_repository
 from app.services.network_settings import NetworkSettingsService
-from app.services.verification_code import mail_verification_code
 
 
 logger = logging.getLogger(__name__)
@@ -107,35 +105,10 @@ def vapid_authorization(endpoint: str, key: ec.EllipticCurvePrivateKey, now: flo
     return f"vapid t={unsigned}.{signature}, k={b64url_encode(_public_bytes(key))}"
 
 
-def _shorten(value: Any, limit: int) -> str:
-    content = " ".join(str(value or "").split())
-    return content if len(content) <= limit else f"{content[:limit - 1]}…"
-
-
-def mail_push_payload(mail: dict[str, Any]) -> dict[str, Any]:
-    """生成新邮件的系统通知内容；识别到验证码时放在标题最前面。"""
-
-    name, address = parseaddr(str(mail.get("source") or ""))
-    sender = _shorten(name or address or mail.get("source") or "未知发件人", 60)
-    try:
-        code = mail_verification_code(mail)
-    except Exception as exc:
-        # 识别失败不应影响通知本身。
-        logger.warning("识别验证码失败：mailId=%s errorType=%s", mail.get("id"), type(exc).__name__)
-        code = None
-    recipient = _shorten(mail.get("address") or mail.get("mailbox_email"), 120)
-    return {
-        "title": f"验证码 {code} · {sender}" if code else sender,
-        "body": "\n".join([_shorten(mail.get("subject"), 200) or "（无主题）", f"发给 {recipient}"]),
-        "mailId": mail["id"],
-        "code": code,
-    }
-
-
 class WebPushService:
     """向已开启推送的设备发送系统通知。"""
 
-    # 推送服务暂时不可用时的重试间隔；仍失败则放弃，邮件本身不受影响。
+    # 推送服务暂时不可用时的重试间隔；仍失败则放弃，通知仍然能在 App 里看到。
     RETRY_DELAYS = (5, 30, 120, 600)
 
     def __init__(
@@ -248,20 +221,13 @@ class WebPushService:
             raise ValueError("这台设备尚未开启通知")
         delivered = self.send(device, {
             "title": "Norhaven 通知正常",
-            "body": "以后收到新邮件，会像这样提醒你。",
-            "mailId": None,
-            "code": None,
+            "body": "以后有新消息，会像这样提醒你。",
         })
         if not delivered:
             raise ValueError("这台设备的推送已失效，请重新开启通知")
 
-    def notify_mail(self, mail: dict[str, Any]) -> None:
-        """在后台把新邮件推送到全部设备，不阻塞收信。"""
-
-        self.broadcast(mail_push_payload(mail), f"mailId={mail['id']}")
-
     def broadcast(self, payload: dict[str, Any], label: str) -> None:
-        """在后台把内容推送到全部设备；label 只用于日志。"""
+        """在后台把内容推送到全部设备，不阻塞调用方；label 只用于日志。"""
 
         for device in self.repository.list():
             self._submit(device, payload, 0, label)

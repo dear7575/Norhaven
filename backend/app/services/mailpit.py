@@ -1,17 +1,13 @@
 import base64
-import json
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from email import message_from_bytes, policy
 from typing import Any
 from urllib.parse import quote, unquote
 
 import httpx
 
-from app.db.hub_repository import HubRepository, hub_repository
-from app.db.mail_repository import mail_repository
-from app.services.inbucket import CONNECTION_ID, inbucket_settings_service
 from app.services.outside import LoginRequired, Outside, Rule, ServiceError, parse_time
 from app.services.verification_code import find_verification_code, mail_verification_code
 
@@ -22,7 +18,6 @@ RECENT = 500
 PAGE = 50
 CODES_SHOWN = 5
 MAX_CODES = 2000
-SYNC_DELAY = timedelta(minutes=10)
 MAX_FILE_BYTES = 40 * 1024 * 1024
 # 正文里引用的图片直接放进内容里，太大或太多的不放。
 MAX_IMAGES = 12
@@ -84,21 +79,6 @@ class MailpitClient(Outside):
             raise ServiceError("这个地址没有找到 Mailpit，请检查地址") from exc
         if not isinstance(info, dict) or "Version" not in info or "Messages" not in info:
             raise ServiceError("这个地址返回的不是 Mailpit 的内容")
-        kept = bool(self.previous.get("synced")) and self.previous.get("base_url") == self.base_url
-        self.remember({**self.secret, "synced": self._is_synced(self.recent(PAGE), kept)})
-
-    @staticmethod
-    def _saved(rows: list[dict[str, Any]]) -> bool:
-        return mail_repository.has_provider_mail(CONNECTION_ID, [f"inbucket:{row.get('ID')}" for row in rows])
-
-    def _is_synced(self, rows: list[dict[str, Any]], before: bool) -> bool:
-        """邮件服务是不是也在同步这个 Mailpit；两边填的地址可能不同，再用邮件编号判断。"""
-
-        if inbucket_settings_service.get().base_url == self.base_url or self._saved(rows):
-            return True
-        # 刚收到的可能还没同步过去；没有更早的邮件时无法判断，保持原来的结果。
-        limit = datetime.now(timezone.utc) - SYNC_DELAY
-        return before and not any((at := parse_time(row.get("Created"))) and at < limit for row in rows)
 
     # ---------- 请求 ----------
 
@@ -297,6 +277,18 @@ class MailpitClient(Outside):
             return str(body.get("address") or "全部邮件")
         return f"{len(body['ids'])} 封" if isinstance(body.get("ids"), list) else ""
 
+    def touched(self, rule: Rule, segments: list[str], query: dict[str, str], body: Any, result: Any) -> tuple[bool, list[str] | None]:
+        """读过或删除了哪些邮件。"""
+
+        if rule.path == "message/{name}":
+            return True, [segments[1]]
+        if rule.path == "messages/clear":
+            # 按地址清空时，会说明删了哪些。
+            return True, result.pop("ids")
+        if rule.path in {"messages/read", "messages/delete"}:
+            return True, None if body.get("all") is True else body["ids"]
+        return False, None
+
     def clear(self, address: str, everything: bool) -> dict[str, Any]:
         """删除发到一个地址的全部邮件，或删除所有邮件。"""
 
@@ -322,25 +314,6 @@ class MailpitClient(Outside):
     def overview(self) -> dict[str, Any]:
         """未读和总数。"""
 
-        found = self._list(0, PAGE)
+        found = self._list(0, 1)
         total, unread = found.get("total") or 0, found.get("unread") or 0
-        before = bool(self.secret.get("synced"))
-        synced = self._is_synced(found["messages"], before)
-        if synced != before:
-            self.remember({**self.secret, "synced": synced})
         return {"summary": f"{unread} 封未读" if unread else "没有未读" if total else "还没有邮件", "issues": [], "counts": {"unread": unread, "total": total}}
-
-
-def covers_sync(repository: HubRepository = hub_repository) -> bool:
-    """邮件服务同步的 Mailpit 是不是已经单独接入；是的话，那些邮件只在单独的模块里显示和提醒。"""
-
-    for service in repository.services():
-        if service["kind"] != MailpitClient.kind:
-            continue
-        try:
-            if json.loads(service["secret"] or "{}").get("synced"):
-                return True
-        except ValueError:
-            # 加密密钥换过后读不出来，当作没有接入。
-            continue
-    return False

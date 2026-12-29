@@ -9,10 +9,6 @@ from app.db.settings_repository import SENSITIVE_SETTING_KEYS
 
 logger = logging.getLogger(__name__)
 CREDENTIAL_COLUMNS = [
-    ("connections", "api_key"),
-    ("connections", "dashboard_cookie"),
-    ("duck_accounts", "token"),
-    ("duck_addresses", "openai_password"),
     ("hub_services", "secret"),
     ("notice_sources", "token"),
 ]

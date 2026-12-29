@@ -1,16 +1,9 @@
 import asyncio
 import logging
 
-from app.services.inbox_sync_scheduler import inbox_sync_scheduler
-from app.services.listener_settings import (
-    ListenerSettings,
-    ListenerSettingsUpdate,
-    listener_settings_service,
-)
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from app.services.listeners import listener_manager
 from app.services.sse import sse_hub
 
 router = APIRouter(tags=["events"])
@@ -20,16 +13,9 @@ logger = logging.getLogger(__name__)
 HEARTBEAT_SECONDS = 50
 
 
-@router.get("/api/listeners")
-def list_listeners() -> dict[str, list]:
-    """列出当前进程内邮件监听器状态。"""
-
-    return {"items": listener_manager.snapshot()}
-
-
 @router.get("/api/events")
 async def stream_events() -> StreamingResponse:
-    """建立 SSE 连接，用于向前端推送实时事件。"""
+    """建立 SSE 连接，有新通知时告诉 App。"""
 
     logger.info("API 建立 SSE 事件流")
     queue = sse_hub.add()
@@ -58,25 +44,3 @@ async def stream_events() -> StreamingResponse:
             "x-accel-buffering": "no",
         },
     )
-
-
-@router.get("/api/listener-settings", response_model=ListenerSettings)
-def get_listener_settings() -> ListenerSettings:
-    """读取邮件监听器偏好设置。"""
-
-    return listener_settings_service.get()
-
-
-@router.put("/api/listener-settings", response_model=ListenerSettings)
-def update_listener_settings(body: ListenerSettingsUpdate) -> ListenerSettings:
-    """更新邮件监听器与后台刷新偏好设置。"""
-
-    logger.info(
-        "API 更新监听器设置：logMode=%s reconnectMode=%s inboxSyncInterval=%s",
-        body.logMode,
-        body.reconnectMode,
-        body.inboxSyncInterval,
-    )
-    settings = listener_settings_service.save(body)
-    inbox_sync_scheduler.reload_settings()
-    return settings

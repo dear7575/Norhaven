@@ -3,14 +3,13 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.core.credentials import CredentialKeyError, encrypt_credential
-from app.db.claw_repository import ClawRepository
 from app.db.credential_migration import prepare_stored_credentials
-from app.db.duck_repository import DuckRepository
+from app.db.hub_repository import HubRepository
 from app.db.settings_repository import SettingsRepository, create_settings_engine
 
 
 KEY = "unit-test-encryption-key"
-SECRETS = ("api-secret", "cookie-secret", "duck-secret-token", "openai-secret", "bot-secret")
+SECRETS = ("service-secret", "bot-secret")
 
 
 @pytest.fixture
@@ -26,34 +25,20 @@ def set_key(monkeypatch):
 
 def build(tmp_path):
     engine = create_settings_engine(f"sqlite:///{tmp_path / 'secrets.db'}")
-    settings = SettingsRepository(engine)
-    return engine, settings, ClawRepository(engine, settings), DuckRepository(engine)
+    return engine, SettingsRepository(engine), HubRepository(engine)
 
 
-def seed(settings, claw, duck) -> int:
+def seed(settings, hub) -> tuple[str, str]:
     settings.set("telegram.botToken", "bot-secret")
     settings.set("telegram.chatId", "12345")
-    claw.upsert_connection({"id": "conn", "api_key": "api-secret", "dashboard_cookie": "cookie-secret"})
-    duck.create_account("duck", "Duck", "duck-secret-token")
-    address = duck.save_address({
-        "account_id": "duck",
-        "address": "a@duck.com",
-        "local_part": "a",
-        "forwarding_mailbox_email": None,
-        "note": None,
-        "raw_json": "{}",
-    })
-    duck.update_openai_password(address["id"], "openai-secret")
-    return address["id"]
+    return hub.add_service("npm", "NPM", "http://npm:81", "service-secret"), hub.add_source("脚本")
 
 
-def assert_readable(settings, claw, duck, address_id) -> None:
+def assert_readable(settings, hub, service_id, source_id) -> None:
     assert settings.get("telegram.botToken") == "bot-secret"
     assert settings.get("telegram.chatId") == "12345"
-    assert claw.get_connection("conn")["api_key"] == "api-secret"
-    assert claw.list_connections()[0]["dashboard_cookie"] == "cookie-secret"
-    assert duck.get_account("duck")["token"] == "duck-secret-token"
-    assert duck.get_address(address_id)["openai_password"] == "openai-secret"
+    assert hub.service(service_id)["secret"] == "service-secret"
+    assert hub.source_by_token(hub.source(source_id)["token"])["id"] == source_id
 
 
 def database_bytes(engine, tmp_path) -> bytes:
@@ -64,23 +49,23 @@ def database_bytes(engine, tmp_path) -> bytes:
 def test_without_key_storage_stays_plaintext(tmp_path, set_key) -> None:
     set_key("")
     engine, *repositories = build(tmp_path)
-    address_id = seed(*repositories)
+    ids = seed(*repositories)
 
     assert prepare_stored_credentials(engine) == 0
-    assert_readable(*repositories, address_id)
+    assert_readable(*repositories, *ids)
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT api_key FROM connections")).scalar() == "api-secret"
+        assert connection.execute(text("SELECT secret FROM hub_services")).scalar() == "service-secret"
 
 
 def test_existing_plaintext_is_migrated_once_and_removed_from_file(tmp_path, set_key) -> None:
     set_key("")
     engine, *repositories = build(tmp_path)
-    address_id = seed(*repositories)
+    ids = seed(*repositories)
     set_key(KEY)
 
-    assert prepare_stored_credentials(engine) == 5
+    assert prepare_stored_credentials(engine) == 3
     assert prepare_stored_credentials(engine) == 0
-    assert_readable(*repositories, address_id)
+    assert_readable(*repositories, *ids)
     content = database_bytes(engine, tmp_path)
     assert not [secret for secret in SECRETS if secret.encode() in content]
 
@@ -88,9 +73,9 @@ def test_existing_plaintext_is_migrated_once_and_removed_from_file(tmp_path, set
 def test_new_credentials_are_written_encrypted(tmp_path, set_key) -> None:
     set_key(KEY)
     engine, *repositories = build(tmp_path)
-    address_id = seed(*repositories)
+    ids = seed(*repositories)
 
-    assert_readable(*repositories, address_id)
+    assert_readable(*repositories, *ids)
     content = database_bytes(engine, tmp_path)
     assert not [secret for secret in SECRETS if secret.encode() in content]
 

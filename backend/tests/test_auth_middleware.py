@@ -28,13 +28,23 @@ def test_api_requires_admin_password() -> None:
     assert response.json() == {"error": "unauthorized"}
 
 
-def test_api_accepts_query_token(tmp_path, monkeypatch) -> None:
+def test_password_is_only_accepted_in_the_header(tmp_path, monkeypatch) -> None:
     reset_network_service(tmp_path, monkeypatch)
     client = TestClient(app)
 
-    response = client.get("/api/system/network-settings?token=admin%40123456")
+    # 网址会留在各种日志里，不能带密码。
+    assert client.get("/api/system/network-settings?token=admin%40123456").status_code == 401
+    assert client.get("/api/system/network-settings", headers={"x-admin-password": "admin@123456"}).status_code == 200
 
-    assert response.status_code == 200
+
+def test_server_introduces_itself_only_after_login(test_client) -> None:
+    assert test_client.get("/api/server").json()["name"] == "Norhaven"
+    assert TestClient(app).get("/api/server").status_code == 401
+
+
+def test_interface_is_not_listed() -> None:
+    client = TestClient(app)
+    assert [client.get(path).status_code for path in ("/docs", "/redoc", "/openapi.json")] == [404, 404, 404]
 
 
 def test_health_does_not_require_admin_password() -> None:

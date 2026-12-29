@@ -34,10 +34,9 @@ import androidx.compose.ui.unit.dp
 import com.norhaven.app.AppModel
 import com.norhaven.app.BoardCard
 import com.norhaven.app.HubModel
-import com.norhaven.app.MailUse
 import com.norhaven.app.Module
 import com.norhaven.app.SettingsPage
-import com.norhaven.app.data.Mail
+import com.norhaven.app.data.HubService
 import com.norhaven.app.data.shortTime
 
 /** 模块的图标和颜色。 */
@@ -45,9 +44,8 @@ val Module.look: Pair<ImageVector, Hue>
     get() = when {
         kind == Module.HOME -> Glyph.Home to Hue.GRAY
         kind == Module.NOTICES -> Glyph.Bell to Hue.GRAY
-        kind == Module.MAIL -> Glyph.Mail to Hue.BLUE
         source != null -> noticeIcon(source.kind, source.name)
-        else -> SERVICES[kind]?.run { icon to hue } ?: (Glyph.Apps to Hue.GRAY)
+        else -> SERVICES[service?.kind ?: if (kind == Module.MAIL) HubService.MAIL else kind]?.run { icon to hue } ?: (Glyph.Apps to Hue.GRAY)
     }
 
 @Composable
@@ -58,7 +56,7 @@ val AppModel.module: Module
     get() = when (tab.kind) {
         Module.HOME -> Module.home
         Module.NOTICES -> Module.notices
-        else -> modules.firstOrNull { it.key == moduleKey } ?: Module(moduleKey, tab.kind, panel.service?.name?.takeIf { tab.outside } ?: SERVICES[tab.kind]?.short ?: tab.label, panel.service?.takeIf { tab.outside })
+        else -> modules.firstOrNull { it.key == moduleKey } ?: Module(moduleKey, tab.kind, panel.service?.name?.takeIf { tab.outside } ?: if (tab.kind == Module.MAIL) "邮件" else SERVICES[tab.kind]?.short ?: tab.label, panel.service?.takeIf { tab.outside })
     }
 
 /** 一句话说明现在的情况；[level] 为 0 正常、1 要留意、2 有问题。 */
@@ -78,10 +76,6 @@ fun AppModel.stateOf(module: Module): ModuleState {
         !module.enabled -> ModuleState("已停用")
         module.kind == Module.HOME -> ModuleState(troubles(this).size.let { if (it > 0) "$it 项需要处理" else "一切正常" })
         module.kind == Module.NOTICES -> ModuleState(if (hub.unread > 0) "${hub.unread} 条新的" else "没有新的")
-        module.kind == Module.MAIL -> {
-            val lost = mail.server.connections.orEmpty().count { !it.online && !it.disconnected }
-            if (lost > 0) ModuleState("$lost 个 Claw 账号需要重新绑定", 2) else ModuleState(if (mail.home.unreadTotal > 0) "${mail.home.unreadTotal} 封未读" else "没有未读邮件")
-        }
         module.kind == Module.KOMARI -> {
             val all = hub.komari.orEmpty()
             val down = all.firstOrNull { it.error != null }
@@ -177,7 +171,6 @@ private fun ArrangeRow(title: String, note: String, on: Boolean, tile: @Composab
 /** 模块是哪种、连接到哪里。 */
 private fun AppModel.about(module: Module): String = when {
     !module.enabled -> "已停用"
-    module.kind == Module.MAIL -> "邮件 · ${session?.host.orEmpty()}"
     module.source != null -> if (module.source.menu) "脚本 · 通知和菜单" else "脚本 · 通知"
     module.service != null -> "${module.service.look.short} · ${module.service.host}"
     else -> "${hub.allKomari.size} 个 Komari"
@@ -220,20 +213,17 @@ private val AppModel.startName get() = start?.let { first -> modules.firstOrNull
 /** 可以添加的一种模块。 */
 private class Addable(val kind: String, val name: String, val note: String, val icon: ImageVector, val hue: Hue)
 
-private val ADDABLE = listOf(Addable(Module.MAIL, "邮件", "收发邮件，管理邮箱和 Duck 地址", Glyph.Mail, Hue.BLUE)) +
-    SERVICES.map { (kind, look) -> Addable(kind, look.label, look.note, look.icon, look.hue) } +
+private val ADDABLE = SERVICES.map { (kind, look) -> Addable(kind, look.label, look.note, look.icon, look.hue) } +
     Addable(Module.SCRIPT, "脚本", "接收通知，点菜单让脚本干活", Glyph.Code, Hue.GRAY)
+
+private const val ONE_MAIL = "除了邮件，同一种可以加多个。"
 
 @Composable
 fun AddModulePage(model: AppModel, onBack: () -> Unit) {
     var naming by rememberSaveable { mutableStateOf(false) }
     val modules = model.modules
-    val (added, fresh) = ADDABLE.partition { one -> modules.any { it.kind == one.kind } }
+    val (added, fresh) = ADDABLE.partition { one -> modules.any { (it.service?.kind ?: it.kind) == one.kind } }
     fun add(kind: String) = when (kind) {
-        Module.MAIL -> {
-            model.useMail(MailUse.ON)
-            model.show("已添加邮件")
-        }
         Module.SCRIPT -> naming = true
         else -> model.editService(HubModel.NEW, kind)
     }
@@ -246,11 +236,11 @@ fun AddModulePage(model: AppModel, onBack: () -> Unit) {
         @Composable
         fun row(one: Addable, action: String) = CardRow(one.name, one.note, { IconTile(one.icon, one.hue, 36.dp) }) {
             // 邮件只有一份，加过就不能再加。
-            if (action.isEmpty() || one.kind == Module.MAIL && one in added) Glyph(Glyph.Check, 17.dp, "已添加", palette.good)
+            if (action.isEmpty() || one.kind == HubService.MAIL && one in added) Glyph(Glyph.Check, 17.dp, "已添加", palette.good)
             else AppButton(action, kind = if (one in added) ButtonKind.SUBTLE else ButtonKind.PRIMARY, compact = true, description = "$action${one.name}") { add(one.kind) }
         }
         if (fresh.isNotEmpty()) block(14.dp) {
-            Group("可以添加") {
+            Group("可以添加", ONE_MAIL.takeIf { added.isEmpty() }) {
                 fresh.forEachIndexed { index, one ->
                     if (index > 0) Divider(62.dp)
                     row(one, "添加")
@@ -258,7 +248,7 @@ fun AddModulePage(model: AppModel, onBack: () -> Unit) {
             }
         }
         if (added.isNotEmpty()) block(if (fresh.isEmpty()) 14.dp else 20.dp) {
-            Group("已添加", "同一种可以加多个，例如两台服务器各有一个 Nginx Proxy Manager。") {
+            Group("已添加", ONE_MAIL) {
                 added.forEachIndexed { index, one ->
                     if (index > 0) Divider(62.dp)
                     row(one, "再加一个")

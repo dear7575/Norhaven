@@ -5,12 +5,12 @@ from types import SimpleNamespace
 import pytest
 
 import app.services.hub as hub_module
-import app.services.mailpit as mailpit_module
 from app.db.hub_repository import HubRepository, service_source_id
 from app.db.settings_repository import create_settings_engine
 from app.services.hub import HubService
-from app.services.mailpit import MailpitClient, covers_sync
-from app.services.mailpit_monitor import MailpitMonitor, MailpitWatcher
+from app.services.mailpit import MailpitClient
+from app.services.mail_monitor import MailMonitor
+from app.services.mailpit_watcher import MailpitWatcher
 from app.services.notices import NoticeService
 from tests.fake_mailpit import ACCOUNT, PASSWORD, FakeMailpit
 
@@ -39,18 +39,7 @@ def outbox():
 
 
 @pytest.fixture
-def synced(monkeypatch):
-    """邮件服务同步的 Mailpit：地址，以及已经同步过来的邮件编号。"""
-
-    state = SimpleNamespace(url="", ids=set())
-    monkeypatch.setattr(mailpit_module, "inbucket_settings_service", SimpleNamespace(get=lambda: SimpleNamespace(base_url=state.url)))
-    monkeypatch.setattr(mailpit_module, "mail_repository", SimpleNamespace(
-        has_provider_mail=lambda _connection, ids: any(one.removeprefix("inbucket:") in state.ids for one in ids)))
-    return state
-
-
-@pytest.fixture
-def pit(synced):
+def pit():
     MailpitClient.codes.clear()
     pit = FakeMailpit()
     pit.add("m1", ["shop@pit.example"], "Order received", "Thanks for your order.", minutes=3 * DAY, read=True)
@@ -319,71 +308,10 @@ def test_monitor_follows_services(hub, service, api) -> None:
             self.stop_event = SimpleNamespace(set=lambda: stopped.append(service_id))
 
     service_id = service.rsplit("/", 1)[1]
-    monitor = MailpitMonitor(hub, hub.notices, Watcher)
+    monitor = MailMonitor(hub, {"mailpit": Watcher}, hub.notices)
     monitor.refresh()
     monitor.refresh()
     assert (started, stopped) == ([service_id], [])
     hub.enable(service_id, False)
     monitor.refresh()
     assert stopped == [service_id] and monitor.watchers == {}
-
-
-# ---------- 与邮件服务的同步不重复 ----------
-
-
-def test_same_mailpit_is_recognised(api, hub, synced) -> None:
-    sign_in(api)
-    assert not covers_sync(hub.repository)
-    # 地址写法不同，但同一封邮件两边都有。
-    synced.url, synced.ids = "http://10.0.0.2:8025", {"m2"}
-    api.get("/api/hub/overview", params={"fresh": "true"})
-    hub.statuses.clear()
-    api.get("/api/hub/overview")
-    assert covers_sync(hub.repository)
-    # 改成同步另一个 Mailpit 后，两边不再重复。
-    synced.ids = set()
-    hub.statuses.clear()
-    api.get("/api/hub/overview")
-    assert not covers_sync(hub.repository)
-
-
-def test_cleared_mailbox_keeps_the_answer(api, hub, synced, pit) -> None:
-    synced.ids = {"m2"}
-    sign_in(api)
-    pit.mails.clear()
-    api.get("/api/hub/overview")
-    assert covers_sync(hub.repository)
-
-
-def test_mail_lists_leave_out_the_synced_copy(tmp_path, monkeypatch) -> None:
-    import app.services.mails as mails_module
-    from app.db.mail_repository import MailRepository
-    from app.services.inbucket import CONNECTION_ID
-
-    repository = MailRepository(create_settings_engine(f"sqlite:///{(tmp_path / 'mail.db').as_posix()}"))
-    for connection, mail_id in ((CONNECTION_ID, "inbucket:m1"), ("claw", "c1")):
-        repository.save_mail({"connection_id": connection, "mailbox_email": "a@example.com", "provider_mail_id": mail_id, "source": "b@example.com",
-                              "address": "a@example.com", "subject": mail_id, "text": "", "html": None, "received_at": "2026-12-01T00:00:00Z", "raw_json": "{}"})
-    assert repository.has_provider_mail(CONNECTION_ID, ["inbucket:m1"]) and not repository.has_provider_mail(CONNECTION_ID, ["c1"])
-    service = mails_module.MailService(repository=repository)
-    monkeypatch.setattr(mails_module, "covers_sync", lambda: True)
-    assert service.list(None, None, 50, 0)["total"] == 2 and service.stats()["total"] == 2
-    assert [one["subject"] for one in service.list(None, None, 50, 0, apart=True)["items"]] == ["c1"]
-    assert service.stats(apart=True) == {"total": 1, "unread": 1}
-    assert service.mark_read(apart=True)["updated"] == 1
-    monkeypatch.setattr(mails_module, "covers_sync", lambda: False)
-    assert service.stats(apart=True) == {"total": 2, "unread": 1}
-
-
-def test_synced_copy_is_not_pushed_twice(monkeypatch) -> None:
-    import app.services.mail_alerts as alerts
-
-    pushed = []
-    service = SimpleNamespace(mail_repository=SimpleNamespace(is_historical_mail=lambda _id: False), push_service=SimpleNamespace(notify_mail=pushed.append))
-    mail = {"id": 1, "connection_id": alerts.CONNECTION_ID}
-    monkeypatch.setattr(alerts, "covers_sync", lambda: True)
-    alerts.MailAlertService._push_to_devices(service, mail)
-    alerts.MailAlertService._push_to_devices(service, {**mail, "connection_id": "claw"})
-    monkeypatch.setattr(alerts, "covers_sync", lambda: False)
-    alerts.MailAlertService._push_to_devices(service, mail)
-    assert [one["connection_id"] for one in pushed] == ["claw", alerts.CONNECTION_ID]

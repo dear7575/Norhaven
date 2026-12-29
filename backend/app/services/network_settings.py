@@ -6,8 +6,6 @@ from app.db.settings_repository import SettingsRepository, settings_repository
 
 PROXY_URL_KEY = "system.proxyUrl"
 TIMEOUT_MS_KEY = "system.timeoutMs"
-LEGACY_DUCK_PROXY_URL_KEY = "duck.proxyUrl"
-LEGACY_DUCK_TIMEOUT_MS_KEY = "duck.timeoutMs"
 DEFAULT_TIMEOUT_MS = 10000
 MIN_TIMEOUT_MS = 1000
 MAX_TIMEOUT_MS = 120000
@@ -73,11 +71,11 @@ class NetworkSettingsService:
         self.repository = repository
 
     def get(self) -> NetworkSettings:
-        """读取网络设置，兼容旧 Duck 网络设置键。"""
+        """读取网络设置。"""
 
         settings = get_settings()
-        proxy_url = self.repository.get_first([PROXY_URL_KEY, LEGACY_DUCK_PROXY_URL_KEY])
-        timeout_ms = self.repository.get_first([TIMEOUT_MS_KEY, LEGACY_DUCK_TIMEOUT_MS_KEY])
+        proxy_url = self.repository.get(PROXY_URL_KEY)
+        timeout_ms = self.repository.get(TIMEOUT_MS_KEY)
         return NetworkSettings(
             proxyUrl=normalize_proxy_url(proxy_url or settings.system_proxy_url),
             timeoutMs=normalize_timeout_ms(timeout_ms)

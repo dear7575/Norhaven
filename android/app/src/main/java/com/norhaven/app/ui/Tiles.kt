@@ -115,8 +115,9 @@ val Tab.icon
 class ServiceKind(val label: String, val short: String, val note: String, val icon: ImageVector, val hue: Hue)
 
 val SERVICES = linkedMapOf(
+    HubService.MAIL to ServiceKind("邮件", "ClawEmail", "连接 ClawEmail，收发邮件和验证码", Glyph.Mail, Hue.BLUE),
     "mailpit" to ServiceKind("Mailpit", "Mailpit", "直接查看自建 Mailpit 收到的邮件", Glyph.Tray, Hue.AMBER),
-    "komari" to ServiceKind("Komari", "Komari", "查看服务器状态，管理节点和监测", Glyph.Server, Hue.GREEN),
+    "komari" to ServiceKind("Komari", "Komari", "查看服务器状态，管理节点", Glyph.Server, Hue.GREEN),
     "npm" to ServiceKind("Nginx Proxy Manager", "NPM", "管理反向代理、证书和访问控制", Glyph.Globe, Hue.PURPLE),
     "substore" to ServiceKind("Sub-Store", "Sub-Store", "管理订阅、文件和分享链接", Glyph.Feed, Hue.TEAL),
     "renewlet" to ServiceKind("Renewlet", "Renewlet", "管理续费项目，查看日历和花费", Glyph.Calendar, Hue.AMBER),
@@ -130,7 +131,6 @@ fun noticeIcon(kind: String, text: String): Pair<ImageVector, Hue> {
     fun has(vararg words: String) = words.any { text.contains(it, ignoreCase = true) }
     return when {
         kind in SERVICES -> SERVICES.getValue(kind).run { icon to hue }
-        kind == "mail" -> Glyph.Mail to Hue.BLUE
         has("ssh", "登录", "login") -> Glyph.Key to Hue.BLUE
         has("备份", "backup") -> Glyph.Database to Hue.GREEN
         has("流量", "日报", "周报", "统计", "traffic") -> Glyph.Chart to Hue.GRAY

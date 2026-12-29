@@ -61,11 +61,11 @@ data class Module(val key: String, val kind: String, val name: String, val servi
         val notices = Module(NOTICES, NOTICES, "通知")
 
         /** 添加了的模块，包括停用的。几个 Komari 的节点放在一起显示，合成一项。 */
-        fun all(mail: MailUse, services: List<HubService>, scripts: List<NoticeSource>): List<Module> = buildList {
-            if (mail != MailUse.REMOVED) add(Module(MAIL, MAIL, "邮件", enabled = mail == MailUse.ON))
+        fun all(services: List<HubService>, scripts: List<NoticeSource>): List<Module> = buildList {
+            services.firstOrNull { it.isMail }?.let { add(Module(MAIL, MAIL, it.name, service = it, enabled = it.enabled)) }
             val komari = services.filter { it.isKomari }
             if (komari.isNotEmpty()) add(Module(KOMARI, KOMARI, komari.singleOrNull()?.name ?: "Komari", service = komari.singleOrNull(), enabled = komari.any { it.enabled }))
-            services.filter { !it.isKomari }.forEach { add(Module(it.sourceId, it.kind, it.name, service = it, enabled = it.enabled)) }
+            services.filter { !it.isKomari && !it.isMail }.forEach { add(Module(it.sourceId, it.kind, it.name, service = it, enabled = it.enabled)) }
             scripts.forEach { add(Module("menu-${it.id}", SCRIPT, it.name, source = it, enabled = it.enabled)) }
         }
     }

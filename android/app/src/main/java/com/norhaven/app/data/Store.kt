@@ -30,10 +30,10 @@ class Store(context: Context) {
         get() = prefs.getString("modules", null)
         set(value) = prefs.edit { putString("modules", value) }
 
-    /** 邮件模块是在用、停用还是已移除，格式见 MailUse；为 null 时在用。 */
+    /** 在用的邮件模块的编号和名称；打开 App 时服务列表还没读到，靠它先把邮件读出来。 */
     var mail: String?
-        get() = prefs.getString("mail", null)
-        set(value) = prefs.edit { putString("mail", value) }
+        get() = prefs.getString("mailService", null)
+        set(value) = prefs.edit { putString("mailService", value) }
 
     /** 总览上卡片的顺序和隐藏了哪些，格式与 [modules] 相同；为 null 时跟随模块。 */
     var board: String?
@@ -77,12 +77,7 @@ class Store(context: Context) {
         remove("pushCheckedAt")
     }
 
-    /** 最近已提醒过的邮件，避免推送和查询重复提醒。 */
-    var notified: List<Long>
-        get() = prefs.getString("notified", null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
-        set(value) = prefs.edit { putString("notified", value.takeLast(100).joinToString(",")) }
-
-    /** 最近已提醒过的通知，作用与 [notified] 相同。 */
+    /** 最近已提醒过的通知，避免推送和查询重复提醒。 */
     var notifiedNotices: List<Long>
         get() = prefs.getString("notifiedNotices", null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
         set(value) = prefs.edit { putString("notifiedNotices", value.takeLast(100).joinToString(",")) }
@@ -99,9 +94,9 @@ class Store(context: Context) {
             if (part.size == 3) PushRecord(part[0].toLongOrNull() ?: 0, part[1].toLongOrNull() ?: 0, part[2]) else null
         }
 
-    /** [mailId] 为 0 表示不知道是哪封邮件。 */
-    fun logPush(mailId: Long, result: String) = synchronized(Store::class.java) {
-        val lines = listOf("${System.currentTimeMillis()}|$mailId|$result") + prefs.getString("pushLog", null).orEmpty().lines().filter(String::isNotEmpty)
+    /** [notice] 为 0 表示不知道是哪条通知。 */
+    fun logPush(notice: Long, result: String) = synchronized(Store::class.java) {
+        val lines = listOf("${System.currentTimeMillis()}|$notice|$result") + prefs.getString("pushLog", null).orEmpty().lines().filter(String::isNotEmpty)
         prefs.edit { putString("pushLog", lines.take(20).joinToString("\n")) }
     }
 
@@ -110,37 +105,41 @@ class Store(context: Context) {
         get() = prefs.getString("theme", null) ?: "system"
         set(value) = prefs.edit { putString("theme", value) }
 
-    /** 已处理过的最大邮件编号，编号更大的才算新邮件；-1 表示还没有记录。 */
-    var lastMailId: Long
-        get() = prefs.getLong("lastMailId", -1)
-        set(value) = prefs.edit { putLong("lastMailId", value) }
-
     /** 读取已保存的登录信息；密钥失效时返回 null，需要重新登录。 */
-    fun session(): Session? {
-        val url = prefs.getString("server", null) ?: return null
-        val secret = prefs.getString("password", null) ?: return null
+    fun session(): Session? = session("address", "secret")
+
+    private fun session(server: String, password: String): Session? {
+        val url = prefs.getString(server, null) ?: return null
+        val secret = prefs.getString(password, null) ?: return null
         return runCatching { Session(url, decrypt(secret)) }.getOrNull()
+    }
+
+    /** 3.0 以前登录的是邮件服务器，不能接着用；取出一次后就删掉，用来通知它别再给这台手机推送。 */
+    fun takeOldSession(): Session? {
+        if (!prefs.contains("server")) return null
+        val old = session("server", "password")
+        prefs.edit { listOf("server", "password", "mail", "lastMailId", "lastNoticeId", "notified", "notifiedNotices", "pushLog").forEach(::remove) }
+        return old
     }
 
     fun saveSession(session: Session) {
         val secret = encrypt(session.password)
         prefs.edit {
-            putString("server", session.baseUrl)
-            putString("password", secret)
-            putLong("lastMailId", -1)
+            // 换了服务器，记下的邮件模块也不对了。
+            if (session.baseUrl != lastServer()) remove("mailService")
+            putString("address", session.baseUrl)
+            putString("secret", secret)
             putLong("lastNoticeId", -1)
-            remove("notified")
             remove("notifiedNotices")
             remove("pushLog")
         }
     }
 
     /** 上次使用的服务器地址，重新登录时预先填好。 */
-    fun lastServer(): String = prefs.getString("server", null).orEmpty()
+    fun lastServer(): String = prefs.getString("address", null).orEmpty()
 
     fun clearSession() = prefs.edit {
-        remove("password")
-        remove("lastMailId")
+        remove("secret")
         remove("lastNoticeId")
     }
 
@@ -185,4 +184,4 @@ class Store(context: Context) {
 }
 
 /** 一条推送的接收结果。 */
-data class PushRecord(val at: Long, val mailId: Long, val result: String)
+data class PushRecord(val at: Long, val notice: Long, val result: String)

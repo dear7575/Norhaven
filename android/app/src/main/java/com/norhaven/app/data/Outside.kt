@@ -8,8 +8,8 @@ import java.time.ZoneOffset
 /** 服务里需要留意的一件事；[target] 是对应的页面，写成“页面/编号”。 */
 data class Issue(val key: String, val title: String, val note: String, val target: String, val bad: Boolean)
 
-/** 全部服务的状态；[encryption] 表示服务器能否保存账号登录信息，旧版服务器没有这一项时为 null。 */
-data class Overview(val services: List<HubService>, val encryption: Boolean?)
+/** 全部服务的状态；[encryption] 表示服务器能否保存账号登录信息。 */
+data class Overview(val services: List<HubService>, val encryption: Boolean)
 
 /** 登录服务的结果：登录成功时有 [service]，还需要验证码时有 [ticket]。 */
 data class LoginReply(val service: HubService?, val ticket: String?, val recovery: Boolean)

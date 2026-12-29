@@ -1,13 +1,13 @@
 import json
 import logging
+import re
 from typing import Annotated, Any, Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, BeforeValidator, Field
 
-from app.api.mails import attachment_disposition
 from app.core.credentials import encryption_enabled
 from app.services.hub import hub_service
 from app.services.outside import LoginRequired, ServiceError
@@ -39,7 +39,7 @@ class ServiceLogin(BaseModel):
     """用账号或密钥登录服务的请求；带 id 表示重新登录已有的服务。"""
 
     id: str | None = Field(default=None, max_length=40)
-    kind: Literal["npm", "substore", "renewlet", "mailpit", "komari"]
+    kind: Literal["clawemail", "npm", "substore", "renewlet", "mailpit", "komari"]
     name: str = Field(min_length=1, max_length=40)
     baseUrl: str = Field(min_length=1, max_length=500)
     account: str = Field(default="", max_length=254)
@@ -62,6 +62,15 @@ class ServiceCode(BaseModel):
 
 # 上传证书等内容的大小上限。
 MAX_BODY_BYTES = 1024 * 1024
+
+
+def attachment_disposition(filename: str) -> str:
+    """生成支持中文文件名且不可注入的下载响应头。"""
+
+    cleaned = re.sub(r"[\x00-\x1f\x7f]", "", filename).strip() or "attachment"
+    fallback = re.sub(r'[^\x20-\x7e]|["\\%]', "_", cleaned)
+    encoded = quote(cleaned.encode("utf-8", "replace"), safe="")
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}"
 
 
 def _run(action) -> Any:

@@ -51,6 +51,8 @@ import com.norhaven.app.data.MailStats
 import com.norhaven.app.data.NetworkSettings
 import com.norhaven.app.data.PushDevice
 import com.norhaven.app.data.SyncSettings
+import com.norhaven.app.data.TelegramMail
+import com.norhaven.app.data.TelegramSettings
 import com.norhaven.app.data.fullTime
 import com.norhaven.app.data.readable
 import com.norhaven.app.notify.Link
@@ -197,61 +199,83 @@ private val SYNC_OPTIONS = listOf("manual" to "仅手动", "30" to "每 30 秒",
 
 fun syncName(interval: String) = SYNC_OPTIONS.firstOrNull { it.first == interval }?.second.orEmpty()
 
+/** Norhaven 服务器自己的网络代理。 */
 @Composable
-fun NetworkPage(model: AppModel, onBack: () -> Unit) = PageFrame("网络代理", onBack) {
-    whenLoaded(model.server.network, model.server.error, model::loadServer) { saved ->
+fun NetworkPage(model: AppModel, onBack: () -> Unit) =
+    NetworkForm(model.server.network, model.server.error, model::loadServer, "服务器访问 Telegram、系统推送和接入的服务时使用。能直接访问时代理留空。", onBack, model::saveNetwork)
+
+/** ClawEmail 的网络代理。 */
+@Composable
+fun MailNetworkPage(model: AppModel, onBack: () -> Unit) =
+    NetworkForm(model.mail.server.network, model.mail.server.error, model.mail::loadServer, "ClawEmail 访问 Duck 和 Telegram 时使用。能直接访问时代理留空。", onBack, model.mail::saveNetwork)
+
+@Composable
+private fun NetworkForm(value: NetworkSettings?, error: String?, retry: () -> Unit, note: String, onBack: () -> Unit, onSave: suspend (NetworkSettings) -> String?) = PageFrame("网络代理", onBack) {
+    whenLoaded(value, error, retry) { saved ->
         block(14.dp) {
             var proxy by rememberSaveable(saved) { mutableStateOf(saved.proxy) }
             var timeout by rememberSaveable(saved) { mutableStateOf("${saved.timeoutMs}") }
             val limit = timeout.toIntOrNull()?.takeIf { it in 1000..120_000 }
-            Form("服务器访问 Duck、Telegram 和系统推送时使用。能直接访问时代理留空。") {
+            Form(note) {
                 FieldGroup("代理地址") { Field(proxy, { proxy = it }, "http://host.docker.internal:7890", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri)) }
                 FieldGroup("请求超时（毫秒，1000 到 120000）") { Field(timeout, { timeout = it.filter(Char::isDigit).take(6) }, "15000", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) }
-                SubmitButton("保存", enabled = limit != null) { model.saveNetwork(NetworkSettings(proxy.trim(), limit!!)) }
+                SubmitButton("保存", enabled = limit != null) { onSave(NetworkSettings(proxy.trim(), limit!!)) }
             }
         }
     }
 }
 
+/** 把通知转发到 Telegram 用的机器人；哪些来源要转发在来源自己的提醒方式里选。 */
 @Composable
-fun TelegramPage(model: AppModel, onBack: () -> Unit) = PageFrame("Telegram", onBack) {
-    whenLoaded(model.server.telegram, model.server.error, model::loadServer) { saved ->
-        block(14.dp) {
-            var enabled by rememberSaveable(saved) { mutableStateOf(saved.enabled) }
-            var token by remember(saved) { mutableStateOf("") }
-            var chat by rememberSaveable(saved) { mutableStateOf(saved.chatId) }
-            var webhook by rememberSaveable(saved) { mutableStateOf(saved.webhook) }
-            var html by rememberSaveable(saved) { mutableStateOf(saved.html) }
-            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Group { SwitchRow("转发新邮件", enabled, Glyph.Send) { enabled = it } }
-                Form("Token 从 BotFather 获取。公网地址用于接收命令，也是通知里“打开”按钮的链接；安装命令后要先卸载才能修改。") {
-                    FieldGroup("Bot Token") { SecretField(token, { token = it }, saved.tokenPreview?.let { "$it，留空则不变" } ?: "从 BotFather 获取") }
-                    FieldGroup("Chat ID") { Field(chat, { chat = it }, "私聊、群组或频道的编号") }
-                    FieldGroup("公网地址") {
-                        Field(webhook, { webhook = it }, "https://mail.example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri), enabled = !saved.commands)
-                    }
-                    FieldGroup("通知格式") { Segments(listOf("html" to "富文本", "plain" to "纯文本"), if (html) "html" else "plain") { html = it == "html" } }
-                    SubmitButton("保存") {
-                        model.saveTelegram(saved.copy(enabled = enabled, chatId = chat, webhook = webhook, html = html), token)
-                    }
-                }
+fun TelegramPage(model: AppModel, onBack: () -> Unit) = PageFrame("转发到 Telegram", onBack) {
+    whenLoaded(model.server.telegram, model.server.error, model::loadServer) { saved -> telegramGroups(saved, "转发通知", model::saveTelegram, model::sendTelegram) }
+}
+
+/** ClawEmail 的机器人：转发新邮件，还能在聊天里用命令查邮件。 */
+@Composable
+fun MailTelegramPage(model: AppModel, onBack: () -> Unit) = PageFrame("Telegram", onBack) {
+    val mail = model.mail
+    whenLoaded(mail.server.telegram, mail.server.error, mail::loadServer) { saved ->
+        telegramGroups(saved, "转发新邮件", mail::saveTelegram, mail::sendTelegram) { extra ->
+            Group("邮件命令", if (extra.webhook.isEmpty()) "需要先填写公网地址。" else "安装后可以在聊天里发送 /latest、/unread、/help 查邮件。", PaddingValues(14.dp)) {
+                SubmitButton(if (extra.commands) "卸载命令" else "安装命令", if (extra.commands) ButtonKind.SUBTLE else ButtonKind.PRIMARY, extra.commands || extra.webhook.isNotEmpty()) { mail.setTelegramCommands(!extra.commands) }
             }
         }
-        if (saved.ready) {
-            block {
-                Group("邮件命令", if (saved.webhook.isEmpty()) "需要先填写公网地址。" else "安装后可以在聊天里发送 /latest、/unread、/help 查邮件。", PaddingValues(14.dp)) {
-                    SubmitButton(if (saved.commands) "卸载命令" else "安装命令", if (saved.commands) ButtonKind.SUBTLE else ButtonKind.PRIMARY, saved.commands || saved.webhook.isNotEmpty()) {
-                        model.setTelegramCommands(!saved.commands)
+    }
+}
+
+private fun LazyListScope.telegramGroups(
+    saved: TelegramSettings, switch: String, onSave: suspend (TelegramSettings, String) -> String?, onSend: suspend (String) -> String?, commands: (@Composable (TelegramMail) -> Unit)? = null,
+) {
+    val extra = saved.mail
+    block(14.dp) {
+        var enabled by rememberSaveable(saved) { mutableStateOf(saved.enabled) }
+        var token by remember(saved) { mutableStateOf("") }
+        var chat by rememberSaveable(saved) { mutableStateOf(saved.chatId) }
+        var webhook by rememberSaveable(saved) { mutableStateOf(extra?.webhook.orEmpty()) }
+        var html by rememberSaveable(saved) { mutableStateOf(extra?.html == true) }
+        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Group { SwitchRow(switch, enabled, Glyph.Send) { enabled = it } }
+            Form("Token 从 BotFather 获取。" + if (extra == null) "哪些通知要转发，在各个来源的“提醒方式”里选。" else "公网地址用于接收命令，也是通知里“打开”按钮的链接；安装命令后要先卸载才能修改。") {
+                FieldGroup("Bot Token") { SecretField(token, { token = it }, saved.tokenPreview?.let { "$it，留空则不变" } ?: "从 BotFather 获取") }
+                FieldGroup("Chat ID") { Field(chat, { chat = it }, "私聊、群组或频道的编号") }
+                if (extra != null) {
+                    FieldGroup("公网地址") {
+                        Field(webhook, { webhook = it }, "https://mail.example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri), enabled = !extra.commands)
                     }
+                    FieldGroup("通知格式") { Segments(listOf("html" to "富文本", "plain" to "纯文本"), if (html) "html" else "plain") { html = it == "html" } }
                 }
+                SubmitButton("保存") { onSave(saved.copy(enabled = enabled, chatId = chat, mail = extra?.copy(html = html, webhook = webhook)), token) }
             }
-            block {
-                var text by rememberSaveable { mutableStateOf("") }
-                Form(title = "发一条消息") {
-                    Field(text, { text = it.take(4096) }, "要发送到 Telegram 的内容", singleLine = false, minHeight = 100.dp)
-                    SubmitButton("发送", ButtonKind.PRIMARY, text.isNotBlank(), onDone = { text = "" }) { model.sendTelegram(text) }
-                }
-            }
+        }
+    }
+    if (!saved.ready) return
+    if (commands != null && extra != null) block { commands(extra) }
+    block {
+        var text by rememberSaveable { mutableStateOf("") }
+        Form(title = "发一条消息") {
+            Field(text, { text = it.take(4096) }, "要发送到 Telegram 的内容", singleLine = false, minHeight = 100.dp)
+            SubmitButton("发送", ButtonKind.PRIMARY, text.isNotBlank(), onDone = { text = "" }) { onSend(text) }
         }
     }
 }

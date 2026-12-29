@@ -10,7 +10,6 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.db.mail_time import CLAW_TIMEZONE
 from app.services.outside import SLOW_SECONDS, TIMEOUT_SECONDS, CodeRequired, LoginRequired, Outside, Rule, ServiceError, clean, issue, parse_time
 from app.services.renewlet_lists import BUILT_IN_PAYMENTS, COLORS, CURRENCIES, complete
 from app.services.renewlet_math import add_term, is_buyout, monthly, number, own_share, parse_day, pay_dates, renew_date, statistics, status_of
@@ -22,6 +21,8 @@ CSRF_COOKIE = "renewlet_csrf"
 # 登录 30 天后失效且不会顺延，提前一天重新登录。
 RENEW_MARGIN = 24 * 3600
 TOKEN_NAME = "Norhaven"
+# 读不到时区设置时按北京时间算。
+BEIJING = timezone(timedelta(hours=8))
 TOKEN_PREFIX = "rlt_"
 DUE_DAYS = 30
 # 过期太久的不再提醒。
@@ -480,7 +481,7 @@ class RenewletClient(Outside):
         try:
             zone = ZoneInfo(settings["timezone"])
         except (KeyError, ValueError, OSError):
-            zone = CLAW_TIMEZONE
+            zone = BEIJING
         return datetime.now(zone).date()
 
     def home(self) -> dict[str, Any]:

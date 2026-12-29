@@ -1,1 +1,3 @@
-"""Norhaven Python API package."""
+"""Norhaven 服务器：接入的模块、通知和手机推送。"""
+
+__version__ = "3.0.0"

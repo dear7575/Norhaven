@@ -20,7 +20,6 @@ TITLE_LIMIT = 120
 BODY_LIMIT = 4000
 # 推送服务对单条内容有长度限制，手机上点开后再显示全文。
 PUSH_BODY_LIMIT = 500
-MAIL_SOURCE_ID = "mail-service"
 # 来源停用时不保存通知，回复给发送方的编号。
 SKIPPED_ID = 1
 
@@ -169,14 +168,6 @@ class NoticeService:
         if found:
             self.events.broadcast("notice", {"type": "notice_read", "data": {"noticeId": found[0] if len(found) == 1 else None}})
 
-    def receive_mail_trouble(self, title: str, body: str) -> None:
-        """邮件服务自身出问题时提醒，失败不影响收信。"""
-
-        try:
-            self.receive(self.repository.ensure_source(MAIL_SOURCE_ID, "mail", "邮件服务"), title, body, alert=True)
-        except Exception as exc:
-            logger.warning("邮件服务告警保存失败：%s", exc)
-
     def _check_rate(self, source_id: str) -> None:
         now = self.clock()
         with self.lock:
@@ -224,7 +215,6 @@ def push_payload(source: dict[str, Any], notice: dict[str, Any]) -> dict[str, An
     return {
         "title": notice["title"],
         "body": _clip(notice["body"], PUSH_BODY_LIMIT) or source["name"],
-        "mailId": None,
         "code": mail["code"] if mail else None,
         "mail": mail,
         "noticeId": notice["id"],

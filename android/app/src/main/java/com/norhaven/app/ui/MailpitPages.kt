@@ -183,7 +183,7 @@ fun MailpitSettings(root: Root, pit: MailpitModel) {
         }
         serviceGroups(model, model.module) {
             Divider()
-            SettingRow("提醒和验证码", Glyph.Key, value = if (model.store.autoCopy) "自动复制" else null, go = Go.NEXT) { model.openSettings(SettingsPage.CODES) }
+            SettingRow("验证码", Glyph.Key, value = if (model.store.autoCopy) "自动复制" else null, go = Go.NEXT) { model.openSettings(SettingsPage.CODES) }
         }
     }
     if (asking) ConfirmDialog("清空所有邮件？", "Mailpit 里的 $total 封邮件会全部删除，无法恢复。", "清空", { asking = false }) { pit.clear(null) }

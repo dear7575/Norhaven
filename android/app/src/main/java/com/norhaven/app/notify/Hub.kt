@@ -14,6 +14,6 @@ object Hub {
     @Volatile
     var visible = false
 
-    /** 服务器上的邮件有变化，界面应刷新。 */
+    /** 服务器上的内容有变化，界面应刷新。 */
     val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 }

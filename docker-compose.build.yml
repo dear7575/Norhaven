@@ -1,6 +1,0 @@
-services:
-  claw-email:
-    image: norhaven:local
-    pull_policy: build
-    build:
-      context: .

@@ -37,7 +37,6 @@ import com.norhaven.app.MailModel
 import com.norhaven.app.Module
 import com.norhaven.app.SettingsPage
 import com.norhaven.app.Tab
-import com.norhaven.app.data.Connection
 import com.norhaven.app.data.HubService
 import com.norhaven.app.data.Issue
 import com.norhaven.app.data.Mail
@@ -62,18 +61,16 @@ sealed interface Trouble {
     data class Down(val service: HubService) : Trouble
     data class Attention(val issue: Issue, val service: HubService) : Trouble
     data class Offline(val node: Node, val service: String) : Trouble
-    data class Unbound(val connection: Connection) : Trouble
 }
 
-/** 服务连不上、节点离线、站点出错或证书快到期、Claw 账号需要重新绑定；自己断开的账号不算。 */
-fun troubles(services: List<HubService>, connections: List<Connection>): List<Trouble> =
+/** 服务连不上、节点离线、站点出错或证书快到期、Claw 账号断开。 */
+fun troubles(services: List<HubService>): List<Trouble> =
     services.filter { it.error != null }.map { Trouble.Down(it) } +
         services.flatMap { service -> service.issues.map { Trouble.Attention(it, service) } } +
-        services.flatMap { service -> service.nodes.orEmpty().filter { !it.online }.map { Trouble.Offline(it, service.name) } } +
-        connections.filter { !it.online && !it.disconnected }.map { Trouble.Unbound(it) }
+        services.flatMap { service -> service.nodes.orEmpty().filter { !it.online }.map { Trouble.Offline(it, service.name) } }
 
 /** 在用的模块里需要处理的；停用的不算。 */
-fun troubles(model: AppModel): List<Trouble> = troubles(model.hub.active.orEmpty(), if (model.mail.on) model.mail.server.connections.orEmpty() else emptyList())
+fun troubles(model: AppModel): List<Trouble> = troubles(model.hub.active.orEmpty())
 
 /** 总览：每个在用的模块一张卡片，一屏往下看完，没有底栏。 */
 @Composable
@@ -154,13 +151,10 @@ private fun BoardLinks(model: AppModel, editable: Boolean) = Row(Modifier.fillMa
 /** 一个模块都没有时。 */
 @Composable
 private fun EmptyBoard(model: AppModel) = Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 24.dp, bottom = 18.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        IconTile(Glyph.Mail, Hue.BLUE, 40.dp)
-        SERVICES.values.forEach { IconTile(it.icon, it.hue, 40.dp) }
-    }
-    Label("用哪个，加哪个", Type.title, Modifier.padding(top = 12.dp))
-    Label("添加后就能在这里查看和管理，没添加的不会出现，也不会在后台运行。", Type.facts, color = palette.text3, lines = 3, align = TextAlign.Center)
-    AppButton("添加模块", Modifier.fillMaxWidth().padding(top = 12.dp), ButtonKind.SOLID, Glyph.Plus) { model.settings = SettingsPage.ADD }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { listOf(HubService.MAIL, "komari", "npm", "substore").forEach { kind -> SERVICES.getValue(kind).let { IconTile(it.icon, it.hue, 40.dp) } } }
+    Label("用哪个就加哪个", Type.title, Modifier.padding(top = 12.dp))
+    Label("邮件、服务器、反向代理、订阅和脚本\n都可以单独添加，也可以随时移除。", Type.facts, color = palette.text3, lines = 3, align = TextAlign.Center)
+    AppButton("添加模块", Modifier.fillMaxWidth().padding(top = 12.dp), ButtonKind.SOLID) { model.settings = SettingsPage.ADD }
 }
 
 // ---------- 卡片 ----------
@@ -173,7 +167,7 @@ private fun BoardCardView(model: AppModel, card: BoardCard, issues: List<Trouble
         else -> {
             val module = card.module ?: return
             when (module.kind) {
-                Module.MAIL -> MailCard(model, card)
+                Module.MAIL -> MailCard(model, card, module)
                 Module.KOMARI -> KomariCard(model, card, module)
                 Module.SCRIPT -> ScriptCard(model, card, module)
                 else -> ServiceCard(model, card, module)
@@ -221,8 +215,11 @@ private fun TroubleRow(model: AppModel, trouble: Trouble, onOpen: () -> Unit = {
         is Trouble.Offline -> CardRow("${trouble.node.name} 离线", lastSeen(trouble.node, trouble.service), { NodeTile(trouble.node, 34.dp) }, colors.danger, open { model.hub.openNode = trouble.node }) { Stamp(shortTime(trouble.node.lastSeen), false) }
         is Trouble.Down -> trouble.service.let { service ->
             val edit = open { model.editService(service.id) }
-            CardRow(if (service.needsLogin) "${service.name} 需要重新登录" else "${service.name} 连不上", service.error.orEmpty(), { IconTile(service.look.icon, service.look.hue, 34.dp, colors.danger) }, colors.danger, edit) {
-                if (service.needsLogin) AppButton("登录", compact = true, description = "登录 ${service.name}", onClick = edit)
+            val gap = if (service.name.last().code < 128) " " else ""
+            CardRow(
+                service.name + gap + if (service.needsLogin) "需要重新登录" else "连不上", if (service.isMail && service.needsLogin) "管理密码已更换" else service.error.orEmpty(), { IconTile(service.look.icon, service.look.hue, 34.dp, if (service.needsLogin) colors.warning else colors.danger) }, if (service.needsLogin) colors.text else colors.danger, edit,
+            ) {
+                if (service.needsLogin) AppButton(if (service.isMail) "去填写" else "登录", compact = true, description = "登录 ${service.name}", onClick = edit)
             }
         }
         is Trouble.Attention -> trouble.service.let { service ->
@@ -236,12 +233,16 @@ private fun TroubleRow(model: AppModel, trouble: Trouble, onOpen: () -> Unit = {
                 if (action != null) AppButton(action, compact = true, description = "$action：${trouble.issue.title}", onClick = go)
             }
         }
-        is Trouble.Unbound -> CardRow("Claw 账号需要重新绑定", trouble.connection.name, { IconTile(Glyph.Mail, Hue.BLUE, 34.dp, colors.danger) }, colors.danger, open { model.openSettings(SettingsPage.CLAW_LINK) })
     }
 }
 
 @Composable
-private fun MailCard(model: AppModel, card: BoardCard) = InCard {
+private fun MailCard(model: AppModel, card: BoardCard, module: Module) = InCard {
+    if (module.service?.viewable == false) {
+        card.Head("需要重新登录", palette.warning) { model.enter(module) }
+        Label("重新登录之前收不到新邮件提醒。", Type.facts, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), palette.text3, lines = 2)
+        return@InCard
+    }
     val home = model.mail.home
     card.Head(if (home.unreadTotal > 0) "${home.unreadTotal} 封未读" else if (home.loaded) "没有未读" else "") { model.mail.openInbox() }
     val fresh = home.codes.mapTo(HashSet()) { it.id }

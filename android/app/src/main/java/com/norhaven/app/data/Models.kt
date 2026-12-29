@@ -93,12 +93,14 @@ data class TelegramSettings(
     val chatId: String,
     val tokenPreview: String?,
     val hasToken: Boolean,
-    val html: Boolean,
-    val webhook: String,
-    val commands: Boolean,
+    /** 邮件自己的机器人才有。 */
+    val mail: TelegramMail? = null,
 ) {
     val ready get() = enabled && hasToken && chatId.isNotEmpty()
 }
+
+/** 转发新邮件的格式和收命令用的公网地址。 */
+data class TelegramMail(val html: Boolean, val webhook: String, val commands: Boolean)
 
 data class PushDevice(val id: String, val label: String, val createdAt: Instant?, val lastSentAt: Instant?)
 

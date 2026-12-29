@@ -20,7 +20,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.norhaven.app.AppModel
-import com.norhaven.app.MailUse
 import com.norhaven.app.Module
 import com.norhaven.app.SettingsPage
 import com.norhaven.app.data.HubService
@@ -41,13 +40,12 @@ import org.json.JSONObject
 fun ModuleHead(model: AppModel, module: Module) = Card {
     val service = module.service
     val source = module.source
-    val lost = model.mail.server.connections.orEmpty().any { !it.online && !it.disconnected }
     val (text, color) = when {
         !module.enabled -> "已停用" to palette.text3
         service?.needsLogin == true -> "需要重新登录" to palette.warning
         service?.error != null -> "连不上" to palette.danger
         service != null && service.nodes == null -> "正在读取" to palette.text3
-        module.kind == Module.MAIL && lost -> "有账号需要重新绑定" to palette.danger
+        module.kind == Module.MAIL && service?.issues.orEmpty().isNotEmpty() -> "有账号已断开" to palette.danger
         source != null && !source.menu -> (source.lastAt?.let { "上次通知 ${shortTime(it)}" } ?: "还没有收到通知") to palette.text3
         source != null && !source.online -> "脚本没有连上" to palette.danger
         else -> "已连接" to palette.good
@@ -56,7 +54,7 @@ fun ModuleHead(model: AppModel, module: Module) = Card {
         ModuleTile(module, 50.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Label(module.name, Type.row.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
-            val host = service?.host ?: model.session?.host.orEmpty().takeIf { module.kind == Module.MAIL }.orEmpty()
+            val host = service?.host.orEmpty()
             if (host.isEmpty()) Label(text, Type.facts.digits, color = color) else FactLine(text to color, host to palette.text3)
         }
     }
@@ -79,6 +77,11 @@ private fun InAppGroup(model: AppModel, module: Module, more: @Composable () -> 
 @Composable
 private fun LinkGroup(model: AppModel, service: HubService) = Group("连接") {
     SettingRow("名称、地址和密码", Glyph.Edit, go = Go.NEXT) { model.editService(service.id) }
+    // 内网地址手机上打不开。
+    if (service.isMail && service.baseUrl.startsWith("https://")) {
+        Divider()
+        OpenRow("打开网页版", Glyph.Globe, service.baseUrl)
+    }
     if (!service.isKomari || service.signed) {
         Divider()
         SettingRow("操作记录", Glyph.History, go = Go.NEXT) {
@@ -100,7 +103,7 @@ private fun RemoveButton(module: Module, note: String, onRemove: suspend () -> S
 
 /** 服务共用的几组：在 App 里、连接和移除。 */
 private val HubService.removeNote
-    get() = if (kind == "mailpit") "只是从 App 里移除并删掉登录信息，Mailpit 和里面的邮件不受影响。" else "只是从 App 里移除并删掉登录信息，不影响 ${look.label} 本身。已收到的通知会保留。"
+    get() = if (isMail) "移除只会删掉这里的登录信息，ClawEmail 和里面的邮件不受影响。" else if (kind == "mailpit") "只是从 App 里移除并删掉登录信息，Mailpit 和里面的邮件不受影响。" else "只是从 App 里移除并删掉登录信息，不影响 ${look.label} 本身。已收到的通知会保留。"
 
 fun LazyListScope.serviceGroups(model: AppModel, module: Module, more: @Composable () -> Unit = {}) {
     val service = module.service ?: return
@@ -114,51 +117,36 @@ fun LazyListScope.serviceGroups(model: AppModel, module: Module, more: @Composab
 fun MailSettings(root: Root) {
     val model = root.model
     val mail = model.mail
-    LaunchedEffect(Unit) {
-        mail.loadServer()
-        model.loadServer()
-    }
+    val server = mail.server
+    LaunchedEffect(Unit) { mail.loadServer() }
     val module = model.module
     RootPage(root) {
         block(8.dp) { ModuleHead(model, module) }
         block {
             Group("账号") {
-                // 自己断开的账号不算故障；读到之前不显示值，避免先出现错误的状态。
-                val lost = mail.server.connections.orEmpty().count { !it.online && !it.disconnected }
+                // 读到之前不显示值，避免先出现错误的状态。
                 SettingRow(
-                    "Claw 连接", Glyph.Mail, value = mail.server.connections?.let { if (it.isEmpty()) "未绑定" else if (lost > 0) "$lost 个需要绑定" else "${it.count { one -> one.online }} 个在线" },
-                    valueColor = if (lost > 0) palette.danger else palette.text2, go = Go.NEXT,
+                    "Claw 连接", Glyph.Mail, value = server.connections?.let { if (it.isEmpty()) "未绑定" else "${it.count { one -> one.online }} 个在线" },
+                    valueColor = if (module.service?.issues.orEmpty().isEmpty()) palette.text2 else palette.danger, go = Go.NEXT,
                 ) { model.openSettings(SettingsPage.CLAW_LINK) }
                 Divider()
                 SettingRow("Duck 账号", Glyph.Shield, value = "${mail.duckAccounts.count { it.usable }}", go = Go.NEXT) { model.openSettings(SettingsPage.DUCK) }
             }
         }
-        block { Group("邮箱") { SettingRow("Claw 邮箱", Glyph.Inbox, value = "${mail.mailboxes.count { !it.fromMailpit }}", go = Go.NEXT) { model.openSettings(SettingsPage.CLAW) } } }
         block {
             Group("收信") {
-                SettingRow("后台同步", Glyph.Sync, value = mail.server.sync?.let { syncName(it.interval) }, go = Go.NEXT) { model.openSettings(SettingsPage.SYNC) }
+                SettingRow("后台同步", Glyph.Sync, value = server.sync?.let { syncName(it.interval) }, go = Go.NEXT) { model.openSettings(SettingsPage.SYNC) }
                 Divider()
-                SettingRow("网络代理", Glyph.Globe, value = model.server.network?.let { if (it.proxy.isEmpty()) "未使用" else "已设置" }, go = Go.NEXT) { model.openSettings(SettingsPage.NETWORK) }
+                SettingRow("网络代理", Glyph.Globe, value = server.network?.let { if (it.proxy.isEmpty()) "未使用" else "已设置" }, go = Go.NEXT) { model.openSettings(SettingsPage.MAIL_NETWORK) }
                 Divider()
                 SettingRow("收信统计", Glyph.Chart, go = Go.NEXT) { model.openSettings(SettingsPage.STATS) }
-                Divider()
-                OpenRow("打开网页版", Glyph.Globe, model.session?.baseUrl.orEmpty())
             }
         }
-        block {
-            InAppGroup(model, module) {
-                Divider()
-                SettingRow("提醒和验证码", Glyph.Bell, value = if (model.store.autoCopy) "自动复制" else null, go = Go.NEXT) { model.openSettings(SettingsPage.CODES) }
-                Divider()
-                SettingRow("Telegram 转发和命令", Glyph.Send, value = model.server.telegram?.let { if (it.ready) "已启用" else "未启用" }, go = Go.NEXT) { model.openSettings(SettingsPage.TELEGRAM) }
-            }
-        }
-        block {
-            RemoveButton(module, "只是从这部手机的 App 里移除，邮件、邮箱和网页版不受影响。") {
-                model.useMail(MailUse.REMOVED)
-                model.show("已移除邮件")
-                null
-            }
+        serviceGroups(model, module) {
+            Divider()
+            SettingRow("验证码", Glyph.Key, value = if (model.store.autoCopy) "自动复制" else null, go = Go.NEXT) { model.openSettings(SettingsPage.CODES) }
+            Divider()
+            SettingRow("Telegram 转发和命令", Glyph.Send, value = server.telegram?.let { if (it.ready) "已启用" else "未启用" }, go = Go.NEXT) { model.openSettings(SettingsPage.MAIL_TELEGRAM) }
         }
     }
 }
@@ -325,7 +313,7 @@ private fun LazyListScope.komariGroups(model: AppModel) {
     }
 }
 
-/** 单独打开的模块设置：脚本，以及停用了的服务和邮件。 */
+/** 单独打开的模块设置：脚本，以及停用了的服务。 */
 @Composable
 fun ModulePage(model: AppModel, onBack: () -> Unit) {
     val found = model.modules.firstOrNull { it.key == model.editingModule }
@@ -350,14 +338,6 @@ fun ModulePage(model: AppModel, onBack: () -> Unit) {
                 block { LinkGroup(model, module.service) }
                 block {
                     RemoveButton(module, module.service.removeNote) { model.hub.deleteService(module.service).also { if (it == null) onBack() } }
-                }
-            }
-            module.kind == Module.MAIL -> block {
-                RemoveButton(module, "只是从这部手机的 App 里移除，邮件、邮箱和网页版不受影响。") {
-                    model.useMail(MailUse.REMOVED)
-                    model.show("已移除邮件")
-                    onBack()
-                    null
                 }
             }
         }

@@ -5,8 +5,7 @@ android
 .claude
 .spec-workflow
 node_modules
-frontend/node_modules
-frontend/.next
+frontend
 backend/.pytest_cache
 backend/tests
 backend/**/__pycache__
@@ -16,7 +15,6 @@ data
 temp
 tmp
 npm-debug.log*
-.next
 .pytest_cache
 .env
 .env.*

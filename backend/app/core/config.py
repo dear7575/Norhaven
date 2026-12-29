@@ -19,30 +19,24 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
-    app_name: str = "Norhaven API"
+    app_name: str = "Norhaven"
     host: str = "127.0.0.1"
     port: int = 8000
     log_level: LogLevel = "info"
-    database_url: str = Field(default=f"sqlite:///{(PROJECT_ROOT / 'data' / 'app.db').as_posix()}")
+    database_url: str = Field(default=f"sqlite:///{(PROJECT_ROOT / 'data' / 'norhaven.db').as_posix()}")
     database_path: str = ""
     admin_password: str = "admin@123456"
     credential_encryption_key: str = ""
-    claw_api_key: str = ""
-    claw_dashboard_cookie: str = ""
-    claw_workspace_id: str = ""
-    claw_parent_mailbox_id: str = ""
-    claw_root_prefix: str = ""
-    claw_domain: str = "claw.163.com"
     system_proxy_url: str = ""
     system_request_timeout_ms: int = 10000
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
     @model_validator(mode="after")
-    def apply_legacy_database_path(self):
-        """兼容旧环境变量 DATABASE_PATH 并转换为 sqlite:/// 地址。"""
+    def apply_database_path(self):
+        """把 DATABASE_PATH 里的文件路径转换为 sqlite:/// 地址。"""
 
-        if self.database_path and self.database_url == f"sqlite:///{(PROJECT_ROOT / 'data' / 'app.db').as_posix()}":
+        if self.database_path and self.database_url == f"sqlite:///{(PROJECT_ROOT / 'data' / 'norhaven.db').as_posix()}":
             path = Path(self.database_path)
             if not path.is_absolute():
                 path = PROJECT_ROOT / path

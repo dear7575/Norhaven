@@ -143,6 +143,24 @@ class Outside:
     def leave(self) -> None:
         """用户移除服务后清理在那边留下的内容。"""
 
+    def file(self, message_id: str, part: str) -> tuple[str, bytes]:
+        """下载邮件附件，返回名称和内容。"""
+
+        raise LookupError("App 不支持这个操作")
+
+    def touched(self, rule: "Rule", segments: list[str], query: dict[str, str], body: Any, result: Any) -> tuple[bool, list[str] | None]:
+        """这次操作是否改变了邮件的已读状态，以及涉及哪些邮件；全部邮件时为 None。"""
+
+        return False, None
+
+    def expected(self, rule: "Rule", segments: list[str]) -> list[str]:
+        """这次操作会引起的事项；是用户自己做的，不用再提醒。"""
+
+        return []
+
+    def settle(self, others: Callable[[], list[tuple[bool, "Outside"]]]) -> None:
+        """读取概况前调用，用来避开与其他模块重复的内容；[others] 为其他模块和它们是否启用。"""
+
     # ---------- 公共部分 ----------
 
     def rule(self, method: str, segments: list[str]) -> Rule:

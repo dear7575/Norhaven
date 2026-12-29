@@ -102,7 +102,6 @@ fun SettingsScreen(
             SettingsPage.SERVICE -> ServicePage(model, back)
             SettingsPage.ACTIONS -> ActionsPage(model, back)
             SettingsPage.BOARD -> BoardPage(model, back)
-            SettingsPage.CLAW -> MailboxPage(model, back)
             SettingsPage.DUCK -> DuckAccountsPage(model, back)
             SettingsPage.STATS -> StatsPage(model, back)
             SettingsPage.CLAW_LINK -> ConnectionsPage(model, back)
@@ -110,6 +109,8 @@ fun SettingsScreen(
             SettingsPage.CODES -> CodesPage(model, system, notify, onAllowIsland, back)
             SettingsPage.NETWORK -> NetworkPage(model, back)
             SettingsPage.TELEGRAM -> TelegramPage(model, back)
+            SettingsPage.MAIL_NETWORK -> MailNetworkPage(model, back)
+            SettingsPage.MAIL_TELEGRAM -> MailTelegramPage(model, back)
             SettingsPage.DEVICES -> DevicesPage(model, back)
             SettingsPage.NOTIFY -> NotifyPage(model, system, notify, {
                 notify = it
@@ -300,7 +301,7 @@ private fun NotifyPage(
     }
 }
 
-/** 邮件模块的“提醒和验证码”。 */
+/** 邮件模块的“验证码”，对 Mailpit 收到的同样有效。 */
 @Composable
 private fun CodesPage(model: AppModel, system: SystemState, notify: Boolean, onAllowIsland: () -> Unit, onBack: () -> Unit) {
     val store = model.store
@@ -309,9 +310,9 @@ private fun CodesPage(model: AppModel, system: SystemState, notify: Boolean, onA
     var autoCopy by remember { mutableStateOf(store.autoCopy) }
     val good = palette.good
     val bad = palette.danger
-    PageFrame("提醒和验证码", onBack) {
+    PageFrame("验证码", onBack) {
         block(14.dp) {
-            Group("验证码") {
+            Group {
                 val supported = system.islandSupported
                 SwitchRow("验证码上岛", island && supported, Glyph.Island, if (supported) "在屏幕顶部显示 5 分钟" else "需要安卓 16", notify && supported) {
                     island = it
@@ -335,9 +336,6 @@ private fun CodesPage(model: AppModel, system: SystemState, notify: Boolean, onA
                     store.autoCopy = it
                 }
             }
-        }
-        model.hub.sources.orEmpty().firstOrNull { it.kind == "mail" }?.let { source ->
-            block { Group(note = "Claw 账号断开等情况的通知。") { SettingRow("收信出问题时", Glyph.Alert, value = source.level.label, go = Go.NEXT) { model.levelOf = source.id } } }
         }
         if (!notify) block { Group { SettingRow("通知已经关闭", Glyph.Bell, value = "去打开", go = Go.NEXT) { model.openSettings(SettingsPage.NOTIFY) } } }
         block { Group(note = "点按后回到桌面，5 秒后会收到一条示例验证码。") { SettingRow("发送示例通知", Glyph.Send, enabled = notify, onClick = model::showSample) } }
@@ -388,11 +386,11 @@ private fun WayRow(title: String, note: String, icon: ImageVector, on: Boolean, 
 private fun LogPage(model: AppModel, onBack: () -> Unit) {
     val records = remember { model.store.pushLog }
     PageFrame("推送记录", onBack) {
-        if (records.isEmpty()) item { EmptyState("还没有收到推送", "使用系统推送收到新邮件后，会在这里记录结果。") } else block(14.dp) {
-            Group(note = "只记录手机收到的推送。邮件编号与服务器日志里的 mailId 相同；这里没有某个编号，说明系统没有把那条推送交给 App。") {
+        if (records.isEmpty()) item { EmptyState("还没有收到推送", "使用系统推送收到通知后，会在这里记录结果。") } else block(14.dp) {
+            Group(note = "只记录手机收到的推送。通知编号与服务器日志里的相同；这里没有某个编号，说明系统没有把那条推送交给 App。") {
                 records.forEachIndexed { index, record ->
                     if (index > 0) Divider(14.dp)
-                    SettingRow(record.result, note = if (record.mailId > 0) "邮件编号 ${record.mailId}" else null, value = pushTime.format(Instant.ofEpochMilli(record.at).atZone(ZoneId.systemDefault())))
+                    SettingRow(record.result, note = if (record.notice > 0) "通知编号 ${record.notice}" else null, value = pushTime.format(Instant.ofEpochMilli(record.at).atZone(ZoneId.systemDefault())))
                 }
             }
         }
