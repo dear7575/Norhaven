@@ -4,7 +4,7 @@ from typing import Any
 
 
 class SseHub:
-    """进程内 SSE 广播总线，用于向前端推送新邮件事件。"""
+    """进程内 SSE 广播总线，用于向 App 推送事件。"""
 
     def __init__(self) -> None:
         """初始化进程内 SSE 客户端集合。"""

@@ -1,6 +1,5 @@
 from pathlib import Path
 from sqlite3 import Connection
-from typing import Iterable
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
@@ -9,16 +8,7 @@ from app.core.config import get_settings
 from app.core.credentials import decrypt_credential, encrypt_credential
 
 
-SENSITIVE_SETTING_KEYS = frozenset({
-    "claw.apiKey",
-    "claw.dashboardCookie",
-    "inbucket.auth_password",
-    "inbucket.password",
-    "push.vapidPrivateKey",
-    "sub2.apiKey",
-    "telegram.botToken",
-    "telegram.webhookSecret",
-})
+SENSITIVE_SETTING_KEYS = frozenset({"push.vapidPrivateKey", "telegram.botToken"})
 
 
 def _sqlite_path(database_url: str) -> Path | None:
@@ -97,15 +87,6 @@ class SettingsRepository:
         value = str(row["value"])
         return decrypt_credential(value) if key in SENSITIVE_SETTING_KEYS else value
 
-    def get_first(self, keys: Iterable[str]) -> str | None:
-        """按顺序读取第一个存在的配置值。"""
-
-        for key in keys:
-            value = self.get(key)
-            if value is not None:
-                return value
-        return None
-
     def set(self, key: str, value: str) -> None:
         """写入或更新配置值，敏感值按配置加密。"""
 
@@ -122,13 +103,6 @@ class SettingsRepository:
                 """),
                 {"key": key, "value": value}
             )
-
-    def delete_many(self, keys: Iterable[str]) -> None:
-        """批量删除配置键。"""
-
-        with self.engine.begin() as connection:
-            for key in keys:
-                connection.execute(text("DELETE FROM app_settings WHERE key = :key"), {"key": key})
 
 
 settings_repository = SettingsRepository()

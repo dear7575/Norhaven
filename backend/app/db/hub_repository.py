@@ -16,12 +16,12 @@ ACTION_KEEP_DAYS = 90
 SOURCE_FIELDS = {"name", "level", "forward_telegram", "night_mute", "chat_id", "menu", "enabled"}
 # 后来增加的列，旧数据库启动时补上。
 ADDED_COLUMNS = {
-    # seen 只用于 Mailpit：早于这个时间的邮件不再提醒。
+    # seen 只用于邮件类模块，记下提醒到了哪里：Mailpit 是时间，ClawEmail 是邮件编号。
     "hub_services": {"enabled": "INTEGER NOT NULL DEFAULT 1", "seen": "TEXT NOT NULL DEFAULT ''"},
     "notice_sources": {
         "chat_id": "TEXT NOT NULL DEFAULT ''", "menu": "INTEGER NOT NULL DEFAULT 0", "enabled": "INTEGER NOT NULL DEFAULT 1",
     },
-    # mail 不为空的是 Mailpit 的新邮件，只用来提醒，不显示在通知列表里。
+    # mail 不为空的是新邮件，只用来提醒，不显示在通知列表里。
     "notices": {"page": "TEXT", "mail": "TEXT"},
 }
 
@@ -305,7 +305,7 @@ class HubRepository:
         keyword: str = "",
         mails: bool = False,
     ) -> tuple[list[dict[str, Any]], int]:
-        """查询通知，新的在前；返回当前页和总数。[mails] 为真时包括 Mailpit 的新邮件。"""
+        """查询通知，新的在前；返回当前页和总数。[mails] 为真时包括新邮件的提醒。"""
 
         conditions, values = ["1 = 1" if mails else "n.mail IS NULL"], {}
         if after is not None:
@@ -376,6 +376,13 @@ class HubRepository:
         """这封邮件是不是已经提醒过。"""
 
         return bool(self._all("SELECT 1 FROM notices WHERE source_id = :id AND json_extract(mail, '$.id') = :mail_id LIMIT 1", id=source_id, mail_id=mail_id))
+
+    def unread_mails(self, source_id: str, limit: int = 100) -> list[str]:
+        """提醒过但还没读的邮件，新的在前。"""
+
+        rows = self._all("SELECT json_extract(mail, '$.id') AS mail_id FROM notices WHERE source_id = :id AND mail IS NOT NULL AND read_at IS NULL "
+                         "ORDER BY id DESC LIMIT :limit", id=source_id, limit=limit)
+        return [str(row["mail_id"]) for row in rows if row["mail_id"]]
 
     def mark_mails_read(self, source_id: str, mail_ids: list[str] | None = None) -> list[int]:
         """把邮件的提醒标为已读；不指定时是这个来源的全部，返回通知编号。"""

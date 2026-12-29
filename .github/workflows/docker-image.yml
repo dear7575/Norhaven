@@ -39,8 +39,11 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE_NAME }}
+          # latest 停在带网页版的 2.7.1，自动更新的旧服务器不会被换成 3.x。
+          flavor: |
+            latest=false
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=3,enable={{is_default_branch}}
             type=sha,prefix=sha-
             type=ref,event=tag
 

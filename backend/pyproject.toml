@@ -1,7 +1,7 @@
 [project]
-name = "claw-email-api"
-version = "0.1.0"
-description = "Python FastAPI backend for the ClawEmail migration."
+name = "norhaven-server"
+version = "3.0.0"
+description = "Norhaven server: modules, notices and push."
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",

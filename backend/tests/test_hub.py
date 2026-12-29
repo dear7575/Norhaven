@@ -194,7 +194,7 @@ def test_level_decides_how_phone_is_reminded(notices, level, pushed, silent) -> 
     if pushed:
         payload = notices.push.sent[0]
         assert payload["silent"] is silent and payload["nightMute"] is True
-        assert payload["mailId"] is None and payload["noticeId"] == 1
+        assert payload["noticeId"] == 1
     assert notices.events.events == [{"type": "notice", "data": {"id": 1}}]
 
 
@@ -568,10 +568,3 @@ def test_disabled_source_accepts_but_does_not_keep_notices(inbound, test_client,
 
 def test_duration_text() -> None:
     assert [duration_text(value) for value in (10, 720, 3600, 5400, 3 * 86400)] == ["1 分钟", "12 分钟", "1 小时", "1 小时 30 分钟", "3 天"]
-
-
-def test_disconnected_claw_account_is_reported(notices) -> None:
-    notices.receive_mail_trouble("Claw 连接已断开", "me 收不到新邮件，请重新登录")
-
-    row = notices.repository.notices(1)[0][0]
-    assert (row["source_name"], row["source_kind"], row["alert"]) == ("邮件服务", "mail", 1)

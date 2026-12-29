@@ -31,19 +31,6 @@ def test_get_network_settings_returns_defaults(tmp_path, monkeypatch, test_clien
     }
 
 
-def test_get_network_settings_uses_legacy_duck_fallback(tmp_path, monkeypatch, test_client) -> None:
-    repository = reset_network_service(tmp_path, monkeypatch)
-    repository.set("duck.proxyUrl", "http://127.0.0.1:7890")
-    repository.set("duck.timeoutMs", "2500")
-    client = test_client
-
-    response = client.get("/api/system/network-settings")
-
-    assert response.status_code == 200
-    assert response.json()["proxyUrl"] == "http://127.0.0.1:7890/"
-    assert response.json()["timeoutMs"] == 2500
-
-
 def test_put_network_settings_persists_compatible_keys(tmp_path, monkeypatch, test_client) -> None:
     repository = reset_network_service(tmp_path, monkeypatch)
     client = test_client

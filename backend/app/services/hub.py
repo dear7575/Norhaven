@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import logging
 import secrets
@@ -11,12 +12,13 @@ from urllib.parse import parse_qs, urlsplit
 from app.core.credentials import encryption_enabled
 from app.db.hub_repository import HubRepository, hub_repository, service_source_id
 from app.services.bot_menu import BotMenus, bot_menus
+from app.services.clawemail import ClawEmailClient
 from app.services.komari import KomariClient
 from app.services.komari_admin import KomariAdmin
 from app.services.mailpit import MailpitClient
 from app.services.notices import NoticeRateError, NoticeService, notice_service
 from app.services.npm import NpmClient
-from app.services.outside import CodeRequired, Jobs, LoginRequired, Outside, ServiceError
+from app.services.outside import CodeRequired, Jobs, LoginRequired, Outside, Rule, ServiceError
 from app.services.renewlet import RenewletClient
 from app.services.substore import SubStoreClient
 
@@ -28,7 +30,7 @@ STATUS_SECONDS = 60
 # 输入两步验证码的时限和次数。
 TICKET_SECONDS = 300
 TICKET_TRIES = 5
-CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (NpmClient, SubStoreClient, RenewletClient, MailpitClient, KomariAdmin)}
+CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (ClawEmailClient, NpmClient, SubStoreClient, RenewletClient, MailpitClient, KomariAdmin)}
 
 
 def normalize_url(value: str) -> str:
@@ -73,6 +75,21 @@ def linked_address(value: str) -> str:
         return (parse_qs(urlsplit(value.strip()).query).get("api") or [value])[0]
     except ValueError:
         return value
+
+
+def is_internal(address: str) -> bool:
+    """判断没写协议的地址是不是在内网；内网一般没有证书，用 http 连接。"""
+
+    try:
+        host = urlsplit(f"//{address.strip()}").hostname or ""
+    except ValueError:
+        return False
+    try:
+        found = ipaddress.ip_address(host)
+    except ValueError:
+        return "." not in host or host.endswith((".internal", ".local", ".lan"))
+    # 100.64.0.0/10 是 Tailscale 等组网软件使用的地址。
+    return found.is_private or found in ipaddress.ip_network("100.64.0.0/10")
 
 
 class HubService:
@@ -162,7 +179,7 @@ class HubService:
             return {**shown, "method": "key" if service["secret"] else "guest"}
         shown |= {"account": secret.get("account") or "", "method": secret.get("method") or ""}
         # 分享链接用对外的域名，没有填写时就是服务自己的地址。
-        return {**shown, "shareUrl": secret.get("share") or service["base_url"]} if service["kind"] in {"substore", "renewlet"} else shown
+        return {**shown, "shareUrl": secret.get("share") or service["base_url"]} if service["kind"] in {"clawemail", "substore", "renewlet"} else shown
 
     # ---------- 用账号接入的服务 ----------
 
@@ -180,9 +197,11 @@ class HubService:
         current = self.repository.service(service_id) if service_id else None
         if service_id and (not current or current["kind"] != kind):
             raise LookupError("这个服务已被删除")
+        if not current and kind == ClawEmailClient.kind and any(one["kind"] == kind for one in self.repository.services()):
+            raise ValueError("已经添加过邮件了，要换一个请在它的设置里修改")
         form = {**form, "share": normalize_url(form["share"]) if form.get("share") else ""}
         base_url = linked_address(base_url)
-        if kind == MailpitClient.kind and base_url and "://" not in base_url:
+        if base_url and "://" not in base_url and (kind == MailpitClient.kind or (kind == ClawEmailClient.kind and is_internal(base_url))):
             # Mailpit 一般在内网，没有证书。
             base_url = f"http://{base_url}"
         client = self.kinds[kind](normalize_url(base_url))
@@ -243,7 +262,9 @@ class HubService:
             return cached[1]
         found: dict[str, Any] = {"state": "ok", "error": None, "summary": "", "issues": [], "counts": {}}
         try:
-            found |= self.outside(service).overview()
+            client = self.outside(service)
+            client.settle(lambda: self._others(service["id"]))
+            found |= client.overview()
         except LoginRequired as exc:
             found |= {"state": "login", "error": str(exc)}
         except (ServiceError, LookupError) as exc:
@@ -254,6 +275,12 @@ class HubService:
             found |= {"state": "down", "error": "返回的内容无法识别，可能是服务升级后有变化"}
         self.statuses[service["id"]] = (self.clock(), found)
         return found
+
+    def _others(self, service_id: str) -> list[tuple[bool, Outside]]:
+        return [
+            (bool(other["enabled"]), self.outside(other)) for other in self.repository.services()
+            if other["id"] != service_id and other["kind"] in self.kinds and account_of(other) is not None
+        ]
 
     def send(self, service_id: str, method: str, segments: list[str], query: dict[str, str], body: Any, hosts: set[str]) -> dict[str, Any]:
         """执行 App 发来的操作，修改操作留下记录。"""
@@ -269,7 +296,7 @@ class HubService:
 
         def work() -> Any:
             if not rule.label:
-                return self._after_mail(service, segments, body, client.send(rule, segments, params, body))
+                return self._after_mail(service, client, rule, segments, params, body, client.send(rule, segments, params, body))
             target = ""
             try:
                 target = client.guard(rule, segments, body, hosts)
@@ -281,31 +308,26 @@ class HubService:
                 self.statuses.pop(service_id, None)
                 self.cache.pop(service_id, None)
             self.repository.add_action(service_id, rule.label, target)
-            return self._after_mail(service, segments, body, result)
+            for key in client.expected(rule, segments):
+                self.repository.add_alert(service_id, key)
+            return self._after_mail(service, client, rule, segments, params, body, result)
 
         return self.jobs.run(work) if rule.slow else {"data": work()}
 
-    def _after_mail(self, service: dict[str, Any], segments: list[str], body: Any, result: Any) -> Any:
-        """在 Mailpit 里读过或删除了邮件：未读数要重新读取，手机上的提醒也收起。"""
+    def _after_mail(self, service: dict[str, Any], client: Outside, rule: Rule, segments: list[str], query: dict[str, str], body: Any, result: Any) -> Any:
+        """读过或删除了邮件：未读数要重新读取，手机上的提醒也收起。"""
 
-        if service["kind"] != MailpitClient.kind or segments[0] not in {"message", "messages"} or segments == ["messages"]:
-            return result
-        self.statuses.pop(service["id"], None)
-        if segments[0] == "message":
-            ids = [segments[1]]
-        elif segments[1] == "clear":
-            # 按地址清空时，客户端会说明删了哪些。
-            ids = result.pop("ids")
-        else:
-            ids = None if body.get("all") is True else body["ids"]
-        self.notices.read_mails(service_source_id(service["id"]), ids)
+        changed, ids = client.touched(rule, segments, query, body, result)
+        if changed:
+            self.statuses.pop(service["id"], None)
+            self.notices.read_mails(service_source_id(service["id"]), ids)
         return result
 
     def file(self, service_id: str, message_id: str, part: str) -> tuple[str, bytes]:
-        """下载 Mailpit 邮件里的附件。"""
+        """下载邮件里的附件。"""
 
         service = self.repository.service(service_id)
-        if not service or service["kind"] != MailpitClient.kind:
+        if not service or service["kind"] not in self.kinds or account_of(service) is None:
             raise LookupError("这个服务已被删除")
         return self.outside(service).file(message_id, part)
 

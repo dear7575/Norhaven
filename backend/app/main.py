@@ -14,17 +14,12 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app.api.claw_auth import router as claw_auth_router
-from app.api.duck import router as duck_router
+from app import __version__
 from app.api.events import router as events_router
 from app.api.health import router as health_router
 from app.api.hub import router as hub_router
-from app.api.inbucket import router as inbucket_router
-from app.api.mailboxes import router as mailboxes_router
-from app.api.mails import router as mails_router
 from app.api.notices import is_inbound, router as notices_router, safe_path
 from app.api.push import router as push_router
-from app.api.send import router as send_router
 from app.api.system import router as system_router
 from app.api.telegram import router as telegram_router
 from app.core.auth_guard import LoginRateLimiter, password_matches, require_secure_admin_password
@@ -32,13 +27,8 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.credential_migration import prepare_stored_credentials
 from app.db.settings_repository import settings_repository
-from app.services.claw_auth import claw_auth_service
 from app.services.hub import hub_monitor
-from app.services.inbucket import InbucketMonitor, inbucket_settings_service
-from app.services.mail_alerts import mail_alert_service
-from app.services.mails import mail_service
-from app.services.inbox_sync_scheduler import inbox_sync_scheduler
-from app.services.mailpit_monitor import mailpit_monitor
+from app.services.mail_monitor import mail_monitor
 from app.services.notices import notice_service
 from app.services.web_push import web_push_service
 
@@ -46,7 +36,6 @@ from app.services.web_push import web_push_service
 settings = get_settings()
 configure_logging(settings.log_level)
 logger = logging.getLogger("app.main")
-inbucket_monitor = InbucketMonitor(mail_service.receive_inbucket_event)
 
 
 @asynccontextmanager
@@ -60,70 +49,53 @@ async def lifespan(_app: FastAPI):
         logger.error("启动失败：%s", exc)
         raise
     web_push_service.start()
-    claw_auth_service.restore_listeners()
-    inbox_sync_scheduler.start()
-    inbucket_monitor.start()
-    mail_alert_service.start()
     notice_service.start()
     hub_monitor.start()
-    mailpit_monitor.start()
+    mail_monitor.start()
     try:
         yield
     finally:
-        mailpit_monitor.shutdown()
+        mail_monitor.shutdown()
         hub_monitor.shutdown()
         notice_service.shutdown()
-        mail_alert_service.shutdown()
-        inbucket_monitor.shutdown()
-        inbox_sync_scheduler.shutdown()
         web_push_service.shutdown()
 
 
 def create_app() -> FastAPI:
     """创建 FastAPI 应用并注册路由、中间件和异常处理器。"""
 
-    app = FastAPI(title=settings.app_name, lifespan=lifespan)
+    # 接口直接对外，不提供自带的接口文档页面。
+    app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     login_limiter = LoginRateLimiter()
     app.state.login_limiter = login_limiter
     app.include_router(health_router)
-    app.include_router(inbucket_router)
     app.include_router(system_router)
-    app.include_router(duck_router)
     app.include_router(telegram_router)
     app.include_router(push_router)
     app.include_router(hub_router)
     app.include_router(notices_router)
     app.include_router(events_router)
-    app.include_router(claw_auth_router)
-    app.include_router(mailboxes_router)
-    app.include_router(mails_router)
-    app.include_router(send_router)
 
     @app.middleware("http")
     async def admin_authentication(request: Request, call_next):
         """对 /api/ 路径执行后台密码校验。"""
 
-        is_telegram_webhook = request.url.path == "/api/telegram/webhook"
-        if request.url.path.startswith("/api/") and not is_telegram_webhook and not is_inbound(request.url.path):
-            header_password = request.headers.get("x-admin-password")
-            query_password = request.query_params.get("token")
-            # 经 Next.js 转发时对端恒为本机，来源取自 X-Forwarded-For；该头可伪造，由限流器的全局上限兜底。
+        if request.url.path.startswith("/api/") and not is_inbound(request.url.path):
+            password = request.headers.get("x-admin-password")
+            # 经反向代理转发时来源取自 X-Forwarded-For；该头可伪造，由限流器的全局上限兜底。
             forwarded_for = request.headers.get("x-forwarded-for", "").split(",")[0].strip()[:64]
             client_key = forwarded_for or (request.client.host if request.client else "unknown")
-            has_password = bool(header_password or query_password)
-            if has_password and login_limiter.is_blocked(client_key):
+            if password and login_limiter.is_blocked(client_key):
                 logger.warning("%s %s -> 429 too many failed logins", request.method, request.url.path)
                 return JSONResponse(
                     status_code=429,
                     content={"error": "密码错误次数过多，请 5 分钟后再试"},
                     headers={"retry-after": str(login_limiter.WINDOW_SECONDS)},
                 )
-            if password_matches(header_password, settings.admin_password) or password_matches(
-                query_password, settings.admin_password
-            ):
+            if password_matches(password, settings.admin_password):
                 login_limiter.record_success(client_key)
             else:
-                if has_password:
+                if password:
                     login_limiter.record_failure(client_key)
                 logger.warning("%s %s -> 401 unauthorized", request.method, request.url.path)
                 return JSONResponse(status_code=401, content={"error": "unauthorized"})

@@ -1,30 +1,19 @@
 services:
-  claw-email:
-    image: ghcr.io/dear7575/norhaven:latest
+  norhaven:
+    # 3.x 的服务器只发布到这个标签；latest 停在带网页版的 2.7.1。
+    image: ghcr.io/dear7575/norhaven:3
     pull_policy: always
-    container_name: norhaven
+    container_name: norhaven-server
     restart: unless-stopped
     ports:
-      - "${HOST_PORT:-3000}:3000"
+      - "${HOST_PORT:-3080}:8000"
     extra_hosts:
+      # 让服务器能用 host.docker.internal 访问同一台机器上的其他服务。
       - "host.docker.internal:host-gateway"
     environment:
-      NODE_ENV: production
-      HOST: ${HOST:-127.0.0.1}
-      PORT: ${PORT:-8000}
-      FRONTEND_HOST: ${FRONTEND_HOST:-0.0.0.0}
-      FRONTEND_PORT: ${FRONTEND_PORT:-3000}
-      BACKEND_URL: ${BACKEND_URL:-http://127.0.0.1:8000}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?请先在 .env 中设置 ADMIN_PASSWORD}
-      # 可选：设置后加密数据库中的 API Key、Cookie 和 Token；密钥丢失后这些凭据无法恢复。
-      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-}
-      DATABASE_PATH: /app/data/app.db
+      # 各个模块的登录信息都用它加密，请另外保存一份；丢失后只能清空数据重新添加。
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?请先在 .env 中设置 CREDENTIAL_ENCRYPTION_KEY}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       - ${DATA_DIR:-./data}:/app/data
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${PORT:-8000}/health >/dev/null && curl -fsS http://127.0.0.1:$${PORT:-8000}/health/sync >/dev/null && curl -fsS http://127.0.0.1:$${FRONTEND_PORT:-3000}/health >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
