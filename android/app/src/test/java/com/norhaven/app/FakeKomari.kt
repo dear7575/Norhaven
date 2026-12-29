@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** 登录后的 Komari；内容按服务器转换后的格式。 */
@@ -12,7 +13,7 @@ class FakeKomari(private val now: Instant, private val shown: MutableList<JSONOb
     val tasks = CopyOnWriteArrayList<JSONObject>()
     val sessions = CopyOnWriteArrayList<JSONObject>()
     val requests = CopyOnWriteArrayList<String>()
-    val bodies = HashMap<String, JSONObject>()
+    val bodies = ConcurrentHashMap<String, JSONObject>()
     var failure: String? = null
     val traffic = JSONObject("""{"mode":"monthly","reset_day":1,"interval_days":30,"anchor_date":"2026-12-01","timezone":"Asia/Shanghai","traffic_limit_type":"sum"}""")
         .put("traffic_limit", 1L shl 40).put("effective_up", 64L shl 30).put("effective_down", 548L shl 30).put("cycle_end_at", now.plus(Duration.ofDays(4)).toString())

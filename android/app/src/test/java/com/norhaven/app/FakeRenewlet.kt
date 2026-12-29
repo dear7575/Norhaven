@@ -4,18 +4,20 @@ import com.norhaven.app.data.objects
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** 示例服务器里的 Renewlet；主页内容由后端代码生成。 */
 class FakeRenewlet {
     val home = JSONObject(FakeRenewlet::class.java.getResource("/renewlet.json")!!.readText())
-    val requests = mutableListOf<String>()
+    val requests = CopyOnWriteArrayList<String>()
 
     /** 不为空时读取失败。 */
     var failure: String? = null
-    val bodies = mutableMapOf<String, JSONObject>()
+    val bodies = ConcurrentHashMap<String, JSONObject>()
     private var feed = false
     private var public = JSONObject("""{"enabled":false,"showPrices":false,"hideExpired":false,"hideLifetime":true}""")
-    private val tokens = mutableListOf(JSONObject("""{"id":"t1","name":"Norhaven","tokenPrefix":"rlt_ab12","own":true}"""))
+    private val tokens = CopyOnWriteArrayList(listOf(JSONObject("""{"id":"t1","name":"Norhaven","tokenPrefix":"rlt_ab12","own":true}""")))
     val settings = JSONObject(
         """{"defaultCurrency":"CNY","monthlyBudget":"100","exchangeRateProvider":"frankfurter","notificationTimeLocal":"08:00","timezone":"Asia/Shanghai","notificationReminderDays":3,"showExpired":true,
         "enabledChannels":["telegram"],"telegramChatId":"10086","telegramMessageFormat":"plain","dingtalkKeyword":"","dingtalkMessageType":"markdown","dingtalkTitleTemplate":"","dingtalkContentTemplate":""}""",

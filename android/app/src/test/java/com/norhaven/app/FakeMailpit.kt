@@ -5,13 +5,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** 示例服务器里的 Mailpit，回应的是服务器整理过的内容。 */
 class FakeMailpit(private val now: Instant) {
     val mails = CopyOnWriteArrayList<JSONObject>()
     val requests = CopyOnWriteArrayList<String>()
-    val bodies = mutableMapOf<String, JSONObject>()
+    val bodies = ConcurrentHashMap<String, JSONObject>()
 
     /** 不为空时读取失败。 */
     var failure: String? = null

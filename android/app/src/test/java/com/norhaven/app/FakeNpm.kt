@@ -4,17 +4,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** 示例服务器后面的 Nginx Proxy Manager；内容按它自己接口的格式。 */
 class FakeNpm(private val now: Instant) {
     /** 按路径保存的各种列表，例如 proxy-hosts。 */
-    val rows = HashMap<String, CopyOnWriteArrayList<JSONObject>>()
+    val rows = ConcurrentHashMap<String, CopyOnWriteArrayList<JSONObject>>()
     val requests = CopyOnWriteArrayList<String>()
-    val bodies = HashMap<String, JSONObject>()
+    val bodies = ConcurrentHashMap<String, JSONObject>()
 
     /** 模拟较慢的操作：先返回编号，再查结果。 */
-    val jobs = HashMap<String, Any>()
+    val jobs = ConcurrentHashMap<String, Any>()
     var failure: String? = null
     var logs = true
     var setting = JSONObject("""{"id":"default-site","value":"congratulations","meta":{}}""")
