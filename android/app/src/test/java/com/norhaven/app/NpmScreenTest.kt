@@ -59,16 +59,13 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     @Test
-    fun `没有开启加密或服务器太旧时先说明`() {
+    fun `没有开启加密时先说明`() {
         fake.hub.encryption = false
         addModule("Nginx Proxy Manager", "先开启凭据加密")
         shot("npm-encryption")
         rule.onAllNodesWithText("登录").onLast().assertIsNotEnabled()
         tap("复制设置方法")
         waitUntil { "openssl rand -hex 32" in clipboard().orEmpty() }
-        fake.hub.encryption = null
-        model.hub.refreshServices()
-        waitFor("先更新服务器")
     }
 
     @Test
@@ -78,16 +75,16 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
         fake.hub.actions += JSONObject("""{"id":2,"action":"停用代理站点","target":"files.example.com","error":""}""").put("createdAt", Instant.now().toString())
         fake.hub.actions += JSONObject("""{"id":1,"action":"续期证书","target":"示例主证书","error":"域名没有解析到这台服务器"}""").put("createdAt", Instant.now().toString())
         start()
-        waitFor("反向代理 需要重新登录")
+        waitFor("反向代理需要重新登录")
         shot("npm-lost")
-        tap("反向代理 需要重新登录")
+        tap("反向代理需要重新登录")
         waitUntil { model.settings == SettingsPage.SERVICE }
         settle()
         shot("npm-relogin")
         type("重新登录时填写", "right")
         rule.onAllNodesWithText("重新登录").onLast().performScrollToIfNeeded().performClick()
         saved()
-        gone("反向代理 需要重新登录")
+        gone("反向代理需要重新登录")
         switchTo("反向代理")
         dock(Tab.NPM_SET)
         press("名称、地址和密码")

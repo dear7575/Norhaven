@@ -13,15 +13,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.io.OutputStream
 import java.net.URLEncoder
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 
@@ -45,251 +41,38 @@ fun normalizeServer(input: String, allowHttp: Boolean): String? {
 
 class Api(private val session: Session) {
 
+    /** 登录前确认地址后面是 Norhaven 服务器，密码也正确。 */
     suspend fun check() {
-        call("GET", "/api/mails/stats") {}
-    }
-
-    suspend fun mails(
-        limit: Int,
-        offset: Int = 0,
-        unread: Boolean = false,
-        keyword: String = "",
-        connectionId: String? = null,
-        mailbox: String? = null,
-        sync: Boolean = false,
-    ): MailPage = call("GET", "/api/mails", mapOf(
-            "limit" to "$limit",
-            "offset" to "$offset",
-            "codes" to "true",
-            "unread" to if (unread) "true" else null,
-            "keyword" to keyword.trim().ifEmpty { null },
-            "connectionId" to connectionId,
-            "mailbox" to mailbox,
-            "sync" to if (sync) "true" else null,
-            APART,
-        )) { body -> MailPage(body.getJSONArray("items").mapObjects { it.toMail() }, body.optInt("total")) }
-
-    /** 读取邮件详情，服务器会同时把它标记为已读。 */
-    suspend fun mail(id: Long): MailDetail = call("GET", "/api/mails/$id") { body ->
-        MailDetail(
-            mail = body.toMail(),
-            text = body.text("text").orEmpty().trim(),
-            html = body.text("html")?.ifBlank { null },
-            attachments = body.optJSONArray("attachments")?.mapObjects {
-                Attachment(
-                    partId = it.getString("provider_part_id"),
-                    name = it.text("filename")?.ifBlank { null } ?: "附件",
-                    type = it.text("content_type") ?: "application/octet-stream",
-                    size = if (it.isNull("size")) null else it.getLong("size"),
-                )
-            }.orEmpty(),
-        )
-    }
-
-    suspend fun deleteMail(id: Long) {
-        call("DELETE", "/api/mails/$id") {}
-    }
-
-    suspend fun reply(id: Long, body: String, toAll: Boolean, html: Boolean) {
-        call("POST", "/api/reply", body = JSONObject().put("mailId", id).put("body", body).put("toAll", toAll).put("html", html)) {}
-    }
-
-    suspend fun mailboxes(): List<Mailbox> = call("GET", "/api/mailboxes", mapOf(APART)) { body ->
-        body.getJSONArray("items").mapObjects { it.toMailbox() }.filter { it.status != "deleted" }
-    }
-
-    /** 让服务器从 Claw 重新读取这个连接的邮箱。 */
-    suspend fun syncMailboxes(connectionId: String) {
-        call("GET", "/api/mailboxes", mapOf("sync" to "true", "connectionId" to connectionId)) {}
-    }
-
-    suspend fun createMailbox(connectionId: String, suffix: String): Mailbox =
-        call("POST", "/api/mailboxes", body = JSONObject().put("connectionId", connectionId).put("suffix", suffix)) { it.toMailbox() }
-
-    suspend fun deleteMailbox(id: String) {
-        call("DELETE", "/api/mailboxes/${segment(id)}") {}
-    }
-
-    suspend fun saveRules(id: String, level: Int, receiveAll: Boolean, sendAll: Boolean) {
-        val body = JSONObject().put("commLevel", level)
-        if (level == 2) body.put("extReceiveType", if (receiveAll) 1 else 0).put("extSendType", if (sendAll) 1 else 0)
-        call("POST", "/api/mailboxes/${segment(id)}/comm-settings", body = body) {}
-    }
-
-    /** 各邮箱的邮件数和最近主题，一次最多 100 个。 */
-    suspend fun mailboxSummaries(connectionId: String, emails: List<String>): List<MailboxSummary> = onIo {
-        val url = url("/api/mails/mailbox-summary") {
-            addQueryParameter("connectionId", connectionId)
-            emails.forEach { addQueryParameter("mailbox", it) }
+        val fine = try {
+            call("GET", "/api/server") { it.optString("name") == "Norhaven" }
+        } catch (error: ApiException) {
+            // 密码不对和服务器出错照原样提示，其余说明那里是别的网站。
+            if (error.code == 401 || error.code == 429 || error.code >= 500) throw error
+            false
         }
-        read(slow, request("GET", url)) { body ->
-            body.getJSONArray("items").mapObjects { MailboxSummary(it.getString("email"), it.optInt("total"), it.optInt("unread"), it.text("latest_subject")) }
-        }
-    }
-
-    // ---------- 写信和批量操作 ----------
-
-    suspend fun send(from: String, to: List<String>, cc: List<String>, bcc: List<String>, subject: String, text: String, html: Boolean) {
-        val body = JSONObject().put("from", from).put("to", JSONArray(to)).put("html", html)
-        if (cc.isNotEmpty()) body.put("cc", JSONArray(cc))
-        if (bcc.isNotEmpty()) body.put("bcc", JSONArray(bcc))
-        if (subject.isNotBlank()) body.put("subject", subject.trim())
-        if (text.isNotEmpty()) body.put("body", text)
-        call("POST", "/api/send", body = body) {}
-    }
-
-    /** 返回标记的封数。 */
-    suspend fun markRead(keyword: String, connectionId: String?, mailbox: String?): Int =
-        call("POST", "/api/mails/mark-read", range(keyword, connectionId, mailbox)) { it.optInt("updated") }
-
-    /** 从邮箱服务器上删除范围内的全部邮件，返回成功和失败的封数。 */
-    suspend fun clear(keyword: String, connectionId: String?, mailbox: String?): Pair<Int, Int> =
-        call("DELETE", "/api/mails", range(keyword, connectionId, mailbox), client = long) { it.optInt("deleted") to it.optInt("failed") }
-
-    private fun range(keyword: String, connectionId: String?, mailbox: String?) =
-        mapOf("keyword" to keyword.trim().ifEmpty { null }, "connectionId" to connectionId, "mailbox" to mailbox, APART)
-
-    /** 最近 [days] 天每天收到几封，最后一天是今天。 */
-    suspend fun daily(days: Int): List<DayCount> {
-        val offset = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds / 60
-        return call("GET", "/api/mails/daily", mapOf("days" to "$days", "utcOffset" to "$offset", APART)) { body ->
-            body.getJSONArray("items").mapObjects { DayCount(LocalDate.parse(it.getString("date")), it.optInt("count")) }
-        }
-    }
-
-    suspend fun stats(): MailStats {
-        val days = daily(14)
-        val duck = duckAddresses(null, "", 1, 0).total
-        return call("GET", "/api/mails/stats", mapOf(APART)) { MailStats(it.optInt("total"), it.optInt("unread"), duck, days) }
-    }
-
-    // ---------- Claw 连接 ----------
-
-    suspend fun connections(): List<Connection> = call("GET", "/api/connections") { body ->
-        body.getJSONArray("items").mapObjects { it.toConnection() }.filter { it.id.isNotEmpty() }
-    }
-
-    suspend fun listeners(): List<Listener> = call("GET", "/api/listeners") { body ->
-        body.getJSONArray("items").mapObjects { Listener(it.text("connectionId"), it.getString("email"), it.text("status").orEmpty(), it.text("error")?.ifBlank { null }) }
-    }
-
-    suspend fun sendLoginCode(email: String) {
-        call("POST", "/api/connections/send-code", body = JSONObject().put("email", email)) {}
-    }
-
-    /** 绑定成功返回同步到的邮箱数。 */
-    suspend fun bind(email: String, code: String): Int =
-        call("POST", "/api/connections/verify-code", body = JSONObject().put("email", email).put("code", code)) { it.optInt("syncedMailboxes") }
-
-    suspend fun refreshConnection(id: String): Int = call("POST", "/api/connections/${segment(id)}/refresh") { it.optInt("syncedMailboxes") }
-
-    suspend fun disconnect(id: String) {
-        call("POST", "/api/connections/${segment(id)}/logout") {}
-    }
-
-    suspend fun deleteConnection(id: String) {
-        call("POST", "/api/connections/${segment(id)}/delete") {}
+        if (!fine) throw ApiException(0, NOT_NORHAVEN)
     }
 
     // ---------- 服务器设置 ----------
 
-    suspend fun syncSettings(): SyncSettings = call("GET", "/api/listener-settings", parse = ::syncSettings)
+    suspend fun network(): NetworkSettings = call("GET", "/api/system/network-settings") { it.toNetwork() }
 
-    suspend fun save(value: SyncSettings): SyncSettings = call(
-        "PUT", "/api/listener-settings",
-        body = JSONObject().put("inboxSyncInterval", value.interval).put("logMode", value.log).put("reconnectMode", value.reconnect), parse = ::syncSettings,
-    )
+    suspend fun save(value: NetworkSettings): NetworkSettings = call("PUT", "/api/system/network-settings", body = value.toBody()) { it.toNetwork() }
 
-    private fun syncSettings(body: JSONObject) = SyncSettings(body.getString("inboxSyncInterval"), body.getString("logMode"), body.getString("reconnectMode"))
-
-    suspend fun network(): NetworkSettings = call("GET", "/api/system/network-settings", parse = ::network)
-
-    suspend fun save(value: NetworkSettings): NetworkSettings =
-        call("PUT", "/api/system/network-settings", body = JSONObject().put("proxyUrl", value.proxy).put("timeoutMs", value.timeoutMs), parse = ::network)
-
-    private fun network(body: JSONObject) = NetworkSettings(body.text("proxyUrl").orEmpty(), body.getInt("timeoutMs"))
-
-    suspend fun telegram(): TelegramSettings = call("GET", "/api/telegram/settings", parse = ::telegram)
+    suspend fun telegram(): TelegramSettings = call("GET", "/api/telegram/settings") { it.toTelegram() }
 
     /** [token] 为空时保留原来的 Token。 */
-    suspend fun saveTelegram(value: TelegramSettings, token: String): TelegramSettings {
-        val body = JSONObject().put("enabled", value.enabled).put("chatId", value.chatId.trim())
-            .put("messageFormat", if (value.html) "html" else "plain").put("webhookBaseUrl", value.webhook.trim())
-        if (token.isNotBlank()) body.put("botToken", token.trim())
-        return call("PUT", "/api/telegram/settings", body = body, parse = ::telegram)
-    }
-
-    private fun telegram(body: JSONObject) = TelegramSettings(
-        enabled = body.optBoolean("enabled"),
-        chatId = body.text("chatId").orEmpty(),
-        tokenPreview = body.text("botTokenPreview"),
-        hasToken = body.optBoolean("hasBotToken"),
-        html = body.text("messageFormat") != "plain",
-        webhook = body.text("webhookBaseUrl").orEmpty(),
-        commands = body.optBoolean("commandsInstalled"),
-    )
-
-    suspend fun setTelegramCommands(on: Boolean) {
-        if (on) call("POST", "/api/telegram/commands/install") {} else call("DELETE", "/api/telegram/commands") {}
-    }
+    suspend fun saveTelegram(value: TelegramSettings, token: String): TelegramSettings = call("PUT", "/api/telegram/settings", body = value.toBody(token)) { it.toTelegram() }
 
     suspend fun sendTelegram(text: String) {
         call("POST", "/api/telegram/send", body = JSONObject().put("text", text)) {}
-    }
-
-    // ---------- Duck ----------
-
-    suspend fun duckAccounts(): List<DuckAccount> = call("GET", "/api/duck/accounts") { body ->
-        body.getJSONArray("items").mapObjects {
-            val mask = it.text("token_prefix")?.let { head -> "$head···${it.text("token_suffix") ?: "****"}" }
-            DuckAccount(it.getString("id"), it.getString("label"), it.text("status") != "disabled", mask, it.text("last_error")?.ifBlank { null })
-        }
-    }
-
-    suspend fun addDuckAccount(label: String, token: String) {
-        call("POST", "/api/duck/accounts", body = JSONObject().put("label", label.trim()).put("token", token.trim())) {}
-    }
-
-    suspend fun updateDuckToken(id: String, token: String) {
-        call("PATCH", "/api/duck/accounts/${segment(id)}", body = JSONObject().put("token", token.trim())) {}
-    }
-
-    suspend fun deleteDuckAccount(id: String) {
-        call("DELETE", "/api/duck/accounts/${segment(id)}") {}
-    }
-
-    suspend fun duckPassword(id: Long): String = call("GET", "/api/duck/addresses/$id/openai-password") { it.getString("password") }
-
-    /** 保存目标邮箱、备注和 OpenAI 密码，留空表示清除。 */
-    suspend fun saveDuckAddress(id: Long, forwardTo: String?, note: String, password: String): DuckAddress {
-        val body = JSONObject().put("forwardingMailboxEmail", forwardTo ?: JSONObject.NULL).put("note", note.trim().ifEmpty { null } ?: JSONObject.NULL)
-        call("PATCH", "/api/duck/addresses/$id", body = body) {}
-        return call("PATCH", "/api/duck/addresses/$id/openai-password", body = JSONObject().put("password", password.ifEmpty { null } ?: JSONObject.NULL)) { it.toDuckAddress() }
-    }
-
-    suspend fun deleteDuckAddress(id: Long) {
-        call("DELETE", "/api/duck/addresses/$id") {}
-    }
-
-    suspend fun duckAddresses(accountId: String?, keyword: String, limit: Int, offset: Int): DuckPage =
-        call("GET", "/api/duck/addresses", mapOf(
-            "accountId" to accountId,
-            "keyword" to keyword.trim().ifEmpty { null },
-            "limit" to "$limit",
-            "offset" to "$offset",
-        )) { body -> DuckPage(body.getJSONArray("items").mapObjects { it.toDuckAddress() }, body.optInt("total")) }
-
-    suspend fun createDuckAddress(accountId: String, forwardTo: String?, note: String): DuckAddress {
-        val body = JSONObject().put("note", note.trim())
-        if (forwardTo != null) body.put("forwardingMailboxEmail", forwardTo)
-        return call("POST", "/api/duck/accounts/${segment(accountId)}/addresses", body = body) { it.toDuckAddress() }
     }
 
     // ---------- 服务和通知 ----------
 
     /** 接入的服务和它们的节点。 */
     suspend fun hubOverview(): Overview = call("GET", "/api/hub/overview") { body ->
-        Overview(body.getJSONArray("items").mapObjects { it.toHubService() }, if (body.has("encryption")) body.getBoolean("encryption") else null)
+        Overview(body.getJSONArray("items").mapObjects { it.toHubService() }, body.optBoolean("encryption"))
     }
 
     /** 用账号或密钥登录服务；[id] 不为空时重新登录已有的服务。 */
@@ -328,11 +111,9 @@ class Api(private val session: Session) {
 
     private fun service(url: String, secret: String?) = JSONObject().put("baseUrl", url.trim()).apply { if (secret != null) put("secret", secret.trim()) }
 
-    /** 停用后服务器不再读取它，也不提醒；旧版服务器没有这个接口。 */
-    suspend fun enableService(id: String, on: Boolean): Boolean = try {
-        call("PATCH", "/api/hub/services/${segment(id)}", body = JSONObject().put("enabled", on)) { it.optBoolean("enabled", true) == on }
-    } catch (error: ApiException) {
-        if (error.code == 404 || error.code == 405) false else throw error
+    /** 停用后服务器不再读取它，也不提醒。 */
+    suspend fun enableService(id: String, on: Boolean) {
+        call("PATCH", "/api/hub/services/${segment(id)}", body = JSONObject().put("enabled", on)) {}
     }
 
     suspend fun deleteService(id: String) {
@@ -422,13 +203,7 @@ class Api(private val session: Session) {
         call("POST", "/api/push/subscriptions/$id/test", body = JSONObject()) {}
     }
 
-    suspend fun download(mailId: Long, partId: String, target: OutputStream) = onIo {
-        val request = request("GET", url("/api/mails/$mailId/attachments") { addPathSegment(partId) })
-        execute(slow.newCall(request)).use { it.body.byteStream().copyTo(target) }
-        Unit
-    }
-
-    /** 下载 Mailpit 邮件里的附件。 */
+    /** 下载邮件里的附件。 */
     suspend fun downloadFile(service: String, mail: String, file: String, target: OutputStream) = onIo {
         execute(slow.newCall(request("GET", url("/api/hub/services/${segment(service)}/files/${segment(mail)}/${segment(file)}")))).use { it.body.byteStream().copyTo(target) }
         Unit
@@ -437,10 +212,10 @@ class Api(private val session: Session) {
     /**
      * 与服务器保持连接，直到断开。会阻塞当前线程，调用 [Call.cancel] 可提前结束。
      *
-     * [onMail] 收到新邮件、新通知或状态变化；参数为在别处被读过的邮件编号，没有则为 null。
-     * [onNoticeRead] 通知在别处被读过；参数为 null 表示不止一条。
+     * [onRead] 通知在别处被读过；参数为 null 表示不止一条。
+     * [onChange] 收到新通知或状态变化。
      */
-    fun listen(onCall: (Call) -> Unit, onOpen: () -> Unit, onNoticeRead: (id: Long?) -> Unit = {}, onMail: (readId: Long?) -> Unit) {
+    fun listen(onCall: (Call) -> Unit, onOpen: () -> Unit, onRead: (id: Long?) -> Unit = {}, onChange: () -> Unit) {
         val call = stream.newCall(request("GET", url("/api/events")))
         onCall(call)
         execute(call).use { response ->
@@ -450,9 +225,8 @@ class Api(private val session: Session) {
                 val line = source.readUtf8Line() ?: return
                 if (!line.startsWith("data:")) continue
                 val data = runCatching { JSONObject(line.removePrefix("data:").trim()) }.getOrNull() ?: continue
-                val type = data.optString("type")
-                if (type == "notice_read") onNoticeRead(data.optJSONObject("data")?.optLong("noticeId")?.takeIf { it > 0 })
-                onMail(if (type == "mark_read") data.optJSONObject("data")?.optLong("id")?.takeIf { it > 0 } else null)
+                if (data.optString("type") == "notice_read") onRead(data.optJSONObject("data")?.optLong("noticeId")?.takeIf { it > 0 })
+                onChange()
             }
         }
     }
@@ -472,7 +246,7 @@ class Api(private val session: Session) {
         try {
             parse(JSONObject(response.body.string()))
         } catch (_: JSONException) {
-            throw ApiException(response.code, "这个地址返回的不是邮件服务器的内容，请检查服务器地址")
+            throw ApiException(response.code, NOT_NORHAVEN)
         }
     }
 
@@ -514,9 +288,6 @@ class Api(private val session: Session) {
         // 同步邮箱、生成地址要等上游响应，读取时间放宽。
         private val slow = base.newBuilder().readTimeout(90, TimeUnit.SECONDS).build()
 
-        // 清空邮件要逐封从邮箱服务器删除，可能需要几分钟。
-        private val long = base.newBuilder().readTimeout(10, TimeUnit.MINUTES).build()
-
         // 服务器每 50 秒发一次心跳，两次都没收到就视为连接已断。
         private val stream = base.newBuilder().readTimeout(110, TimeUnit.SECONDS).build()
 
@@ -544,40 +315,6 @@ private fun invalid(detail: JSONObject?): String {
     }
 }
 
-private fun JSONObject.toMailbox() = Mailbox(
-    email = getString("email"),
-    connectionId = text("connection_id"),
-    name = text("display_name"),
-    id = text("id").orEmpty(),
-    status = text("status")?.ifBlank { null } ?: "active",
-    level = if (isNull("comm_level")) null else optInt("comm_level"),
-    receiveAll = if (isNull("ext_receive_type")) null else optInt("ext_receive_type") == 1,
-    sendAll = if (isNull("ext_send_type")) null else optInt("ext_send_type") == 1,
-)
-
-private fun JSONObject.toConnection() = Connection(
-    id = text("id").orEmpty(),
-    name = listOf("label", "userEmail", "workspaceName").firstNotNullOfOrNull { text(it)?.ifBlank { null } } ?: "未命名连接",
-    workspace = (text("workspaceName") ?: text("workspaceId"))?.ifBlank { null },
-    account = text("userEmail")?.ifBlank { null },
-    rootPrefix = text("rootPrefix")?.ifBlank { null },
-    domain = text("domain")?.ifBlank { null },
-    rootMailboxId = text("parentMailboxId"),
-    apiKey = text("apiKeyPrefix")?.let { "$it···${text("apiKeySuffix").orEmpty()}" },
-    online = optBoolean("connected"),
-    disconnected = text("status") == "disconnected",
-    manageable = optBoolean("hasDashboardCookie"),
-)
-
-private fun JSONObject.toDuckAddress() = DuckAddress(
-    id = getLong("id"),
-    address = getString("address"),
-    forwardTo = text("forwarding_mailbox_email")?.ifBlank { null },
-    note = text("note")?.ifBlank { null },
-    at = parseTime(text("created_at"), ZoneOffset.UTC),
-    hasPassword = optBoolean("has_openai_password"),
-)
-
 /** 把异常转成能看懂的提示。 */
 fun Throwable.readable(): String = when (this) {
     is ApiException -> message.orEmpty()
@@ -588,8 +325,26 @@ fun Throwable.readable(): String = when (this) {
     else -> message ?: "操作失败"
 }
 
-/** Mailpit 单独接入后，“邮件”里不再包括从它同步来的，免得出现两份；旧版服务器会忽略。 */
-private val APART = "apart" to "true"
+const val NOT_NORHAVEN = "这不是 Norhaven 服务器的地址"
+
+internal fun NetworkSettings.toBody() = JSONObject().put("proxyUrl", proxy).put("timeoutMs", timeoutMs)
+
+internal fun JSONObject.toNetwork() = NetworkSettings(text("proxyUrl").orEmpty(), getInt("timeoutMs"))
+
+internal fun TelegramSettings.toBody(token: String): JSONObject {
+    val body = JSONObject().put("enabled", enabled).put("chatId", chatId.trim())
+    if (mail != null) body.put("messageFormat", if (mail.html) "html" else "plain").put("webhookBaseUrl", mail.webhook.trim())
+    if (token.isNotBlank()) body.put("botToken", token.trim())
+    return body
+}
+
+internal fun JSONObject.toTelegram() = TelegramSettings(
+    enabled = optBoolean("enabled"),
+    chatId = text("chatId").orEmpty(),
+    tokenPreview = text("botTokenPreview"),
+    hasToken = optBoolean("hasBotToken"),
+    mail = if (has("messageFormat")) TelegramMail(text("messageFormat") != "plain", text("webhookBaseUrl").orEmpty(), optBoolean("commandsInstalled")) else null,
+)
 
 /** 编码网址路径里的一段。 */
 fun segment(id: String): String = URLEncoder.encode(id, "UTF-8").replace("+", "%20")

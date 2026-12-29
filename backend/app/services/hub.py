@@ -241,7 +241,7 @@ class HubService:
             self.repository.update_service(service_id, target["name"], client.base_url, secret)
         else:
             service_id = self.repository.add_service(target["kind"], target["name"], client.base_url, secret)
-        self.statuses.pop(service_id, None)
+        self._forget(service_id, target["kind"])
         self.cache.pop(service_id, None)
         logger.info("服务已登录：id=%s kind=%s", service_id, target["kind"])
         return self.public(self.repository.service(service_id) or {})
@@ -295,6 +295,14 @@ class HubService:
         params = {key: value for key, value in query.items() if key in rule.query}
 
         def work() -> Any:
+            try:
+                return run()
+            except LoginRequired:
+                # 概况里也要马上显示需要重新登录。
+                self.statuses.pop(service_id, None)
+                raise
+
+        def run() -> Any:
             if not rule.label:
                 return self._after_mail(service, client, rule, segments, params, body, client.send(rule, segments, params, body))
             target = ""
@@ -331,14 +339,23 @@ class HubService:
             raise LookupError("这个服务已被删除")
         return self.outside(service).file(message_id, part)
 
+    def _forget(self, service_id: str, kind: str) -> None:
+        """下次重新读取概况；Mailpit 有变动时，别的服务也要重新比较有没有重复的邮件。"""
+
+        if kind == "mailpit":
+            self.statuses.clear()
+        else:
+            self.statuses.pop(service_id, None)
+
     def enable(self, service_id: str, enabled: bool) -> dict[str, Any]:
         """启用或停用服务；停用后不再连接它，登录信息保留。"""
 
-        if not self.repository.service(service_id):
+        service = self.repository.service(service_id)
+        if not service:
             raise LookupError("这个服务已被删除")
         self.repository.enable_service(service_id, enabled)
         self.cache.pop(service_id, None)
-        self.statuses.pop(service_id, None)
+        self._forget(service_id, service["kind"])
         logger.info("服务已%s：id=%s", "启用" if enabled else "停用", service_id)
         return self.public(self.repository.service(service_id) or {})
 
@@ -348,7 +365,7 @@ class HubService:
         service = self.repository.service(service_id)
         self.repository.delete_service(service_id)
         self.cache.pop(service_id, None)
-        self.statuses.pop(service_id, None)
+        self._forget(service_id, service["kind"] if service else "")
         if service and service["kind"] in self.kinds and account_of(service) is not None:
             self._leave_later(service)
 

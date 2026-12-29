@@ -53,12 +53,14 @@ data class HubService(
     val account: String = "",
     /** 登录方式，例如 account 或 token。 */
     val method: String = "",
-    /** Sub-Store 分享链接用的地址。 */
+    /** Sub-Store 分享链接用的地址，或者 ClawEmail 网页版的地址；没有填写时与 [baseUrl] 相同。 */
     val shareUrl: String = "",
     /** 停用后服务器不读取也不提醒，登录信息还留着。 */
     val enabled: Boolean = true,
 ) {
     val isKomari get() = kind == "komari"
+    /** 邮件，也就是自己的 ClawEmail；最多一个。 */
+    val isMail get() = kind == MAIL
     val needsLogin get() = state == "login"
     /** Komari 用管理员账号登录了，而不是只查看。 */
     val signed get() = isKomari && method == "account"
@@ -67,6 +69,10 @@ data class HubService(
     /** 它的通知归在这个来源下。 */
     val sourceId get() = "svc-$id"
     val host get() = baseUrl.substringAfter("://")
+
+    companion object {
+        const val MAIL = "clawemail"
+    }
 }
 
 data class NodeHistory(val start: Instant, val end: Instant, val load: List<LoadPoint>, val ping: List<Pair<Instant, Double>>)
@@ -88,7 +94,7 @@ data class Notice(
     val nightMute: Boolean = false,
     /** 带表格或按钮的原始排版，普通文字通知没有。 */
     val page: MenuPage? = null,
-    /** 提醒的是 Mailpit 的新邮件；这种不出现在通知列表里。 */
+    /** 提醒的是新邮件；这种不出现在通知列表里。 */
     val mail: NoticeMail? = null,
 )
 

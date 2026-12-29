@@ -47,7 +47,7 @@ enum class SettingsPage {
     MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD,
 
     /** 邮件模块的。 */
-    CLAW, DUCK, STATS, CLAW_LINK, SYNC, CODES,
+    DUCK, STATS, CLAW_LINK, SYNC, CODES, MAIL_NETWORK, MAIL_TELEGRAM,
 }
 
 data class ListState<T>(
@@ -61,6 +61,9 @@ data class ListState<T>(
 ) {
     val hasMore get() = loaded && offset < total
 }
+
+/** 登录失败的原因；[address] 为真时是地址有问题。 */
+data class LoginProblem(val text: String, val address: Boolean)
 
 /** 服务器上的设置；还没读到的项为 null。 */
 data class ServerState(
@@ -133,6 +136,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var serverJob: Job? = null
 
     init {
+        // 从 2.x 升级上来：原来登录的是邮件服务器，先让它停止推送，免得以后收到两份。
+        store.takeOldSession()?.let { Push.stop(app, it) }
         if (session != null) openStart()
         viewModelScope.launch { Hub.changes.debounce(400).collect { reload() } }
         reload()
@@ -141,15 +146,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---------- 登录 ----------
 
     /** 登录成功返回 null，否则返回失败原因。 */
-    suspend fun login(server: String, password: String): String? {
+    suspend fun login(server: String, password: String): LoginProblem? {
         val url = normalizeServer(server, allowHttp = BuildConfig.DEBUG)
-            ?: return if (server.trim().startsWith("http://")) "为了保护密码，只支持 https 开头的地址" else "请填写正确的服务器地址"
+            ?: return LoginProblem(if (server.trim().startsWith("http://")) "为了保护密码，只支持 https 开头的地址" else "请填写正确的服务器地址", true)
         val next = Session(url, password)
         return try {
             Api(next).check()
             store.saveSession(next)
             session = next
             tab = Tab.HOME
+            mail.recall()
             MailService.sync(getApplication())
             Push.sync(getApplication(), force = true)
             reload()
@@ -157,7 +163,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            error.readable()
+            LoginProblem(error.readable(), (error as? ApiException)?.code != 401)
         }
     }
 
@@ -172,7 +178,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         session = null
         settings = null
         server = ServerState()
-        mail.clear()
+        mail.leave()
         hub.clear()
         menu.close()
         panel.close()
@@ -199,6 +205,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         refreshing = true
         viewModelScope.launch {
             if (tab == Tab.HOME || tab == Tab.INBOX) mail.collect()
+            if (tab == Tab.BOXES) mail.syncMailboxes()
             reload()
             if (tab.live && tab.kind != "mailpit") panel.reload()
             if (mail.on) mail.loadMailboxes()
@@ -232,13 +239,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         panel.backTo(0)
         closeSearch = true
         when (shortcut) {
-            Shortcut.CODE -> {
+            // 桌面上可能还留着以前的菜单，没有这个模块时带去添加。
+            Shortcut.CODE, Shortcut.UNREAD -> if (!mail.on) {
+                tab = Tab.HOME
+                settings = if (mail.service == null) SettingsPage.ADD else SettingsPage.MODULES
+            } else if (shortcut == Shortcut.UNREAD) mail.openInbox(MailModel.UNREAD) else {
                 tab = Tab.HOME
                 mail.copyLatestCode()
             }
-            Shortcut.UNREAD -> mail.openInbox(MailModel.UNREAD)
             Shortcut.NOTICES -> tab = Tab.NOTICES
-            // 桌面上可能还留着以前的菜单，这时带去添加。
             Shortcut.SERVERS -> if (hub.services != null && hub.komari.isNullOrEmpty()) {
                 tab = Tab.HOME
                 settings = SettingsPage.ADD
@@ -276,8 +285,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- 模块 ----------
 
-    /** 添加了的模块，按设置的顺序，停用的也在里面。 */
-    val modules: List<Module> get() = order.sort(Module.all(mail.use, hub.services.orEmpty(), hub.scripts)) { it.key }
+    /** 添加了的模块，按设置的顺序，停用的也在里面；服务列表还没读到时先放上记得的邮件。 */
+    val modules: List<Module> get() = order.sort(Module.all(hub.services ?: listOfNotNull(mail.service), hub.scripts)) { it.key }
 
     /** 切换列表里的：总览、通知和在用的模块。 */
     val shownModules: List<Module> get() = listOf(Module.home, Module.notices) + modules.filter { it.enabled }
@@ -313,21 +322,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun enable(module: Module, on: Boolean) {
         val source = module.source
         when {
-            module.key == Module.MAIL -> useMail(if (on) MailUse.ON else MailUse.OFF)
             source != null -> hub.enable(source, on)
             else -> hub.enable(module.service?.let(::listOf) ?: hub.allKomari, on)
         }
         if (!on && start?.key == module.key) startWith(null)
-    }
-
-    /** 添加、停用或移除邮件；邮件一直由服务器收着，这里只决定这部手机用不用。 */
-    fun useMail(next: MailUse) {
-        // 停用期间到达的邮件不再补提醒。
-        if (next == MailUse.ON) store.lastMailId = -1
-        mail.use(next)
-        if (next == MailUse.ON) return
-        if (tab.kind == Module.MAIL) tab = Tab.HOME
-        if (start?.key == Module.MAIL) startWith(null)
     }
 
     /** 打开节点的管理页面。 */
@@ -394,6 +392,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun enter(service: HubService, target: String = "") {
         when {
             service.isKomari && !service.needsLogin -> tab = Tab.KOMARI
+            service.isMail && service.viewable -> if (target == "accounts") openSettings(SettingsPage.CLAW_LINK) else tab = Tab.INBOX
             !service.viewable || service.kind !in PanelModel.KINDS -> editService(service.id)
             else -> {
                 panel.open(service, target)
@@ -402,16 +401,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 从通知打开 Mailpit 的邮件，[mail] 为空时只打开收件页；这时服务列表可能还没读到。 */
-    fun openMailpit(id: String, mail: String) {
+    /** 从通知打开新邮件，[mail] 为空时只打开收件页；这时服务列表可能还没读到。 */
+    fun openMail(kind: String, id: String, mail: String) {
         val known = hub.services?.firstOrNull { it.id == id }
-        if (hub.services != null && known?.enabled != true) return show("这个 Mailpit 已停用或移除")
+        if (hub.services != null && known?.enabled != true) return show("${if (kind == HubService.MAIL) "邮件" else "这个 Mailpit"}已停用或移除")
         this.mail.closeDetail()
         settings = null
         hub.openNode = null
         hub.opened = null
         menu.close()
         closeSearch = true
+        if (kind == HubService.MAIL) {
+            this.mail.recall(id)
+            tab = Tab.INBOX
+            mail.toLongOrNull()?.let(this.mail::open)
+            return
+        }
         panel.open(known ?: HubService(id, "mailpit", "Mailpit", "", true), if (mail.isEmpty()) "" else "message/$mail")
         tab = Tab.PIT_INBOX
     }
@@ -436,6 +441,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** 正在看的服务被停用、移除或登录失效时回到总览，否则换成最新的内容。 */
     fun followService(services: List<HubService>) {
+        mail.follow(services.firstOrNull { it.isMail })
+        if (tab.kind == Module.MAIL && !mail.on) tab = Tab.HOME
         if (tab.kind == Module.KOMARI) if (hub.komari.isNullOrEmpty()) tab = Tab.HOME else if (tab !in dockTabs) tab = Tab.KOMARI
         val current = panel.service ?: return
         val latest = services.firstOrNull { it.id == current.id }
@@ -482,12 +489,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun saveTelegram(value: TelegramSettings, token: String): String? = action { api ->
         api.saveTelegram(value, token).let { server = server.copy(telegram = it) }
         show("已保存")
-    }
-
-    suspend fun setTelegramCommands(on: Boolean): String? = action { api ->
-        api.setTelegramCommands(on)
-        api.telegram().let { server = server.copy(telegram = it) }
-        show(if (on) "已安装邮件命令" else "已卸载邮件命令")
     }
 
     suspend fun sendTelegram(text: String): String? = action { api ->

@@ -511,11 +511,12 @@ fun Field(
     suffix: String? = null,
     enabled: Boolean = true,
     style: TextStyle = Type.body,
+    wrong: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = palette
     var focused by remember { mutableStateOf(false) }
-    val line by animateColorAsState(if (focused) colors.control.copy(alpha = 0.55f) else colors.line, tween(140), label = "field")
+    val line by animateColorAsState(if (wrong) colors.danger else if (focused) colors.control.copy(alpha = 0.55f) else colors.line, tween(140), label = "field")
     val shape = RoundedCornerShape(12.dp)
     BasicTextField(
         value, onChange, modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = placeholder },
@@ -525,7 +526,7 @@ fun Field(
         keyboardOptions = keyboard, keyboardActions = actions, visualTransformation = visual, singleLine = singleLine,
         decorationBox = { inner ->
             Row(
-                Modifier.fillMaxWidth().heightIn(min = minHeight).clip(shape).background(colors.field).border(if (focused) 1.dp else 0.5.dp, line, shape).padding(horizontal = 13.dp),
+                Modifier.fillMaxWidth().heightIn(min = minHeight).clip(shape).background(colors.field).border(if (focused || wrong) 1.dp else 0.5.dp, line, shape).padding(horizontal = 13.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
             ) {
@@ -544,10 +545,10 @@ fun Field(
 
 /** 密码或 Token 输入框，不显示内容，也不让输入法记住。 */
 @Composable
-fun SecretField(value: String, onChange: (String) -> Unit, placeholder: String) {
+fun SecretField(value: String, onChange: (String) -> Unit, placeholder: String, wrong: Boolean = false) {
     var shown by remember { mutableStateOf(false) }
     Field(
-        value, onChange, placeholder, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password), visual = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+        value, onChange, placeholder, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password), visual = if (shown) VisualTransformation.None else PasswordVisualTransformation(), wrong = wrong,
         trailing = if (value.isEmpty()) null else ({
             Box(Modifier.size(30.dp).clip(CircleShape).tap(feel = Feel.TICK) { shown = !shown }, Alignment.Center) { Glyph(Glyph.Eye, 17.dp, if (shown) "隐藏" else "显示", if (shown) palette.control else palette.text3) }
         }),
@@ -566,7 +567,7 @@ fun FieldGroup(title: String, content: @Composable () -> Unit) = Column(vertical
 fun Form(note: String? = null, title: String? = null, content: @Composable ColumnScope.() -> Unit) =
     Group(title, note, PaddingValues(14.dp)) { Column(verticalArrangement = Arrangement.spacedBy(14.dp), content = content) }
 
-/** 提交按钮：执行时显示进度，[action] 返回失败原因时显示在按钮上方。 */
+/** 提交按钮：执行时显示进度，[action] 返回失败原因时显示在按钮上方；[elsewhere] 为真的原因已经写在别处，不再重复。 */
 @Composable
 fun SubmitButton(
     text: String,
@@ -574,6 +575,7 @@ fun SubmitButton(
     enabled: Boolean = true,
     busy: MutableState<Boolean> = remember { mutableStateOf(false) },
     onDone: () -> Unit = {},
+    elsewhere: (String) -> Boolean = { false },
     action: suspend () -> String?,
 ) {
     val work = rememberCoroutineScope()
@@ -581,7 +583,7 @@ fun SubmitButton(
     var error by remember { mutableStateOf<String?>(null) }
     var mine by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        error?.let { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), palette.danger, lines = 5) }
+        error?.takeIf { !elsewhere(it) }?.let { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), palette.danger, lines = 5) }
         AppButton(text, Modifier.fillMaxWidth(), kind, busy = mine, enabled = enabled && (mine || !busy.value)) {
             keyboard?.hide()
             work.launch {

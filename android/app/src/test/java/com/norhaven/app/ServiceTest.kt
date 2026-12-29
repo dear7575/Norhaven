@@ -57,7 +57,6 @@ class ServiceTest {
     private fun start(password: String) {
         Store(app).apply {
             saveSession(Session(fake.url, password))
-            lastMailId = 4
             keepConnected = true
         }
         started = true
@@ -69,12 +68,13 @@ class ServiceTest {
         fake.events = ": connected\n\n"
         start(FakeServer.PASSWORD)
         assertNotNull(shadowOf(service.get()).lastForegroundNotification)
-        waitUntil("应当查询过邮件") { fake.requests.any { it.startsWith("GET /api/mails?") } }
-        assertTrue(notifications.none { it.tag == "mail" })
+        waitUntil("应当查询过通知") { fake.requests.any { it.startsWith("GET /api/notices?") } }
+        assertTrue(notifications.none { it.tag == "notice" })
 
-        val added = fake.add("新发件人 <new@example.com>", "你的验证码", 0, code = "112233")
-        waitUntil("重连后应当提醒新邮件") { notifications.any { it.tag == "mail" } }
-        assertEquals(added.getInt("id"), notifications.single { it.tag == "mail" }.id)
+        waitUntil("首次只记下最新编号") { Store(app).lastNoticeId > 0 }
+        val added = fake.hub.addMailNotice("10", "验证码 112233 · 新发件人", "你的验证码\n发给 info@mail.example", "112233")
+        waitUntil("重连后应当提醒新邮件") { notifications.any { it.tag == "notice" } }
+        assertEquals(added.getInt("id"), notifications.single { it.tag == "notice" }.id)
         assertTrue(fake.requests.count { it == "GET /api/events" } >= 2)
     }
 

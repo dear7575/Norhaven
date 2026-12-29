@@ -2,7 +2,6 @@ package com.norhaven.app.notify
 
 import android.content.Context
 import com.norhaven.app.data.Api
-import com.norhaven.app.data.ApiException
 import com.norhaven.app.data.Notice
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
@@ -12,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import java.time.Duration
 import java.time.Instant
 
-/** 找出上次检查之后到达的通知并提醒，做法与 [MailWatcher] 相同。 */
+/** 找出上次检查之后到达的通知并提醒，新邮件也是其中一种。每次连上服务器都会执行，断线期间的不会漏掉。 */
 object NoticeWatcher {
     private const val MAX_SHOWN = 5
     private val mutex = Mutex()
@@ -21,23 +20,15 @@ object NoticeWatcher {
         val store = Store(context)
         val api = Api(session)
         val last = store.lastNoticeId
-        val items = try {
-            // 首次只记下最新编号，不提醒已有的通知。
-            if (last < 0) api.notices(limit = 1, mails = true).items else api.notices(limit = 50, after = last, mails = true).items
-        } catch (error: ApiException) {
-            // 旧版服务器没有通知中心。
-            if (error.code == 404) return
-            throw error
-        }
+        // 联网查询不占用锁，否则网络慢时会拖住刚推送来的提醒。首次只记下最新编号，不提醒已有的通知。
+        val items = if (last < 0) api.notices(limit = 1, mails = true).items else api.notices(limit = 50, after = last, mails = true).items
         val shown = Notifier.activeNotices(context)
         val waiting = if (shown.isEmpty()) emptySet() else api.notices(limit = 200, unread = true, mails = true).items.mapTo(HashSet()) { it.id }
         mutex.withLock {
             store.lastNoticeId = maxOf(store.lastNoticeId, last, items.maxOfOrNull { it.id } ?: 0)
             // 在网页或别的手机上读过的，这里也一起收起。
             (shown - waiting).forEach { Notifier.cancelNotice(context, it) }
-            // 邮件模块停用后，邮箱账号断开一类的通知也不提醒。
-            val mine = if (MailWatcher.isOn(store)) items else items.filter { it.kind != "mail" }
-            show(context, store, selectNew(mine, last, Instant.now()))
+            show(context, store, selectNew(items, last, Instant.now()))
         }
     }
 
@@ -49,11 +40,12 @@ object NoticeWatcher {
             !Notifier.noticesAllowed(context, notice) -> "收到，但系统不允许通知"
             !fresh -> "收到，之前已提醒过"
             else -> {
+                // 系统登记通知需要一点时间。
                 delay(400)
                 if (notice.id in Notifier.activeNotices(context)) "已显示" else "收到，但系统没有显示"
             }
         }
-        store.logPush(0, "通知 ${notice.id}：$result")
+        store.logPush(notice.id, result)
     }
 
     private fun show(context: Context, store: Store, notices: List<Notice>): Boolean {

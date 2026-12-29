@@ -146,6 +146,15 @@ def test_errors_are_readable(api, service, claw) -> None:
     assert api.get(f"{service}/api/connections").status_code == 409
 
 
+def test_changed_password_shows_up_at_once(api, service, claw) -> None:
+    state = lambda: api.get("/api/hub/overview").json()["items"][0]["state"]
+    assert state() == "ok"
+    claw.password = "changed"
+    assert state() == "ok", "一分钟内沿用刚才的结果"
+    api.get(f"{service}/api/connections")
+    assert state() == "login"
+
+
 def test_changes_are_recorded_without_content(api, service, claw) -> None:
     mail_id = claw.add()
     api.post(f"{service}/api/send", json={"from": "a@claw.163.com", "to": ["b@example.com"], "body": "秘密内容"})
@@ -306,6 +315,15 @@ def test_same_mailpit_is_left_out(api, hub, both, claw, watcher, outbox) -> None
     # 改成同步另一个 Mailpit 后，两边不再重复。
     claw.mailpit_ids = set()
     assert overview(api, hub)["counts"]["total"] == 3
+
+
+def test_mailpit_changes_take_effect_at_once(api, both, claw) -> None:
+    total = lambda: next(one for one in api.get("/api/hub/overview").json()["items"] if one["kind"] == "clawemail")["counts"]["total"]
+    claw.mailpit_ids = {"m1"}
+    assert total() == 1
+    mailpit = next(one["id"] for one in api.get("/api/hub/overview").json()["items"] if one["kind"] == "mailpit")
+    api.delete(f"/api/hub/services/{mailpit}")
+    assert total() == 2
 
 
 def test_unreachable_mailpit_keeps_the_answer(api, hub, both, claw, pit) -> None:

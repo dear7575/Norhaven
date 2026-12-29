@@ -37,7 +37,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     var servicesError by mutableStateOf<String?>(null)
         private set
 
-    /** 服务器能否保存账号登录信息；旧版服务器不支持时为 null。 */
+    /** 服务器能否保存账号登录信息；还没读到时为 null。 */
     var encryption by mutableStateOf<Boolean?>(null)
         private set
 
@@ -121,10 +121,6 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
 
     suspend fun join() = listOf(servicesJob, recentJob, noticesJob).forEach { it?.join() }
 
-    /** 旧版服务器没有这些接口。 */
-    private fun failure(error: IOException) =
-        if ((error as? ApiException)?.code == 404) "服务器还没有更新到 2.0，更新后就能使用" else model.failure(error)
-
     // ---------- 服务和节点 ----------
 
     /** 上一次还没读完时不重复读取。 */
@@ -146,7 +142,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
                 if (area != null && nodes.none { it.area == area }) area = null
                 if (nodes.all { it.online }) onlyOffline = false
             } catch (error: IOException) {
-                servicesError = failure(error)
+                servicesError = model.failure(error)
             }
         }
     }
@@ -220,8 +216,9 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     private fun loggedIn(old: HubService?, saved: HubService) {
         // 概况要等下一次读取，先显示为正在读取。
         services = services.orEmpty().filter { it.id != saved.id } + saved
+        if (saved.isMail) model.mail.follow(saved)
         refresh()
-        if (saved.kind == "mailpit") model.mail.regroup()
+        if (saved.kind == "mailpit") regroup()
         model.show(if (old == null) "已接入 ${saved.name}" else if (old.isKomari && !old.signed) "已登录 ${saved.name}" else "已重新登录 ${saved.name}")
     }
 
@@ -252,8 +249,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         mark(targets.mapTo(HashSet()) { it.id }, on)
         scope.launch {
             for (service in targets) {
-                var known = true
-                val error = model.action { known = it.enableService(service.id, on) } ?: if (known) null else OLD_SERVER
+                val error = model.action { it.enableService(service.id, on) }
                 if (error != null) {
                     mark(setOf(service.id), !on)
                     model.show(error)
@@ -269,8 +265,14 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         services = services?.filter { it.id != service.id }
         services?.let(model::followService)
         refresh()
-        if (service.kind == "mailpit") model.mail.regroup()
+        if (service.kind == "mailpit") regroup()
         model.show("已移除 ${service.name}")
+    }
+
+    /** “邮件”里要不要包括 Mailpit 的，由服务器在读取概况时判断，所以等它读完。 */
+    private fun regroup() = scope.launch {
+        servicesJob?.join()
+        model.mail.regroup()
     }
 
     /** 服务有变动后重新读取；正在进行的读取可能还是旧内容，先停掉。 */
@@ -302,7 +304,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
                 unread = page.unread
             } catch (error: IOException) {
                 // 总览里少一块内容即可，不另外提示。
-                failure(error)
+                model.failure(error)
             }
         }
     }
@@ -351,7 +353,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
             val older = if (offset == 0 && edge != null) notices.items.filter { it.id < edge } else emptyList()
             notices = ListState(merged + older, if (older.isEmpty()) offset + page.items.size else notices.offset, page.total, loaded = true)
         } catch (error: IOException) {
-            notices = notices.copy(loading = false, loaded = true, error = failure(error))
+            notices = notices.copy(loading = false, loaded = true, error = model.failure(error))
         }
     }
 
@@ -371,7 +373,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
                 // 只取它和更新的通知，最后一条就是它。
                 api.notices(limit = 200, after = id - 1).items.firstOrNull { it.id == id }?.let(::open) ?: model.show("这条通知已被删除")
             } catch (error: IOException) {
-                model.show(failure(error))
+                model.show(model.failure(error))
             }
         }
     }
@@ -386,7 +388,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
             try {
                 api.readNotices(notice.id)
             } catch (error: IOException) {
-                failure(error)
+                model.failure(error)
                 loadRecent()
             }
         }
@@ -425,7 +427,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
                 sources = api.noticeSources()
                 sourcesError = null
             } catch (error: IOException) {
-                sourcesError = failure(error)
+                sourcesError = model.failure(error)
             }
         }
     }
@@ -448,8 +450,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     fun enable(source: NoticeSource, on: Boolean) {
         keep(source.copy(enabled = on))
         scope.launch {
-            var known = true
-            val error = model.action { known = it.enableSource(source.id, on).enabled == on } ?: if (known) null else OLD_SERVER
+            val error = model.action { it.enableSource(source.id, on) }
             if (error != null) {
                 keep(source)
                 model.show(error)
@@ -502,7 +503,6 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         const val NEW = ""
         private const val PAGE = 50
         private const val RECENT = 5
-        private const val OLD_SERVER = "服务器更新到 2.7 后才能停用"
         private const val MAX_CHIPS = 5
     }
 }

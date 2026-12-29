@@ -26,16 +26,16 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.norhaven.app.AppModel
+import com.norhaven.app.LoginProblem
 import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(model: AppModel) {
     var server by rememberSaveable { mutableStateOf(model.store.lastServer().removePrefix("https://")) }
     var password by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<LoginProblem?>(null) }
     var busy by remember { mutableStateOf(false) }
     val work = rememberCoroutineScope()
 
@@ -58,16 +58,18 @@ fun LoginScreen(model: AppModel) {
             Label("北港不夏 · 连接到你自己的服务器", Type.body, Modifier.padding(top = 4.dp, bottom = 28.dp), palette.text2)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(
-                    server, { server = it; error = null }, "服务器地址，如 mail.example.com",
+                    server, { server = it; error = null }, "服务器地址，如 nh.example.com",
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+                    wrong = error?.address == true,
                 )
                 Field(
                     password, { password = it; error = null }, "密码",
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
                     actions = KeyboardActions(onGo = { submit() }),
                     visual = PasswordVisualTransformation(),
+                    wrong = error?.address == false,
                 )
-                error?.let { Label(it, Type.facts, Modifier.fillMaxWidth(), palette.danger, lines = 4, align = TextAlign.Center) }
+                error?.let { Label(it.text, Type.facts, Modifier.fillMaxWidth().padding(horizontal = 6.dp), palette.danger, lines = 4) }
                 AppButton("登录", Modifier.fillMaxWidth(), ButtonKind.SOLID, busy = busy, enabled = server.isNotBlank() && password.isNotEmpty(), onClick = ::submit)
             }
         }

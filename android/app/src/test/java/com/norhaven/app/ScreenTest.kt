@@ -32,12 +32,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
-import com.norhaven.app.notify.MailWatcher
-import com.norhaven.app.notify.Notifier
+import com.norhaven.app.notify.EXTRA_KIND
+import com.norhaven.app.notify.EXTRA_MAIL
+import com.norhaven.app.notify.EXTRA_SERVICE
 import com.norhaven.app.notify.Push
 import com.norhaven.app.notify.PushState
 import com.norhaven.app.ui.SystemState
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -65,6 +67,28 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         tap("登录")
         waitFor("个新验证码")
         assertEquals(Session(fake.url, "wrongx"), Store(app).session())
+    }
+
+    @Test
+    fun `登录时填成别的地址，不会存下来`() {
+        start(signedIn = false)
+        fake.product = null
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput(fake.url)
+        rule.onAllNodes(hasSetTextAction())[1].performTextInput(FakeServer.PASSWORD)
+        tap("登录")
+        waitFor("这不是 Norhaven 服务器的地址")
+        shot("login-address")
+        assertNull(Store(app).session())
+        fake.product = "别的程序"
+        tap("登录")
+        waitFor("这不是 Norhaven 服务器的地址")
+        fake.garbage = "<html>"
+        tap("登录")
+        waitFor("这不是 Norhaven 服务器的地址")
+        fake.garbage = null
+        fake.product = "Norhaven"
+        tap("登录")
+        waitFor("个新验证码")
     }
 
     @Test
@@ -364,7 +388,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         shot("settings-lock")
         leave()
         enter("推送记录", SettingsPage.LOG)
-        waitFor("邮件编号 2085")
+        waitFor("通知编号 2085")
         shot("settings-log")
         leave()
         assertTrue("顶部是 App 自己，不显示服务器域名", rule.onAllNodesWithText("北港不夏 · 版本", substring = true).fetchSemanticsNodes().size == 1)
@@ -378,27 +402,18 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         gone("退出登录")
         openMail()
         dock(Tab.MAIL_SET)
-        find("打开网页版")
+        waitFor("1 个在线")
         shot("settings-mail")
-        press("提醒和验证码")
+        find("打开网页版")
+        shot("settings-mail-bottom")
+        press("验证码")
         waitFor("锁屏显示验证码")
         shot("settings-codes")
         tap("锁屏显示验证码")
         assertEquals(false, Store(app).codeOnLockScreen)
         back()
         waitUntil { model.settings == null }
-        assertTrue("Mailpit 有自己的模块，这里不再设置", rule.onAllNodesWithText("Mailpit", substring = true).fetchSemanticsNodes().isEmpty())
-        press("Claw 邮箱")
-        assertEquals(SettingsPage.CLAW, model.settings)
-        shot("settings-mailboxes")
-        val box = model.mail.mailboxes.last { !it.fromMailpit }
-        tap(box.email)
-        tap("查看邮件")
-        assertNull("选邮箱后回到收件", model.settings)
-        assertEquals(Tab.INBOX, model.tab)
-        assertEquals(box, model.mail.scope)
-        rule.waitForIdle()
-        assertTrue("关闭后应回到主页面", rule.onAllNodesWithText("退出登录").fetchSemanticsNodes().isEmpty())
+        assertTrue("Mailpit 有自己的模块，这里不设置", rule.onAllNodesWithText("Mailpit", substring = true).fetchSemanticsNodes().isEmpty())
         model.logout()
         waitFor("连接到你自己的服务器")
         assertNull(Store(app).session())
@@ -406,18 +421,26 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `新建、改规则和删除 Claw 邮箱`() {
-        openPage(SettingsPage.CLAW, "info.work@mail.example")
+        start()
+        waitFor("个新验证码")
+        openMail()
+        dock(Tab.BOXES)
         waitUntil { model.mail.server.connections != null }
-        waitFor("主邮箱")
-        shot("claw-boxes")
-        tap("新建邮箱")
+        waitFor("info.work@mail.example")
+        fun menu(email: String) {
+            find(email)
+            rule.onAllNodesWithText(email).onLast().performTouchInput { longClick() }
+            waitFor("查看邮件")
+        }
+        rule.onNodeWithContentDescription("新建邮箱").performClick()
         type("例如 shop", "Shop 1")
         waitFor("info.shop1@mail.example")
         shot("claw-create")
         submit("创建并复制", "已创建并复制")
         assertEquals("info.shop1@mail.example", clipboard())
+        gone("创建并复制")
 
-        tap("info.shop1@mail.example")
+        menu("info.shop1@mail.example")
         shot("claw-actions")
         tap("通讯规则")
         tap("开放外部通信")
@@ -426,18 +449,34 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         val rules = fake.bodies["POST /api/mailboxes/new/comm-settings"]!!
         assertEquals("[2, 1, 0]", listOf("commLevel", "extReceiveType", "extSendType").map(rules::getInt).toString())
 
-        waitUntil { rule.onAllNodesWithText("查看邮件").fetchSemanticsNodes().isEmpty() }
-        tap("info.shop1@mail.example")
+        gone("查看邮件")
+        menu("info.shop1@mail.example")
         tap("删除邮箱")
         waitFor("之后不能再收发邮件")
         assertEquals("确认前不能删除", 4, fake.mailboxes.size)
         submit("删除", "已删除 info.shop1@mail.example")
         assertEquals(3, fake.mailboxes.size)
 
-        waitUntil { rule.onAllNodesWithText("查看邮件").fetchSemanticsNodes().isEmpty() }
-        tap("info@mail.example")
-        waitFor("查看邮件")
+        gone("查看邮件")
+        menu("info@mail.example")
         assertTrue("主邮箱不能删除", rule.onAllNodesWithText("删除邮箱").fetchSemanticsNodes().isEmpty())
+        tap("查看邮件")
+        waitUntil { model.tab == Tab.INBOX && model.mail.scope?.email == "info@mail.example" }
+    }
+
+    @Test
+    fun `邮箱页下拉时从 Claw 重新读取`() {
+        start()
+        waitFor("个新验证码")
+        openMail()
+        dock(Tab.BOXES)
+        fake.requests.clear()
+        fake.mailboxes += JSONObject(fake.mailboxes.first().toString()).put("id", "later").put("email", "info.later@mail.example")
+        rule.runOnIdle { model.pull() }
+        waitFor("info.later@mail.example")
+        waitUntil { fake.requests.any { it.startsWith("GET /api/mailboxes?") && "sync=true" in it && "connectionId=claw-1" in it } }
+        settle()
+        assertTrue("断开的账号读不了", fake.requests.none { "claw-2" in it && "sync=true" in it })
     }
 
     @Test
@@ -479,8 +518,8 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitUntil { fake.sync.getString("inboxSyncInterval") == "300" }
         assertEquals("standard", fake.sync.getString("reconnectMode"))
 
-        rule.runOnIdle { model.settings = SettingsPage.NETWORK }
-        waitFor("代理地址")
+        rule.runOnIdle { model.settings = SettingsPage.MAIL_NETWORK }
+        waitFor("ClawEmail 访问 Duck")
         shot("network")
         fake.failures["PUT /api/system/network-settings"] = org.json.JSONObject("""{"detail":[{"loc":["body","proxyUrl"],"msg":"Input should be a valid URL, relative URL without a base"}]}""")
         type("http://host.docker.internal:7890", "abc")
@@ -489,14 +528,35 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         fake.failures.clear()
         submit("保存", "已保存")
         assertEquals("abc", fake.network.getString("proxyUrl"))
+        assertEquals("Norhaven 自己的不受影响", "", fake.ownNetwork.getString("proxyUrl"))
+
+        rule.runOnIdle { model.settings = SettingsPage.NETWORK }
+        waitFor("接入的服务")
+        shot("network-own")
+        type("http://host.docker.internal:7890", "http://127.0.0.1:7890")
+        // 上一次的提示还没消失时也能提交，以服务器收到的为准。
+        rule.onAllNodesWithText("保存").onLast().performClick()
+        waitUntil { fake.ownNetwork.getString("proxyUrl") == "http://127.0.0.1:7890" }
+        assertEquals("abc", fake.network.getString("proxyUrl"))
     }
 
     @Test
     fun `设置 Telegram 和移除通知设备`() {
-        openPage(SettingsPage.TELEGRAM, "转发新邮件")
+        openPage(SettingsPage.TELEGRAM, "转发通知")
+        shot("telegram-own")
+        assertTrue("命令和公网地址只属于邮件", rule.onAllNodesWithText("公网地址", substring = true).fetchSemanticsNodes().isEmpty())
+        type("私聊、群组或频道的编号", "1")
+        rule.onAllNodesWithText("保存").onLast().performScrollToIfNeeded().performClick()
+        waitUntil { fake.bodies["PUT /api/telegram/settings"] != null }
+        assertEquals(setOf("enabled", "chatId"), fake.bodies["PUT /api/telegram/settings"]!!.keys().asSequence().toSet())
+        assertEquals("10086", fake.telegram.getString("chatId"))
+        rule.runOnIdle { model.settings = SettingsPage.MAIL_TELEGRAM }
+        waitFor("转发新邮件")
         shot("telegram")
         tap("纯文本")
-        submit("保存", "已保存")
+        rule.onAllNodesWithText("保存").onLast().performScrollToIfNeeded().performClick()
+        waitUntil { fake.telegram.getString("messageFormat") == "plain" }
+        settle()
         val saved = fake.bodies["PUT /api/telegram/settings"]!!
         assertEquals("plain", saved.getString("messageFormat"))
         assertTrue("没填 Token 时保留原来的", !saved.has("botToken"))
@@ -645,34 +705,34 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `读取服务器设置失败时可以重试`() {
-        fake.failures["GET /api/telegram/settings"] = org.json.JSONObject().put("error", "数据库忙")
+        fake.failures["own GET /api/telegram/settings"] = org.json.JSONObject().put("error", "数据库忙")
         openPage(SettingsPage.TELEGRAM, "数据库忙")
         fake.failures.clear()
         tap("重试")
-        waitFor("转发新邮件")
+        waitFor("转发通知")
     }
 
     @Test
-    fun `新邮件只提醒一次`() = runBlocking {
-        val session = Session(fake.url, FakeServer.PASSWORD)
-        Store(app).saveSession(session)
+    fun `点开新邮件的提醒，直接看到那封`() = runBlocking {
+        val notice = fake.hub.addMailNotice("1", "验证码 640271 · 云杉笔记", "登录验证码\n发给 info@mail.example", "640271")
+        start()
+        waitFor("个新验证码")
+        settle()
         val manager = app.getSystemService(NotificationManager::class.java)
-        fun shown() = manager.activeNotifications.filter { it.tag == "mail" }
+        Push.onContent(app, fake.hub.payload(notice))!!.join()
+        val shown = manager.activeNotifications.single { it.tag == "notice" }
+        assertEquals("复制验证码", shown.notification.actions.single().title)
+        val intent = org.robolectric.Shadows.shadowOf(shown.notification.contentIntent).savedIntent
+        assertEquals(listOf("clawemail", FakeHub.MAIL, "1"), listOf(EXTRA_KIND, EXTRA_SERVICE, EXTRA_MAIL).map(intent::getStringExtra))
+        rule.runOnIdle { model.openMail("clawemail", FakeHub.MAIL, "1") }
+        waitUntil { model.tab == Tab.INBOX && model.mail.detail != null }
+        waitFor("你正在登录云杉笔记")
 
-        MailWatcher.check(app, session)
-        assertEquals("首次登录不提醒旧邮件", 0, shown().size)
-        val added = fake.add("新发件人 <new@example.com>", "你的验证码", 0, code = "112233")
-        MailWatcher.check(app, session)
-        MailWatcher.check(app, session)
-        assertEquals(1, shown().size)
-        val notification = shown().single().notification
-        assertEquals("验证码 112 233", notification.extras.getString("android.title"))
-        assertEquals("复制验证码", notification.actions.single().title)
-        assertTrue("提醒不能把邮件变成已读", added.isNull("read_at"))
-        assertTrue(fake.requests.none { it.startsWith("GET /api/mails/") })
-
-        Notifier.cancelMail(app, added.getLong("id"))
-        assertEquals(0, manager.activeNotifications.size)
+        rule.runOnIdle { model.enable(model.modules.first { it.kind == Module.MAIL }, false) }
+        waitUntil { model.tab == Tab.HOME }
+        rule.runOnIdle { model.openMail("clawemail", FakeHub.MAIL, "1") }
+        waitFor("邮件已停用或移除")
+        assertEquals(Tab.HOME, model.tab)
     }
 
     companion object {

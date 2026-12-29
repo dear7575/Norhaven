@@ -25,9 +25,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationManagerCompat
+import com.norhaven.app.notify.EXTRA_KIND
 import com.norhaven.app.notify.EXTRA_MAIL
 import com.norhaven.app.notify.EXTRA_NOTICE
-import com.norhaven.app.notify.EXTRA_PIT
 import com.norhaven.app.notify.EXTRA_SERVICE
 import com.norhaven.app.notify.Hub
 import com.norhaven.app.notify.MailService
@@ -126,12 +126,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openFrom(intent: Intent) {
-        val id = intent.getLongExtra(EXTRA_MAIL, 0)
         if (model.session == null) return
-        if (id > 0) model.mail.open(id)
         val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
         if (notice > 0) model.hub.open(notice)
-        intent.getStringExtra(EXTRA_SERVICE)?.let { model.openMailpit(it, intent.getStringExtra(EXTRA_PIT).orEmpty()) }
+        intent.getStringExtra(EXTRA_SERVICE)?.let { model.openMail(intent.getStringExtra(EXTRA_KIND).orEmpty(), it, intent.getStringExtra(EXTRA_MAIL).orEmpty()) }
         // 从最近任务回来时系统会带上原来的内容，不重复执行。
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Shortcut.of(intent)?.let { shortcut = it }
     }

@@ -4,6 +4,7 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okio.Buffer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -13,7 +14,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
-/** 按真实接口格式返回示例数据的服务器。 */
+/**
+ * 按真实接口格式返回示例数据的 Norhaven 服务器。
+ * 邮件在它转接的 ClawEmail 里：转给 ClawEmail 的请求按 ClawEmail 自己的路径记录，例如“GET /api/mails”。
+ */
 class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
     val hub = FakeHub(now)
     val requests = CopyOnWriteArrayList<String>()
@@ -37,9 +41,16 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
     val devices = CopyOnWriteArrayList<JSONObject>()
     val sync = JSONObject("""{"inboxSyncInterval":"60","logMode":"quiet","reconnectMode":"standard"}""")
     val network = JSONObject("""{"proxyUrl":"","timeoutMs":15000}""")
+
+    /** Norhaven 自己的网络代理和转发通知的机器人。 */
+    val ownNetwork = JSONObject("""{"proxyUrl":"","timeoutMs":15000}""")
+    val ownTelegram = JSONObject("""{"enabled":true,"chatId":"20086","botTokenPreview":"5678...efgh","hasBotToken":true}""")
+
+    /** 登录地址后面是哪个程序；为空时那里没有这个接口，例如 ClawEmail。 */
+    var product: String? = "Norhaven"
     val telegram = JSONObject("""{"enabled":true,"chatId":"10086","botTokenPreview":"1234...abcd","hasBotToken":true,"messageFormat":"html","webhookBaseUrl":"https://mail.example","commandsInstalled":false}""")
 
-    /** 指定路径返回的错误内容。 */
+    /** 指定路径返回的错误内容；Norhaven 自己的接口在前面加“own ”。 */
     val failures = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
 
     /** 模拟响应慢的服务器。 */
@@ -108,9 +119,8 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
 
     private val success get() = json(JSONObject().put("success", true))
 
-    /** 单独接入 Mailpit 后，App 要求不包括从它同步来的内容。 */
-    private fun hidden(item: JSONObject, query: (String) -> String?) =
-        query("apart") == "true" && item.getString("connection_id") == "inbucket" && hub.services.any { it.getString("kind") == "mailpit" }
+    /** 单独接入 Mailpit 后，服务器不再给出从它同步来的内容。 */
+    private fun hidden(item: JSONObject) = item.getString("connection_id") == "inbucket" && hub.services.any { it.getString("kind") == "mailpit" }
 
     /** 邮箱、连接和服务器设置的接口；不属于这些时返回 null。 */
     private fun manage(route: String, body: JSONObject, query: (String) -> String?): MockResponse? {
@@ -133,7 +143,6 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
             "POST /api/telegram/commands/install" -> success.also { telegram.put("commandsInstalled", true) }
             "DELETE /api/telegram/commands" -> success.also { telegram.put("commandsInstalled", false) }
             "POST /api/telegram/send", "POST /api/send", "POST /api/reply" -> success
-            "GET /api/push" -> json(JSONObject().put("publicKey", "k".repeat(87)).put("devices", JSONArray(devices)))
             "GET /api/mails/daily" -> json(JSONObject().put("items", JSONArray(((query("days")?.toInt() ?: 14) - 1 downTo 0).map { JSONObject().put("date", java.time.LocalDate.now().minusDays(it.toLong()).toString()).put("count", listOf(4, 9, 0, 14, 6, 21, 11)[it % 7]) })))
             "GET /api/mails/stats" -> json(JSONObject().put("total", mails.size).put("unread", mails.count { it.isNull("read_at") }))
             "GET /api/mails/mailbox-summary" -> page(listOf(JSONObject().put("email", "test@pit.example").put("total", 12).put("unread", 3).put("latest_subject", "第 52 周运行情况汇总")), 1)
@@ -147,7 +156,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
                 mails.removeIf { it.getString("connection_id") == (query("connectionId") ?: it.getString("connection_id")) }
                 json(JSONObject().put("deleted", count - mails.size).put("failed", 0))
             }
-            "GET /api/mailboxes" -> page(mailboxes.filter { !hidden(it, query) }.filter { query("connectionId") == null || it.getString("connection_id") == query("connectionId") }, mailboxes.size)
+            "GET /api/mailboxes" -> page(mailboxes.filter { !hidden(it) }.filter { query("connectionId") == null || it.getString("connection_id") == query("connectionId") }, mailboxes.size)
             "POST /api/mailboxes" -> json(mailbox("info.${body.getString("suffix")}@mail.example", body.getString("connectionId"), "new", 1).also { mailboxes += it }, 201)
             "POST /api/mailboxes/$key/comm-settings" -> {
                 val box = mailboxes.first { it.getString("id") == key }.put("comm_level", body.getInt("commLevel"))
@@ -183,6 +192,44 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         }
     }
 
+    /** ClawEmail 的回答，由 Norhaven 放在 data 里转交。 */
+    private fun mail(method: String, path: String, body: JSONObject, query: (String) -> String?): MockResponse {
+        val reply = manage("$method $path", body, query) ?: manageDuck(method, path, body) ?: letters(method, path, body, query)
+        val content = Buffer().also { reply.body!!.writeTo(it) }.readUtf8()
+        return if (reply.code < 400) json(JSONObject().put("data", JSONObject(content))) else reply
+    }
+
+    private fun letters(method: String, path: String, body: JSONObject, query: (String) -> String?): MockResponse {
+        val id = path.substringAfterLast('/').toLongOrNull()
+        return when {
+            path == "/api/mails" -> {
+                val all = mails.filter {
+                    !hidden(it) && (query("unread") != "true" || it.isNull("read_at")) &&
+                        (query("connectionId") == null || it.getString("connection_id") == query("connectionId")) &&
+                        (query("keyword") == null || query("keyword")!! in it.getString("subject"))
+                }.sortedByDescending { it.getString("received_at") }
+                val offset = query("offset")!!.toInt()
+                page(all.drop(offset).take(query("limit")!!.toInt()), all.size)
+            }
+            id != null && path.startsWith("/api/mails/") && method == "DELETE" -> {
+                mails.removeIf { it.getLong("id") == id }
+                json(JSONObject().put("success", true))
+            }
+            id != null && path.startsWith("/api/mails/") -> {
+                val mail = mails.firstOrNull { it.getLong("id") == id } ?: return json(JSONObject().put("error", "mail not found"), 404)
+                mail.put("read_at", now.toString())
+                json(JSONObject(mail.toString()).put("attachments", JSONArray()))
+            }
+            path == "/api/duck/addresses" -> page(
+                duck.sortedByDescending { it.getString("created_at") }.drop(query("offset")!!.toInt()).take(query("limit")!!.toInt()), duck.size,
+            )
+            path.endsWith("/addresses") && method == "POST" -> {
+                json(addDuck("fresh-pine-owl@duck.com", body.optString("forwardingMailboxEmail").ifEmpty { null }, body.getString("note"), 0), 201)
+            }
+            else -> json(JSONObject().put("error", "not found"), 404)
+        }
+    }
+
     /** 收到过多少请求，还有几个没有回应；界面测试用来等内容读完。 */
     val received = AtomicInteger()
     val pending = AtomicInteger()
@@ -200,19 +247,26 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
     private fun answer(request: RecordedRequest): MockResponse {
         if (delayMs + LAG > 0) Thread.sleep(delayMs + Random.nextLong(LAG + 1))
         garbage?.let { return MockResponse.Builder().body(it).build() }
-        val path = request.url.encodedPath
+        val inner = MAIL_ROUTE.matchEntire(request.url.encodedPath)
+        val path = if (inner != null) "/api/${inner.groupValues[1]}" else request.url.encodedPath
+        val route = "${request.method} $path"
         requests += "${request.method} $path${request.url.query?.let { "?$it" }.orEmpty()}"
         if (request.headers["x-admin-password"] != password) return json(JSONObject().put("error", "unauthorized"), 401)
         fun query(name: String) = request.url.queryParameter(name)
-        val id = path.substringAfterLast('/').toLongOrNull()
-        val route = "${request.method} $path"
         val raw = request.body?.utf8().orEmpty()
         val body = raw.takeIf { it.startsWith("{") }?.let(::JSONObject)
         if (body != null) bodies[route] = body
-        failures[route]?.let { return json(it, if (it.has("detail")) 422 else 400) }
+        failures[if (inner != null) route else "own $route"]?.let { return json(it, if (it.has("detail")) 422 else 400) }
+        if (inner != null) return if (hub.mailLost) json(JSONObject().put("error", FakeHub.MAIL_LOST), 409) else mail(request.method, path, body ?: JSONObject(), ::query)
         hub.answer(route, body ?: JSONObject(), raw, ::query)?.let { return json(it, it.optInt("status", 200)) }
-        (manage(route, body ?: JSONObject(), ::query) ?: manageDuck(request.method, path, body ?: JSONObject()))?.let { return it }
         return when {
+            route == "GET /api/server" && product != null -> json(JSONObject().put("name", product).put("version", "3.0.0"))
+            route == "GET /api/system/network-settings" -> json(ownNetwork)
+            route == "PUT /api/system/network-settings" -> merge(ownNetwork, body!!)
+            route == "GET /api/telegram/settings" -> json(ownTelegram)
+            route == "PUT /api/telegram/settings" -> merge(ownTelegram, body!!)
+            route == "POST /api/telegram/send" -> success
+            route == "GET /api/push" -> json(JSONObject().put("publicKey", "k".repeat(87)).put("devices", JSONArray(devices)))
             path == "/api/events" -> MockResponse.Builder().addHeader("content-type", "text/event-stream").body(events).build()
             path == "/api/push/subscriptions" -> {
                 body!!
@@ -229,31 +283,6 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
                 onPushTest()
                 json(JSONObject().put("success", true))
             }
-            path == "/api/mails" -> {
-                val all = mails.filter {
-                    !hidden(it, ::query) && (query("unread") != "true" || it.isNull("read_at")) &&
-                        (query("connectionId") == null || it.getString("connection_id") == query("connectionId")) &&
-                        (query("keyword") == null || query("keyword")!! in it.getString("subject"))
-                }.sortedByDescending { it.getString("received_at") }
-                val offset = query("offset")!!.toInt()
-                page(all.drop(offset).take(query("limit")!!.toInt()), all.size)
-            }
-            id != null && path.startsWith("/api/mails/") && request.method == "DELETE" -> {
-                mails.removeIf { it.getLong("id") == id }
-                json(JSONObject().put("success", true))
-            }
-            id != null && path.startsWith("/api/mails/") -> {
-                val mail = mails.firstOrNull { it.getLong("id") == id } ?: return json(JSONObject().put("error", "mail not found"), 404)
-                mail.put("read_at", now.toString())
-                json(JSONObject(mail.toString()).put("attachments", JSONArray()))
-            }
-            path == "/api/duck/addresses" -> page(
-                duck.sortedByDescending { it.getString("created_at") }.drop(query("offset")!!.toInt()).take(query("limit")!!.toInt()), duck.size,
-            )
-            path.endsWith("/addresses") && request.method == "POST" -> {
-                body!!
-                json(addDuck("fresh-pine-owl@duck.com", body.optString("forwardingMailboxEmail").ifEmpty { null }, body.getString("note"), 0), 201)
-            }
             else -> json(JSONObject().put("error", "not found"), 404)
         }
     }
@@ -267,5 +296,6 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         /** 每次回应随机等一会儿，内容再等这么久才发出；用来在本机模拟构建机器，回应的先后也会打乱。 */
         private val LAG = System.getenv("TEST_LAG_MS")?.toLongOrNull() ?: 0L
         const val PASSWORD = "unit-test-only"
+        private val MAIL_ROUTE = Regex("/api/hub/services/${FakeHub.MAIL}/api/(.*)")
     }
 }

@@ -212,21 +212,19 @@ object Push {
         } catch (_: JSONException) {
             return null
         }
-        val mail = parseMail(data)
         val notice = parseNotice(data)
-        if (mail == null && notice == null) {
+        if (notice == null) {
             // 测试消息只用来确认能收到，不打扰用户。
             if (echo?.complete(Unit) != true && !store.keepConnected && store.pushId != null) markReady(store)
             return null
         }
-        // 邮件模块停用或移除后，新邮件和邮件相关的通知都不提醒。
-        if (!MailWatcher.isOn(store) && (mail != null || notice?.kind == "mail")) return null
         val app = context.applicationContext
         app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "norhaven:push").acquire(10_000)
         Hub.changes.tryEmit(Unit)
-        return scope.launch { if (mail != null) MailWatcher.pushed(app, mail) else if (notice != null) NoticeWatcher.pushed(app, notice) }
+        return scope.launch { NoticeWatcher.pushed(app, notice) }
     }
 
+    /** 不是通知时返回 null，例如测试推送。 */
     internal fun parseNotice(data: JSONObject): Notice? {
         val id = data.optLong("noticeId").takeIf { it > 0 } ?: return null
         val source = data.optString("sourceName")
@@ -247,13 +245,7 @@ object Push {
         )
     }
 
-    /** 推送内容里已带有验证码、发件人和主题，不用联网查询就能显示。 */
-    internal fun parseMail(data: JSONObject): Mail? {
-        val id = data.optLong("mailId").takeIf { it > 0 } ?: return null
-        return mailOf(id, data.optString("title"), data.optString("body"), if (data.isNull("code")) null else data.optString("code").ifBlank { null })
-    }
-
-    /** 服务器写的标题是“验证码 123456 · 发件人”或发件人，正文是主题和收件地址。 */
+    /** 通知里已带有验证码、发件人和主题，不用再联网就能显示；服务器写的标题是“验证码 123456 · 发件人”或发件人，正文是主题和收件地址。 */
     internal fun mailOf(id: Long, title: String, body: String, code: String?): Mail {
         val lines = body.split('\n', limit = 2)
         val sender = if (code == null) title else title.removePrefix("验证码 $code · ")

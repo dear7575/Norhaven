@@ -9,11 +9,14 @@ import kotlin.math.sin
 
 /** 示例服务器里的管理中心：接入的服务、节点、通知和来源。 */
 class FakeHub(private val now: Instant) {
-    /** 模拟没有更新的旧版服务器。 */
-    var missing = false
+    /** ClawEmail 的管理密码换过，要重新登录。 */
+    var mailLost = false
 
-    /** 2.6 以前的服务器，不能停用模块。 */
-    var oldServer = false
+    /** ClawEmail 连不上的原因。 */
+    var mailError: String? = null
+
+    /** “邮件”里要处理的问题，例如 Claw 账号断开。 */
+    val mailIssues = JSONArray()
 
     /** 服务读取失败的原因。 */
     var serviceError: String? = null
@@ -28,8 +31,8 @@ class FakeHub(private val now: Instant) {
     val pit = FakeMailpit(now)
     val actions = CopyOnWriteArrayList<JSONObject>()
 
-    /** 服务器能否保存账号登录信息；为空时模拟旧版。 */
-    var encryption: Boolean? = true
+    /** 服务器能否保存账号登录信息。 */
+    var encryption = true
 
     /** 正在等验证码的服务。 */
     private var waiting = "npm"
@@ -40,6 +43,11 @@ class FakeHub(private val now: Instant) {
     /** 用管理员账号登录 Komari。 */
     fun signKomari() {
         services.first { it.getString("kind") == "komari" }.put("method", "account").put("account", "admin")
+    }
+
+    private fun addMail() {
+        services += JSONObject("""{"id":"$MAIL","kind":"clawemail","name":"邮件","baseUrl":"https://mail.example.com","hasSecret":true,"account":"","method":"account","shareUrl":"https://mail.example.com"}""")
+        source("svc-$MAIL", "clawemail", "邮件", "ring", null, 60)
     }
 
     private fun addKomari() {
@@ -64,8 +72,17 @@ class FakeHub(private val now: Instant) {
     }
 
     /** Mailpit 收到新邮件时的提醒。 */
-    fun addPitNotice(mail: String, title: String, body: String, code: String?) =
-        add("svc-p1", title, body, 0).put("mail", JSONObject().put("id", mail).put("serviceId", "p1").put("code", code ?: JSONObject.NULL))
+    fun addPitNotice(mail: String, title: String, body: String, code: String?) = addMailNotice(mail, title, body, code, "p1")
+
+    /** 邮件收到新邮件时的提醒。 */
+    fun addMailNotice(mail: String, title: String, body: String, code: String?, service: String = MAIL) =
+        add("svc-$service", title, body, 0).put("mail", JSONObject().put("id", mail).put("serviceId", service).put("code", code ?: JSONObject.NULL))
+
+    /** 推送里的内容，与 [notice] 相同。 */
+    fun payload(notice: JSONObject) = JSONObject().put("title", notice.getString("title")).put("body", notice.getString("body")).put("noticeId", notice.getLong("id"))
+        .put("sourceName", notice.getString("sourceName")).put("kind", notice.getString("kind")).put("alert", notice.getBoolean("alert")).put("silent", notice.getBoolean("silent"))
+        .put("nightMute", notice.getBoolean("nightMute")).put("code", notice.optJSONObject("mail")?.get("code") ?: JSONObject.NULL).put("mail", notice.opt("mail") ?: JSONObject.NULL)
+        .toString().toByteArray()
 
     /** 登录服务：密码错误、需要验证码和成功三种情况。 */
     private fun login(body: JSONObject): JSONObject {
@@ -73,6 +90,13 @@ class FakeHub(private val now: Instant) {
             if (body.getString("baseUrl").endsWith("/wrong")) return error("没有找到 Sub-Store 后台，请填写带后台路径的完整地址")
             if (services.none { it.getString("kind") == "substore" }) addSubStore()
             return JSONObject().put("service", overview(services.first { it.getString("kind") == "substore" }.put("name", body.getString("name"))))
+        }
+        if (body.getString("kind") == "clawemail") {
+            if (body.getString("password") == "wrong") return error("管理密码不正确")
+            if ("nothing" in body.getString("baseUrl")) return error("这个地址没有找到 ClawEmail，请检查地址")
+            mailLost = false
+            if (services.none { it.getString("id") == MAIL }) addMail()
+            return JSONObject().put("service", overview(services.first { it.getString("id") == MAIL }.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))))
         }
         if (body.getString("password") == "wrong") return error(if (body.getString("kind") == "komari") "用户名或密码不正确" else "邮箱或密码不正确")
         waiting = body.getString("kind")
@@ -93,6 +117,11 @@ class FakeHub(private val now: Instant) {
 
     private fun overview(service: JSONObject): JSONObject {
         val item = JSONObject(service.toString()).put("error", serviceError ?: JSONObject.NULL).put("nodes", if (serviceError == null && service.getString("id") == "k1") JSONArray(nodes) else JSONArray())
+        if (service.getString("kind") == "clawemail") return when {
+            mailLost -> item.put("state", "login").put("error", MAIL_LOST)
+            mailError != null -> item.put("state", "down").put("error", mailError)
+            else -> item.put("error", JSONObject.NULL).put("state", "ok").put("summary", "4 封未读").put("issues", mailIssues)
+        }
         if (service.getString("kind") == "substore") return item.put("state", "ok").put("summary", "${store.rows("subs").size} 条订阅 · ${store.rows("collections").size} 个组合").put("issues", store.issues())
         if (service.getString("kind") == "mailpit") return item.put("state", "ok").put("summary", pit.summary).put("counts", pit.counts)
         if (service.getString("kind") == "renewlet") {
@@ -139,6 +168,7 @@ class FakeHub(private val now: Instant) {
     }
 
     init {
+        addMail()
         addKomari()
         node("东京 02", "JP", "日常", 0, 0.0, 0.0, 0.0, null, online = false)
         node("香港 01", "HK", "日常", 42, 18.0, 0.61, 0.88, 36.0, 8_600_000, 1_990_000)
@@ -152,6 +182,8 @@ class FakeHub(private val now: Instant) {
         source("ssh", "script", "SSH 登录提醒", "ring", "1234567890:abcdefghijklmnopqrstuvwxyzABCDEFGHI", 14)
         source("backup", "script", "备份脚本", "list", "2234567890:abcdefghijklmnopqrstuvwxyzABCDEFGHI", 700)
         source("svc-k1", "komari", "Komari", "ring", null, 3)
+        // 排在最后，与服务器上先添加的在前不同，免得测试里数来源时受影响。
+        sources += sources.removeAt(0)
         add("backup", "数据库备份完成", "1.2 GB，用时 48 秒", 1560, unread = false)
         add("svc-k1", "洛杉矶 01 恢复在线", "离线 2 分钟", 1500, unread = false)
         add("backup", "流量日报", "昨日共 91 GB", 700, unread = false)
@@ -198,11 +230,10 @@ class FakeHub(private val now: Instant) {
     fun answer(route: String, body: JSONObject, raw: String, query: (String) -> String?): JSONObject? {
         val (method, path) = route.split(' ')
         if (!Regex("/api/(hub|notices|notice-sources)(/.*)?").matches(path)) return null
-        if (missing) return error("Not Found")
         val part = path.split('/')
         val ok = JSONObject().put("success", true)
         return when {
-            route == "GET /api/hub/overview" -> items(services.map(::overview)).also { if (encryption != null) it.put("encryption", encryption) }
+            route == "GET /api/hub/overview" -> items(services.map(::overview)).put("encryption", encryption)
             route == "POST /api/hub/services/login" -> login(body)
             path.startsWith("/api/hub/services/login/") -> if (body.getString("code") == "123456") entered(JSONObject()) else error("验证码不正确")
             path.startsWith("/api/hub/jobs/") -> JSONObject().put("data", npm.jobs.getValue(part[4]))
@@ -216,11 +247,14 @@ class FakeHub(private val now: Instant) {
             route == "POST /api/hub/services/test" -> if ("bad" in body.getString("baseUrl")) error("连不上这个地址") else JSONObject().put("nodes", 8)
             route == "POST /api/hub/services" -> if ("bad" in body.getString("baseUrl")) error("连不上这个地址") else
                 JSONObject().put("id", "k${services.size + 1}").put("kind", "komari").put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl")).put("hasSecret", body.getString("secret").isNotEmpty()).also { services += it }
-            path.startsWith("/api/hub/services/") && method == "PATCH" -> if (oldServer) error("Method Not Allowed") else services.first { it.getString("id") == part[4] }.put("enabled", body.getBoolean("enabled"))
+            path.startsWith("/api/hub/services/") && method == "PATCH" -> services.first { it.getString("id") == part[4] }.put("enabled", body.getBoolean("enabled"))
             path.endsWith("/history") -> history(query("hours")!!.toInt())
             path.startsWith("/api/hub/services/") && method == "PUT" -> services.first { it.getString("id") == part[4] }.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))
                 .also { if (body.has("secret") && it.getString("kind") == "komari") it.put("method", if (body.getString("secret").isEmpty()) "guest" else "key").put("account", "") }
-            path.startsWith("/api/hub/services/") && method == "DELETE" -> ok.also { services.removeIf { it.getString("id") == part[4] } }
+            path.startsWith("/api/hub/services/") && method == "DELETE" -> ok.also {
+                services.removeIf { it.getString("id") == part[4] }
+                sources.removeIf { it.getString("id") == "svc-${part[4]}" }
+            }
             route == "GET /api/notices" -> {
                 val all = notices.filter {
                     (query("mails") == "true" || it.isNull("mail")) && (query("unread") != "true" || it.getBoolean("unread")) && (query("alert") != "true" || it.getBoolean("alert")) &&
@@ -242,8 +276,6 @@ class FakeHub(private val now: Instant) {
             }
             path.endsWith("/menu") -> press(body)
             "/menu/" in path -> JSONObject().put("page", JSONObject.NULL)
-            // 旧版不认识这个字段，原样返回。
-            method == "PATCH" && body.has("enabled") && oldServer -> sources.first { it.getString("id") == part[3] }
             method == "PATCH" -> sources.first { it.getString("id") == part[3] }.also { target -> body.keys().forEach { target.put(it, body.get(it)) } }
             path.endsWith("/token") -> sources.first { it.getString("id") == part[3] }.put("token", "9999999999:abcdefghijklmnopqrstuvwxyzABCDEFGHI")
             path.endsWith("/test") -> ok.also { add(part[3], "测试通知", "通知会这样显示。", 0) }
@@ -268,4 +300,10 @@ class FakeHub(private val now: Instant) {
     private fun items(list: List<JSONObject>) = JSONObject().put("items", JSONArray(list))
 
     private fun error(text: String) = JSONObject().put("error", text).put("status", if (text == "Not Found") 404 else 502)
+
+    companion object {
+        /** 示例里“邮件”的编号。 */
+        const val MAIL = "m1"
+        const val MAIL_LOST = "管理密码已更换，请重新填写"
+    }
 }

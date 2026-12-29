@@ -138,11 +138,11 @@ class MailService : Service() {
                             checkNow.trySend(Unit)
                         },
                         // 不止一条时交给随后的查询处理。
-                        onNoticeRead = { id -> if (id != null) Notifier.cancelNotice(this, id) },
-                        onMail = { readId ->
+                        onRead = { id -> if (id != null) Notifier.cancelNotice(this, id) },
+                        onChange = {
                             wakeLock.acquire(TimeUnit.SECONDS.toMillis(30))
                             Hub.changes.tryEmit(Unit)
-                            if (readId != null) Notifier.cancelMail(this, readId) else checkNow.trySend(Unit)
+                            checkNow.trySend(Unit)
                         },
                     )
                 }
@@ -164,12 +164,12 @@ class MailService : Service() {
         }
     }
 
-    /** 短时间内到达的多封邮件合并成一次查询。 */
+    /** 短时间内到达的多条通知合并成一次查询。 */
     private suspend fun checkLoop(session: Session) {
         for (ignored in checkNow) {
             delay(300)
             for (attempt in 1..3) {
-                if (checkAll(this, session)) break
+                if (check(this, session)) break
                 delay(attempt * 3000L)
             }
         }
@@ -224,21 +224,16 @@ class MailService : Service() {
     }
 }
 
-/** 邮件和通知各查各的，一边失败不影响另一边；都成功时返回真。 */
-internal suspend fun checkAll(context: Context, session: Session): Boolean {
-    var fine = true
-    for (check in listOf(MailWatcher::check, NoticeWatcher::check)) {
-        try {
-            check(context, session)
-        } catch (error: IOException) {
-            Log.i(TAG, "查询新消息失败：${error.javaClass.simpleName}")
-            fine = false
-        }
-    }
-    return fine
+/** 查询新通知，成功时返回真。 */
+private suspend fun check(context: Context, session: Session): Boolean = try {
+    NoticeWatcher.check(context, session)
+    true
+} catch (error: IOException) {
+    Log.i(TAG, "查询新通知失败：${error.javaClass.simpleName}")
+    false
 }
 
-/** 兜底：定时查一次新邮件和通知，并检查推送或连接是否正常。 */
+/** 兜底：定时查一次新通知，并检查推送或连接是否正常。 */
 class PollJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -248,7 +243,7 @@ class PollJob : JobService() {
         MailService.sync(this)
         Push.sync(this)
         scope.launch {
-            checkAll(this@PollJob, session)
+            check(this@PollJob, session)
             jobFinished(params, false)
         }
         return true
@@ -273,15 +268,13 @@ class BootReceiver : BroadcastReceiver() {
 
 /** 几分钟后把验证码从岛上撤下。 */
 class IslandReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = 
-        Notifier.leaveIsland(context, intent.getLongExtra(EXTRA_MAIL, 0), intent.getBooleanExtra(EXTRA_NOTICE, false))
+    override fun onReceive(context: Context, intent: Intent) = Notifier.leaveIsland(context, intent.getLongExtra(EXTRA_NOTICE, 0))
 
     companion object {
         private val STAY_MS = TimeUnit.MINUTES.toMillis(5)
 
-        fun schedule(context: Context, mailId: Long, notice: Boolean = false) {
-            val intent = Intent(context, IslandReceiver::class.java)
-                .setData(Uri.parse("norhaven:island/${if (notice) "notice/" else ""}$mailId")).putExtra(EXTRA_MAIL, mailId).putExtra(EXTRA_NOTICE, notice)
+        fun schedule(context: Context, notice: Long) {
+            val intent = Intent(context, IslandReceiver::class.java).setData(Uri.parse("norhaven:island/$notice")).putExtra(EXTRA_NOTICE, notice)
             val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             context.getSystemService(AlarmManager::class.java)
                 .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + STAY_MS, pending)
@@ -294,8 +287,7 @@ class CopyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val code = intent.getStringExtra(EXTRA_CODE) ?: return
         copyText(context, code, secret = true)
-        val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
-        if (notice > 0) Notifier.cancelNotice(context, notice) else Notifier.cancelMail(context, intent.getLongExtra(EXTRA_MAIL, 0))
+        Notifier.cancelNotice(context, intent.getLongExtra(EXTRA_NOTICE, 0))
         Toast.makeText(context, "已复制 $code", Toast.LENGTH_SHORT).show()
     }
 }

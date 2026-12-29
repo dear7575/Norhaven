@@ -3,6 +3,8 @@ package com.norhaven.app
 import com.norhaven.app.data.Api
 import com.norhaven.app.data.ApiException
 import com.norhaven.app.data.Mail
+import com.norhaven.app.data.MailApi
+import com.norhaven.app.data.NOT_NORHAVEN
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.normalizeServer
 import com.norhaven.app.data.parseSender
@@ -10,7 +12,6 @@ import com.norhaven.app.data.parseTime
 import com.norhaven.app.data.prettyCode
 import com.norhaven.app.data.readable
 import com.norhaven.app.data.shortTime
-import com.norhaven.app.notify.MailWatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -91,17 +92,6 @@ class DataTest {
         assertEquals("640 271", prettyCode("640271"))
         assertEquals("8830", prettyCode("8830"))
         assertEquals("AB12CD", prettyCode("AB12CD"))
-    }
-
-    @Test
-    fun `只提醒上次之后到达的未读新邮件`() {
-        val recent = now.minusSeconds(60)
-        val mails = listOf(
-            mail(12, recent), mail(11, recent.minusSeconds(60)), mail(10, recent), mail(13, recent, unread = false), mail(14, now.minusSeconds(90_000)),
-        )
-        assertEquals(listOf(11L, 12L), MailWatcher.selectNew(mails, 10, now).map { it.id })
-        assertEquals(emptyList<Mail>(), MailWatcher.selectNew(mails, -1, now))
-        assertEquals(5, MailWatcher.selectNew((1L..20L).map { mail(it, recent) }, 0, now).size)
     }
 
     @Test
@@ -186,23 +176,23 @@ class DataTest {
         val fake = FakeServer()
         val api = Api(Session(fake.url, FakeServer.PASSWORD))
         api.check()
-        assertEquals("mail not found", assertThrows(ApiException::class.java) { runBlocking { api.mail(999) } }.message)
+        assertEquals("mail not found", assertThrows(ApiException::class.java) { runBlocking { MailApi(api, FakeHub.MAIL).mail(999) } }.message)
         val wrong = assertThrows(ApiException::class.java) { runBlocking { Api(Session(fake.url, "wrong")).check() } }
         assertEquals(401, wrong.code)
         assertEquals("密码不正确", wrong.message)
     }
 
     @Test
-    fun `实时连接能区分新邮件和已读`() {
+    fun `实时连接能区分新通知和在别处读过`() {
         val fake = FakeServer()
-        fake.events = ": connected\n\n: ping\n\nevent: mail\ndata: {\"id\": 5}\n\nevent: mail\ndata: {\"type\": \"mark_read\", \"data\": {\"id\": 7, \"updated\": 1}}\n\nevent: notice\ndata: {\"type\": \"notice\", \"data\": {\"id\": 8}}\n\nevent: notice\ndata: {\"type\": \"notice_read\", \"data\": {\"noticeId\": 9}}\n\n"
-        val seen = mutableListOf<Long?>()
+        fake.events = ": connected\n\n: ping\n\nevent: notice\ndata: {\"type\": \"notice\", \"data\": {\"id\": 8}}\n\nevent: notice\ndata: {\"type\": \"notice_read\", \"data\": {\"noticeId\": 9}}\n\nevent: notice\ndata: {\"type\": \"notice_read\", \"data\": {}}\n\n"
+        var changes = 0
         var opened = 0
         val read = mutableListOf<Long?>()
-        Api(Session(fake.url, FakeServer.PASSWORD)).listen({}, { opened++ }, { read += it }) { seen += it }
+        Api(Session(fake.url, FakeServer.PASSWORD)).listen({}, { opened++ }, { read += it }) { changes++ }
         assertEquals(1, opened)
-        assertEquals(listOf(null, 7L, null, null), seen)
-        assertEquals("通知编号不能当成邮件编号", listOf(9L), read)
+        assertEquals(3, changes)
+        assertEquals("不止一条时没有编号", listOf(9L, null), read)
     }
 
     @Test
@@ -225,11 +215,11 @@ class DataTest {
     @Test
     fun `返回内容不对时给出提示而不是崩溃`() {
         val fake = FakeServer()
-        val api = Api(Session(fake.url, FakeServer.PASSWORD))
-        for (content in listOf("<html>其他网站</html>", "{}", "")) {
+        val mail = MailApi(Api(Session(fake.url, FakeServer.PASSWORD)), FakeHub.MAIL)
+        for ((content, text) in listOf("<html>其他网站</html>" to NOT_NORHAVEN, "" to NOT_NORHAVEN, "{}" to "返回的内容无法识别", """{"data":{}}""" to "返回的内容无法识别")) {
             fake.garbage = content
-            val error = assertThrows(ApiException::class.java) { runBlocking { api.mails(limit = 5) } }
-            assertTrue(error.readable(), "请检查服务器地址" in error.readable())
+            val error = assertThrows(ApiException::class.java) { runBlocking { mail.mails(limit = 5) } }
+            assertTrue(error.readable(), text in error.readable())
         }
     }
 }

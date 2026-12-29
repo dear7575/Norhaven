@@ -28,6 +28,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.norhaven.app.data.NoticeLevel
 import com.norhaven.app.data.Store
+import org.junit.Assert.assertFalse
+import androidx.compose.ui.test.performTextReplacement
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -92,7 +95,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("手机不提醒")
         shot("level")
         tap("静音")
-        waitUntil { fake.hub.sources.last().getString("level") == "silent" }
+        waitUntil { fake.hub.sources.first { it.getString("id") == "svc-k1" }.getString("level") == "silent" }
         gone("提醒方式")
         back()
         waitUntil { model.hub.openNode == null }
@@ -212,7 +215,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `没有接入 Komari 时不列出，从桌面菜单进来会引导去设置`() {
-        fake.hub.services.clear()
+        fake.hub.services.removeIf { it.getString("kind") == "komari" }
         start()
         waitFor("个新验证码")
         waitUntil { model.hub.services != null }
@@ -294,7 +297,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         press("移除模块")
         waitFor("脚本不能再发通知")
         submit("移除", "已移除 路由器")
-        assertEquals(3, fake.hub.sources.size)
+        assertEquals(4, fake.hub.sources.size)
         waitUntil { model.settings == SettingsPage.ADD }
     }
 
@@ -335,10 +338,6 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
 
         rule.runOnIdle { model.enable(model.modules.first { it.name == "备份脚本" }, false) }
         waitUntil { fake.hub.sources.first { it.getString("id") == "backup" }.optBoolean("enabled", true).not() }
-        fake.hub.oldServer = true
-        rule.runOnIdle { model.enable(model.modules.first { it.name == "SSH 登录提醒" }, false) }
-        waitFor("服务器更新到 2.7 后才能停用")
-        assertTrue("没成功就恢复原样", model.modules.first { it.name == "SSH 登录提醒" }.enabled)
     }
 
     @Test
@@ -367,6 +366,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         settle()
         assertEquals(listOf("alerts", "notices"), model.cards.map { it.key }.take(2))
         assertTrue(model.shownModules.none { it.kind == Module.MAIL })
+        waitUntil { fake.hub.services.first().optBoolean("enabled", true).not() }
         fake.requests.clear()
         rule.runOnIdle { model.reload() }
         settle()
@@ -378,24 +378,93 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("个新验证码")
         rule.runOnIdle { model.configure(model.modules.first { it.kind == Module.MAIL }) }
         press("移除模块")
-        waitFor("网页版不受影响")
-        submit("移除", "已移除邮件")
+        waitFor("ClawEmail 和里面的邮件不受影响")
+        shot("mail-remove")
+        submit("移除", "已移除 邮件")
         assertTrue(model.modules.none { it.kind == Module.MAIL })
-        assertTrue("服务器上的邮件不动", fake.mails.isNotEmpty())
+        assertTrue("ClawEmail 里的邮件不动", fake.mails.isNotEmpty())
+        assertNull(Store(app).mail)
+    }
+
+    private fun input(hint: String, text: String) = rule.onAllNodesWithContentDescription(hint).onLast().performScrollToIfNeeded().performTextInput(text)
+
+    @Test
+    fun `添加邮件：密码不对时写在密码下面，连上后就能用`() {
+        fake.hub.services.removeIf { it.getString("id") == FakeHub.MAIL }
+        fake.hub.sources.removeIf { it.getString("id") == "svc-m1" }
+        addModule("邮件", "连接你自己的 ClawEmail")
+        shot("mail-login")
+        input("ClawEmail 的地址，如 mail.example.com", "nothing.example.com")
+        input("登录 ClawEmail 网页版的密码", "wrong")
+        rule.onAllNodesWithText("连接").onLast().performScrollToIfNeeded().performClick()
+        waitFor("管理密码不正确")
+        assertEquals("只在密码下面写一次", 1, rule.onAllNodesWithText("管理密码不正确").fetchSemanticsNodes().size)
+        shot("mail-login-error")
+        input("登录 ClawEmail 网页版的密码", "x")
+        gone("管理密码不正确")
+        rule.onAllNodesWithText("连接").onLast().performScrollToIfNeeded().performClick()
+        waitFor("这个地址没有找到 ClawEmail")
+        rule.onAllNodesWithContentDescription("ClawEmail 的地址，如 mail.example.com").onLast().performTextReplacement("mail.example.com")
+        rule.onAllNodesWithText("连接").onLast().performScrollToIfNeeded().performClick()
+        saved()
+        assertEquals("clawemail 邮件 mail.example.com wrongx", fake.bodies.getValue("POST /api/hub/services/login").run { "${getString("kind")} ${getString("name")} ${getString("baseUrl")} ${getString("password")}" })
+        waitUntil { model.mail.on && model.mail.home.loaded }
+        rule.runOnIdle { model.settings = null }
+        waitFor("个新验证码")
+        assertEquals(Module.MAIL, model.modules.first().key)
+        assertFalse("密码不能留在手机里", app.dataDir.walk().filter { it.isFile }.any { "wrongx" in it.readBytes().decodeToString() })
+        assertEquals("重新打开时不用等服务列表", true, reopen().mail.on)
         rule.runOnIdle { model.settings = SettingsPage.ADD }
-        waitUntil { rule.onAllNodesWithContentDescription("添加邮件").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithContentDescription("添加邮件").performClick()
-        waitFor("已添加邮件")
-        assertTrue(model.mail.on)
+        waitFor("已添加")
+        assertTrue("只能加一个", rule.onAllNodesWithContentDescription("再加一个邮件").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `ClawEmail 换了密码后提醒重新填写`() {
+        start()
+        waitFor("个新验证码")
+        settle()
+        // 读邮件时才发现密码换了，总览马上跟着变。
+        fake.hub.mailLost = true
+        rule.runOnIdle { model.mail.reload() }
+        waitFor("邮件需要重新登录")
+        waitFor("管理密码已更换")
+        waitFor("重新登录之前收不到新邮件提醒")
+        settle()
+        shot("home-mail-login")
+        assertEquals("没有邮件可看", false, model.mail.on)
+        tap("去填写")
+        waitUntil { model.settings == SettingsPage.SERVICE }
+        waitFor("管理密码已更换，请重新填写")
+        shot("mail-login-again")
+        input("登录 ClawEmail 网页版的密码", "new-password")
+        rule.onAllNodesWithText("保存").onLast().performScrollToIfNeeded().performClick()
+        saved()
+        waitFor("个新验证码")
+    }
+
+    @Test
+    fun `Claw 账号断开和连不上 ClawEmail 都在总览提示`() {
+        fake.hub.mailIssues.put(JSONObject("""{"key":"claw:claw-2","title":"Claw 连接已断开","note":"old@163.com 收不到新邮件，请重新登录","target":"accounts","bad":true}"""))
+        start()
+        waitFor("Claw 连接已断开")
+        shot("home-claw")
+        tap("Claw 连接已断开")
+        waitUntil { model.settings == SettingsPage.CLAW_LINK }
+        rule.runOnIdle { model.settings = null }
+        fake.hub.mailError = "连不上 ClawEmail，请检查地址"
+        rule.runOnIdle { model.hub.refreshServices() }
+        waitFor("邮件连不上")
+        waitFor("连不上 ClawEmail")
+        shot("home-mail-down")
     }
 
     @Test
     fun `一个模块都没有时引导添加`() {
         fake.hub.services.clear()
         fake.hub.sources.clear()
-        Store(app).mail = MailUse.REMOVED.name
         start()
-        waitFor("用哪个，加哪个")
+        waitFor("用哪个就加哪个")
         waitFor("还没有添加模块")
         shot("home-empty")
         assertTrue(rule.onAllNodesWithContentDescription("搜索").fetchSemanticsNodes().isEmpty())
@@ -586,20 +655,13 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     @Test
-    fun `旧版服务器和连不上时给出说明`() {
-        fake.hub.missing = true
-        start()
-        waitFor("服务器还没有更新到 2.0")
-        shot("home-old")
-        rule.runOnIdle { model.tab = Tab.KOMARI }
-        waitFor("没能读取节点")
-        fake.hub.missing = false
+    fun `连不上时给出说明`() {
         fake.hub.serviceError = "API Key 不正确"
-        tap("重试")
-        waitFor("Komari：API Key 不正确")
-        switchTo("总览")
+        start()
         waitFor("Komari 连不上")
         shot("home-down")
+        switchTo("Komari")
+        waitFor("Komari：API Key 不正确")
         assertNull(model.hub.openNode)
     }
 

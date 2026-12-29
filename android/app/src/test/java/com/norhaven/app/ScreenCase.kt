@@ -146,7 +146,7 @@ abstract class ScreenCase(private val theme: String) {
     /** 直接打开某个设置页。 */
     protected fun openPage(page: SettingsPage, text: String) {
         start()
-        waitFor("个新验证码")
+        if (fake.hub.services.any { it.getString("id") == FakeHub.MAIL } && !fake.hub.mailLost) waitFor("个新验证码") else waitUntil { model.hub.services != null }
         rule.runOnIdle { model.settings = SettingsPage.MAIN }
         rule.waitForIdle()
         rule.runOnIdle { model.openSettings(page) }
@@ -155,7 +155,7 @@ abstract class ScreenCase(private val theme: String) {
 
     /** 从“添加模块”打开一种服务的登录页。 */
     protected fun addModule(name: String, text: String) {
-        openPage(SettingsPage.ADD, "已添加")
+        openPage(SettingsPage.ADD, "可以")
         waitUntil { model.hub.services != null && model.hub.sources != null }
         settle()
         val button = hasContentDescription("添加$name") or hasContentDescription("再加一个$name")

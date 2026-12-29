@@ -17,7 +17,6 @@ import com.norhaven.app.data.strings
 import com.norhaven.app.notify.NoticeWatcher
 import com.norhaven.app.notify.Push
 import kotlinx.coroutines.runBlocking
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -171,7 +170,7 @@ class MailpitScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("65 封邮件会全部删除")
         submit("清空", "已清空 65 封邮件")
         assertTrue(pit.bodies.getValue("POST messages/clear").getBoolean("all"))
-        press("提醒和验证码")
+        press("验证码")
         waitFor("锁屏显示验证码")
         back()
         find("移除模块")
@@ -205,16 +204,14 @@ class MailpitScreenTest(theme: String) : ScreenCase(theme) {
         val manager = app.getSystemService(NotificationManager::class.java)
         manager.cancelAll()
         val notice = fake.hub.addPitNotice("a1", "验证码 640271 · 云杉笔记", "登录验证码\n发给 shop@pit.example", "640271")
-        val data = JSONObject().put("title", notice.getString("title")).put("body", notice.getString("body")).put("noticeId", notice.getLong("id")).put("sourceName", "Mailpit").put("kind", "mailpit")
-            .put("silent", false).put("nightMute", false).put("code", "640271").put("mail", notice.getJSONObject("mail"))
-        Push.onContent(app, data.toString().toByteArray())!!.join()
+        Push.onContent(app, fake.hub.payload(notice))!!.join()
         NoticeWatcher.check(app, session)
         val shown = manager.activeNotifications.single { it.tag == "notice" }
         assertEquals("验证码 640 271", shown.notification.extras.getString("android.title"))
         assertEquals("mail", shown.notification.channelId)
         assertTrue(shown.notification.actions.any { "复制" in it.title })
 
-        rule.runOnIdle { model.openMailpit("p1", "a1") }
+        rule.runOnIdle { model.openMail("mailpit", "p1", "a1") }
         waitUntil { model.tab == Tab.PIT_INBOX && model.panel.pages.lastOrNull() == Spot("message", "a1") }
         waitFor("640 271")
         settle()
@@ -222,7 +219,7 @@ class MailpitScreenTest(theme: String) : ScreenCase(theme) {
         NoticeWatcher.check(app, session)
         assertTrue("读过后收起", manager.activeNotifications.none { it.tag == "notice" })
 
-        rule.runOnIdle { model.openMailpit("p1", "") }
+        rule.runOnIdle { model.openMail("mailpit", "p1", "") }
         waitUntil { model.panel.pages.isEmpty() }
         assertNull(model.settings)
         // 新邮件不混在通知里。
