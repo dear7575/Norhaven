@@ -508,8 +508,15 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         waitUntil { model.settings == null }
         rule.waitForIdle()
         assertTrue("重新打开后还在", Store(app).board!!.startsWith("komari,alerts,mail,-notices,"))
+        // 固定读不到服务列表，否则读得快时下面看到的已经是读完以后的。
+        fake.failures["own GET /api/hub/overview"] = JSONObject().put("error", "暂时读不到")
         val next = reopen()
-        assertEquals(listOf("alerts" to true, "mail" to true, "notices" to false), next.cards.map { it.key to it.shown }.take(3))
+        assertEquals("服务列表还没读到时先放上邮件", listOf("alerts" to true, "mail" to true, "notices" to false), next.cards.map { it.key to it.shown })
+        waitUntil { next.hub.servicesError != null }
+        fake.failures.clear()
+        rule.runOnIdle { next.hub.refreshServices() }
+        waitUntil { next.hub.services != null }
+        assertEquals("读到以后仍按排好的顺序", listOf("komari" to true, "alerts" to true, "mail" to true, "notices" to false), next.cards.map { it.key to it.shown }.take(4))
         assertEquals(1, next.cards.first { it.key == Module.MAIL }.count)
         assertTrue(rule.onAllNodesWithText("数据库备份完成").fetchSemanticsNodes().isEmpty())
     }
