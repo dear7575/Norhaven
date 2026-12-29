@@ -25,6 +25,8 @@ class FakeSubStore:
     def __init__(self) -> None:
         now = int(time.time())
         self.path = PATH
+        # 旧版本没有的接口，按真实的那样只回复一个空的 404。
+        self.missing: set[str] = set()
         self.requests: list[tuple[str, str]] = []
         self.bodies: list = []
         self.data: dict[str, object] = {
@@ -55,10 +57,14 @@ class FakeSubStore:
         body = json.loads(request.content) if request.content else None
         self.requests.append((request.method, "/".join(parts)))
         self.bodies.append(body)
+        if parts[0] in self.missing:
+            return httpx.Response(404, text="")
         if parts == ["utils", "env"]:
             return _ok({"backend": "Node", "version": "2.46.1", "feature": {"share": True}, "meta": {"node": {"env": {"PATH": self.path}}}})
         if parts[:2] == ["sub", "flow"]:
             flow = self.flows.get(parts[2])
+            if flow == "refused":
+                return _failed("URL_NOT_ACCESSIBLE", "The URL for subscription is inaccessible.", 500)
             return _ok(flow) if isinstance(flow, dict) else _failed("NO_FLOW_INFO", "noFlow", 400)
         if parts == ["settings"]:
             if request.method == "PATCH":

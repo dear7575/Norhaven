@@ -50,7 +50,7 @@ import kotlinx.coroutines.flow.filter
 
 /** 邮件的首页：未读和今天的情况、最近七天、新验证码，下面是邮件列表。 */
 @Composable
-fun InboxScreen(model: AppModel, list: LazyListState, top: Dp, onPick: () -> Unit, onDelete: (Mail) -> Unit) {
+fun InboxScreen(model: AppModel, list: LazyListState, top: Dp, onPick: () -> Unit) {
     val mail = model.mail
     val state = mail.inbox
     val days = remember(state.items) { state.items.groupBy { dayLabel(it.at) } }
@@ -70,7 +70,7 @@ fun InboxScreen(model: AppModel, list: LazyListState, top: Dp, onPick: () -> Uni
         days.entries.forEachIndexed { index, (day, mails) ->
             // 最上面一般就是今天的，不用再写一遍。
             if (index > 0 || day != "今天") item(key = day) { SectionBar(day, top = if (index == 0) 6.dp else 18.dp) }
-            cardItems(mails, { it.id }) { MailRow(it, { onDelete(it) }, onCopy = copyAction(model, it)) { mail.open(it.id) } }
+            cardItems(mails, { it.id }) { MailRow(it, { mail.remove(it) }, onCopy = copyAction(model, it)) { mail.open(it.id) } }
         }
         when {
             // 首次加载和底部翻页分开标识，否则加载完后列表会跟着“加载中”一起跳到底部。
@@ -113,7 +113,7 @@ private val WEEKDAYS = "一二三四五六日"
 
 /** 最近七天每天收到几封；点标题看完整的统计。 */
 @Composable
-private fun WeekCard(days: List<DayCount>, onOpen: () -> Unit) {
+fun WeekCard(days: List<DayCount>, onOpen: () -> Unit) {
     CardHead("最近 7 天", "共 ${days.sumOf { it.count }} 封", onClick = onOpen)
     val peak = days.maxOf { it.count }.coerceAtLeast(1)
     val colors = palette

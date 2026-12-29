@@ -1,6 +1,7 @@
 package com.norhaven.app.data
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import org.json.JSONObject
 
@@ -21,7 +22,8 @@ data class PitMail(
 /** 收到过邮件的一个地址，[subject] 和 [at] 是最近一封的。 */
 data class PitAddress(val address: String, val total: Int, val unread: Int, val subject: String, val at: Instant?)
 
-data class PitHome(val total: Int, val unread: Int, val today: Int, val codes: List<PitMail>, val addresses: List<PitAddress>)
+/** [days] 是最近两周每天收到几封，最后一天是今天；服务器是旧版本时为空。 */
+data class PitHome(val total: Int, val unread: Int, val today: Int, val codes: List<PitMail>, val addresses: List<PitAddress>, val days: List<DayCount> = emptyList())
 
 data class PitFile(val id: String, val name: String, val size: Long)
 
@@ -48,6 +50,7 @@ fun JSONObject.toPitMail(): PitMail {
 fun JSONObject.toPitHome() = PitHome(
     optInt("total"), optInt("unread"), optInt("today"), objects("codes").map { it.toPitMail() },
     objects("addresses").map { PitAddress(it.getString("address"), it.optInt("total"), it.optInt("unread"), subjectOf(it.text("subject")), parseTime(it.text("at"), ZoneOffset.UTC)) },
+    optJSONArray("daily")?.let { counts -> LocalDate.now().let { today -> (0 until counts.length()).map { DayCount(today.minusDays(counts.length() - 1L - it), counts.optInt(it)) } } }.orEmpty(),
 )
 
 fun JSONObject.toPitDetail() = PitDetail(

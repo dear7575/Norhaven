@@ -46,6 +46,9 @@ class Flow(raw: JSONObject) {
     val site = raw.text("site").orEmpty()
     val error = raw.text("error")
 
+    /** 服务器向机场查到的时间；服务器是旧版本时为空。 */
+    val at = raw.optLong("at").takeIf { it > 0 }?.let(Instant::ofEpochSecond)
+
     /** 机场没有提供流量信息。 */
     val none = raw.optBoolean("none")
     val known = !none && error == null

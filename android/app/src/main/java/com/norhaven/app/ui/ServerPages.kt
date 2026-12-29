@@ -339,7 +339,7 @@ fun StatsPage(model: AppModel, onBack: () -> Unit) {
 
 /** 每天收信数量的柱形图；点按或滑动查看某一天，默认为今天。 */
 @Composable
-private fun DailyBars(days: List<DayCount>) {
+fun DailyBars(days: List<DayCount>) {
     var picked by remember(days) { mutableIntStateOf(days.lastIndex) }
     val vibrate = rememberFeel()
     val colors = palette

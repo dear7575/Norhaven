@@ -121,6 +121,32 @@ def test_home_counts_and_addresses(api, service, pit) -> None:
     assert [(one["id"], one["code"]) for one in data["codes"]] == [("m3", "482913")]
 
 
+def test_mails_are_counted_by_day(api, service, pit) -> None:
+    since = pit.now.replace(microsecond=0)
+    pit.mails.clear()
+
+    def daily() -> list[int]:
+        return api.get(f"{service}/api/home", params={"since": since.isoformat()}).json()["data"]["daily"]
+
+    assert daily() == [0] * 14
+    for index, days in enumerate((0, 1, 1, 13, 14)):
+        # 往前半天：since 是今天零点，-0.5 天就是今天中午。
+        pit.add(f"d{index}", ["a@pit.example"], "Hi", minutes=days * 1440 - 720)
+    assert daily() == [1, *[0] * 11, 2, 1]
+
+
+def test_days_that_were_not_read_are_left_out(api, service, pit, monkeypatch) -> None:
+    monkeypatch.setattr("app.services.mailpit.RECENT", 10)
+    monkeypatch.setattr("app.services.mailpit.SCAN", 20)
+    since = pit.now.replace(microsecond=0)
+    pit.mails.clear()
+    for index in range(30):
+        pit.add(f"m{index}", ["a@pit.example"], "Hi", minutes=index // 7 * 1440 - 720 + index % 7)
+    data = api.get(f"{service}/api/home", params={"since": since.isoformat()}).json()["data"]
+    # 只翻了 20 封，第三天没有翻完，不拿不完整的数字充数。
+    assert data["daily"] == [7, 7]
+
+
 def test_list_filters(api, service, pit) -> None:
     def found(**query):
         return ids(api.get(f"{service}/api/messages", params=query))

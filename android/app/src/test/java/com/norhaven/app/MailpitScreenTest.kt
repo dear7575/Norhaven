@@ -116,11 +116,12 @@ class MailpitScreenTest(theme: String) : ScreenCase(theme) {
         press("取件说明.pdf")
         waitUntil { fake.requests.any { it == "GET /api/hub/services/p1/files/a3/2" } }
         press("删除")
-        waitFor("无法恢复")
-        shot("pit-delete")
-        assertTrue("确认前不能删除", pit.mails.any { it.getString("id") == "a3" })
-        submit("删除", "已删除")
         waitUntil { model.panel.pages.isEmpty() }
+        waitFor("撤销")
+        shot("pit-delete")
+        assertTrue("能撤销时还没真正删除", pit.mails.any { it.getString("id") == "a3" })
+        waitUntil { pit.bodies.containsKey("POST messages/delete") }
+        settle()
         assertEquals(listOf("a3"), pit.bodies.getValue("POST messages/delete").strings("ids"))
         assertEquals(0, texts("您的包裹已到达驿站"))
 
@@ -131,6 +132,43 @@ class MailpitScreenTest(theme: String) : ScreenCase(theme) {
         back()
         rule.runOnIdle { model.panel.go("message", "gone") }
         waitFor("已经不在 Mailpit 里了")
+    }
+
+    private fun bars() = rule.onAllNodesWithContentDescription("今天 3 封", substring = true).fetchSemanticsNodes().size
+
+    @Test
+    fun `收件箱有最近 7 天的柱状图，点开看两周和总数`() {
+        open()
+        assertEquals(14, model.panel.mailpit.home!!.days.size)
+        assertEquals("柱状图读作一句话", 1, bars())
+        shot("pit-week")
+        tap("最近 7 天")
+        waitFor("最近两周收信")
+        waitFor("收信最多的地址")
+        settle()
+        shot("pit-stats")
+        press("load@pit.example")
+        waitUntil { model.panel.pages.isEmpty() && model.panel.mailpit.list.loaded }
+        settle()
+        assertEquals("只看一个地址时不显示总的柱状图", 0, bars())
+    }
+
+    @Test
+    fun `服务器是旧版本时不显示柱状图`() {
+        pit.daily = false
+        open()
+        assertTrue(model.panel.mailpit.home!!.days.isEmpty())
+        assertEquals(0, bars())
+    }
+
+    @Test
+    fun `删除后切到别的模块，仍然删对地方`() {
+        open()
+        val mail = model.panel.mailpit.list.items.first()
+        rule.runOnIdle { model.panel.mailpit.remove(mail) }
+        rule.runOnIdle { model.tab = Tab.INBOX }
+        waitUntil { pit.mails.none { it.getString("id") == mail.id } }
+        assertTrue(fake.requests.any { it == "POST /api/hub/services/p1/api/messages/delete" })
     }
 
     @Test

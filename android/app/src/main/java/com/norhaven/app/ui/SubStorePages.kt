@@ -126,8 +126,8 @@ fun SubsPage(root: Root, store: SubStoreModel) {
         if (store.keyword.isBlank()) {
             item(key = "head") { FlowHead(store) }
             item(key = "figures") {
-                val synced = store.tasks.mapNotNull(::taskTime).maxOrNull()
-                InCard { Figures(Figure("${store.of(StoreKind.SUB).size}", "订阅"), Figure("${store.of(StoreKind.COLLECTION).size}", "组合订阅"), Figure(synced?.let { shortTime(it) } ?: "—", "上次同步")) }
+                val updated = store.updatedAt
+                InCard { Figures(Figure("${store.of(StoreKind.SUB).size}", "订阅"), Figure("${store.of(StoreKind.COLLECTION).size}", "组合订阅"), Figure(if (updated != null) shortTime(updated) else if (store.flowBusy) "…" else "—", "上次更新")) }
             }
         }
         tagChips(store)
@@ -196,7 +196,7 @@ fun GistPage(root: Root, store: SubStoreModel) {
             Group("同步到 Gist") {
                 store.tasks.forEachIndexed { index, task ->
                     if (index > 0) Divider(60.dp)
-                    TileRow(shownName(task), taskNote(store, task), { IconTile(Glyph.Upload, Hue.TEAL, 34.dp) }, shortTime(taskTime(task))) { panel.go("task", task.getString("name")) }
+                    TileRow(shownName(task), taskNote(store, task), { IconTile(Glyph.Upload, Hue.TEAL, 34.dp) }, taskTime(task)?.let { shortTime(it) } ?: "未同步") { panel.go("task", task.getString("name")) }
                 }
             }
         }
@@ -273,7 +273,7 @@ private fun SubRow(sub: StoreItem, flow: Flow?, busy: Boolean, onClick: () -> Un
             flow.error != null -> flow.error
             else -> flow.expires?.let { untilText(it) }.orEmpty()
         },
-        Type.facts, color = if (flow?.error != null) palette.warning else palette.text3, lines = 2,
+        Type.facts, color = palette.text3, lines = 2,
     )
 }
 
@@ -306,7 +306,7 @@ private fun ItemPage(model: AppModel, store: SubStoreModel, kind: StoreKind, nam
         val flow = store.flows[name]?.takeIf { kind == StoreKind.SUB }
         block(14.dp) {
             if (flow != null && flow.known) FlowCard(flow)
-            else LeadCard(storeIcon(kind), Hue.TEAL, item.title, flow?.error ?: item.remark.ifEmpty { itemNote(store, item) }, if (flow?.error != null) palette.warning else palette.text3)
+            else LeadCard(storeIcon(kind), Hue.TEAL, item.title, flow?.error ?: item.remark.ifEmpty { itemNote(store, item) })
         }
         block {
             Group {
@@ -326,7 +326,7 @@ private fun ItemPage(model: AppModel, store: SubStoreModel, kind: StoreKind, nam
                 }
                 if (flow != null) {
                     Divider()
-                    SettingRow("刷新流量", Glyph.Sync, value = shortTime(store.flowAt)) { work.launch { model.show(store.refreshFlow(name) ?: "流量已更新") } }
+                    SettingRow("刷新流量", Glyph.Sync, value = shortTime(flow.at ?: store.flowAt)) { work.launch { model.show(store.refreshFlow(name) ?: "流量已更新") } }
                 }
                 if (flow != null && panel.isWeb(flow.site)) {
                     Divider()

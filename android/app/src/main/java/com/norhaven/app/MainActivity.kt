@@ -119,6 +119,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         leftAt = SystemClock.elapsedRealtime()
         if (!isChangingConfigurations) {
+            // 不等倒数结束：离开后 App 随时可能被系统关掉，删除会落空。
+            model.finishUndo()
             Hub.visible = false
             MailService.sync(this)
         }

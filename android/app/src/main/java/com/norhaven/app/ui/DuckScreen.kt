@@ -38,12 +38,11 @@ import kotlinx.coroutines.launch
 fun DuckScreen(model: AppModel, list: LazyListState, top: Dp) {
     val state = model.mail.duck
     var editing by remember { mutableStateOf<DuckAddress?>(null) }
-    var deleting by remember { mutableStateOf<DuckAddress?>(null) }
     OnListEnd(list) { model.mail.moreDuck() }
     PullList(model, list, top) {
         if (state.error != null) item { EmptyState("没能读取地址", state.error, "重试") { model.mail.loadDuck(reset = true) } }
         if (state.items.isNotEmpty()) item(key = "count") { SectionBar("Duck 地址", state.total, 10.dp) }
-        cardItems(state.items, { it.id }) { DuckRow(model, it, { editing = it }) { deleting = it } }
+        cardItems(state.items, { it.id }) { DuckRow(model, it, { editing = it }) { model.mail.removeDuck(it) } }
         when {
             // 首次加载和底部翻页分开标识，否则加载完后列表会跟着“加载中”一起跳到底部。
             state.items.isEmpty() && state.loading -> item(key = "first") { Loading() }
@@ -58,9 +57,6 @@ fun DuckScreen(model: AppModel, list: LazyListState, top: Dp) {
         }
     }
     editing?.let { DuckEditor(model, it) { editing = null } }
-    deleting?.let { item ->
-        ConfirmDialog("删除这条记录？", "${item.address} 只会从列表里删除，这个地址仍会继续转发邮件。", "删除", { deleting = null }) { model.mail.deleteDuck(item) }
-    }
 }
 
 /** 点一下复制地址；右滑编辑，左滑删除，长按显示全部操作。 */
@@ -68,10 +64,10 @@ fun DuckScreen(model: AppModel, list: LazyListState, top: Dp) {
 private fun DuckRow(model: AppModel, item: DuckAddress, onEdit: () -> Unit, onDelete: () -> Unit) {
     val colors = palette
     val copy = { model.copy(item.address, "已复制 ${item.address}") }
-    val edit = SwipeAction(Glyph.Edit, "编辑", colors.control, Color.White, Feel.TAP, onEdit)
-    val delete = SwipeAction(Glyph.Trash, "删除", colors.danger, Color.White, Feel.HEAVY, onDelete)
+    val edit = SwipeAction(Glyph.Edit, "编辑", colors.control, Color.White, Feel.TAP, run = onEdit)
+    val delete = SwipeAction(Glyph.Trash, "删除", colors.danger, Color.White, Feel.HEAVY, true, onDelete)
     val menu = listOfNotNull(
-        SwipeAction(Glyph.Copy, "复制地址", colors.control, Color.White, Feel.DONE, copy),
+        SwipeAction(Glyph.Copy, "复制地址", colors.control, Color.White, Feel.DONE, run = copy),
         if (item.hasPassword) SwipeAction(Glyph.Lock, "复制 OpenAI 密码", colors.control, Color.White, Feel.DONE) { model.mail.copyDuckPassword(item) } else null,
         edit, delete,
     )
