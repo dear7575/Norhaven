@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.annotation.DrawableRes
 
-/** 可选的图标，[dark] 和 [light] 是两种底色上的图形，[notify] 用于通知栏；[chinese] 是按“北港不夏”设计的那一组。 */
+/** 可选的图标，[dark] 和 [light] 是两种底色上的图形，[notify] 用于通知栏；[chinese] 是按中文意象设计的那一组。 */
 enum class Logo(
     val label: String,
     @param:DrawableRes val dark: Int,

@@ -31,7 +31,7 @@ class MailApi(private val api: Api, private val service: String) {
             "sync" to if (sync) "true" else null,
         )) { body -> MailPage(body.getJSONArray("items").mapObjects { it.toMail() }, body.optInt("total")) }
 
-    /** 读取邮件详情，服务器会同时把它标记为已读。 */
+    /** 读取邮件详情，ClawEmail 会同时把它标记为已读。 */
     suspend fun mail(id: Long): MailDetail = call("GET", "mails/$id") { body ->
         MailDetail(
             mail = body.toMail(),
@@ -60,7 +60,7 @@ class MailApi(private val api: Api, private val service: String) {
         body.getJSONArray("items").mapObjects { it.toMailbox() }.filter { it.status != "deleted" }
     }
 
-    /** 让服务器从 Claw 重新读取这个连接的邮箱。 */
+    /** 让 ClawEmail 从 Claw 重新读取这个连接的邮箱。 */
     suspend fun syncMailboxes(connectionId: String) {
         call("GET", "mailboxes", mapOf("sync" to "true", "connectionId" to connectionId)) {}
     }

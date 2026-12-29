@@ -17,7 +17,7 @@ import com.norhaven.app.FilterKind
 import com.norhaven.app.SettingsPage
 import kotlinx.coroutines.flow.filter
 
-/** 写邮件；内容保存在 [AppModel.draft]，误关后再打开还在。 */
+/** 写邮件；内容保存在 [MailModel.draft]，误关后再打开还在。 */
 @Composable
 fun ComposeSheet(model: AppModel, onDismiss: () -> Unit) = FormSheet("写邮件", onDismiss) { busy ->
     val draft = model.mail.draft

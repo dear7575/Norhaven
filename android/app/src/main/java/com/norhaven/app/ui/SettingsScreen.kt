@@ -140,8 +140,8 @@ fun SettingsScreen(
                     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
                         BrandMark(72.dp)
                         Label("Norhaven", Type.title.copy(fontSize = 18.sp), Modifier.padding(top = 8.dp))
-                        Label("北港不夏", Type.facts, color = palette.text2)
                         Label("版本 ${BuildConfig.VERSION_NAME}", Type.facts, color = palette.text3)
+                        Label("作者：北港不夏", Type.facts, color = palette.text3)
                     }
                 }
                 block { Group { OpenRow("项目主页", Glyph.Code, "https://github.com/dear7575/Norhaven") } }
@@ -245,7 +245,7 @@ private fun AppCard(onClick: () -> Unit) = Card(Modifier.tap(onClick = onClick),
         BrandMark(54.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Label("Norhaven", Type.title.copy(fontSize = 18.sp))
-            Label("北港不夏 · 版本 ${BuildConfig.VERSION_NAME}", Type.value.digits, color = palette.text3)
+            Label("版本 ${BuildConfig.VERSION_NAME}", Type.value.digits, color = palette.text3)
         }
         Glyph(Glyph.Forward, 16.dp, tint = palette.faint)
     }

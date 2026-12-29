@@ -132,7 +132,7 @@ private fun ConnectionSheet(model: AppModel, connection: Connection, onDismiss: 
         SubmitButton("刷新连接", ButtonKind.PRIMARY, busy = busy, onDone = onDismiss) { model.mail.refreshConnection(connection) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!connection.disconnected) AppButton("断开", Modifier.weight(1f), ButtonKind.DANGER, enabled = !busy.value) { asking = "断开" }
-            // 与网页版一致：在线的连接要先断开才能删除。
+            // 与 ClawEmail 网页版一致：在线的连接要先断开才能删除。
             if (!connection.online) AppButton("删除", Modifier.weight(1f), ButtonKind.DANGER, enabled = !busy.value) { asking = "删除" }
         }
     }

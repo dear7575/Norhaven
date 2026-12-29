@@ -131,7 +131,7 @@ def list_notices(
     keyword: str = "",
     mails: bool = False,
 ) -> dict[str, Any]:
-    """查询收到的通知；mails 为真时包括 Mailpit 的新邮件，手机用来补上没收到的提醒。"""
+    """查询收到的通知；mails 为真时包括各邮件模块的新邮件，手机用来补上没收到的提醒。"""
 
     rows, total = notice_service.repository.notices(
         max(1, min(limit, 200)), max(0, offset), after, unread, alert, sourceId, keyword[:100], mails

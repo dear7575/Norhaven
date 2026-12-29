@@ -199,7 +199,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (tab.kind == "mailpit") panel.reload()
     }
 
-    /** 下拉刷新；看邮件时让服务器先从各邮箱收取一次。 */
+    /** 下拉刷新；看邮件时让 ClawEmail 先从各邮箱收取一次。 */
     fun pull() {
         if (session == null || refreshing) return
         refreshing = true
@@ -353,7 +353,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 打开模块的设置：在用的服务和邮件是它自己的最后一个页面，脚本和停用的单独打开。 */
+    /** 打开模块的设置：在用的服务是它自己的最后一个页面，脚本和停用的单独打开。 */
     fun configure(module: Module) {
         val service = module.service
         val page = Tab.settings(module.kind)
