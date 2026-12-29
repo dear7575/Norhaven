@@ -256,7 +256,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="与用户自建的邮件服务器保持连接，及时提醒新邮件和通知" />
+                android:value="与用户自建的 Norhaven 服务器保持连接，及时提醒新邮件和通知" />
         </service>
         <!-- 声明后，推送组件自带的转发服务不再运行。 -->
         <receiver

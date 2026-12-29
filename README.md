@@ -1,4 +1,4 @@
-# Norhaven · 北港不夏
+# Norhaven
 
 自己的服务和通知，放在一个安卓 App 里管理。用哪个就加哪个，都不是必需的。
 
@@ -21,7 +21,7 @@
 3.0 起，邮箱功能和网页版搬到了 [ClawEmail](https://github.com/dear7575/ClawEmail)，这里只剩 App 和一个小服务器。
 
 - 原来的服务器换成 ClawEmail 的镜像继续用，数据不变，做法见 ClawEmail 的说明。
-- Norhaven 3.0 装在另一个目录，从空白开始，不读取旧数据库；模块在 App 里重新添加。
+- Norhaven 3.0 装在另一个目录，从空白开始，不读取旧数据库；模块在 App 里重新添加；脚本也要重新添加，并换上新的地址和 Token。
 - `ghcr.io/dear7575/norhaven:latest` 停在 2.7.1，不会自动变成 3.0。
 - App 3.0 只能连接 Norhaven 3.0 的服务器，2.7.1 则不能连接 3.0，所以先把服务器装好再更新 App。App 可以直接覆盖安装，打开后填写新服务器的地址和密码，再添加“邮件”；原来的服务器不再给这台手机推送。
 
@@ -109,7 +109,7 @@ docker compose up -d
   - 地址列表和验证码筛选只统计最近 500 封邮件。
 - 接收其他通知：在“添加模块”里添加脚本。原来用 Telegram Bot 的脚本，把 `https://api.telegram.org` 换成 `https://<你的域名>/api/tg`，再换掉 Token 即可，Chat ID 不用改。其他软件可以把 JSON 发到 `https://<你的域名>/api/notify/<Token>`，例如 `{"title":"备份完成","message":"1.2 GB"}`，加上 `"alert": true` 按告警处理。
 - 使用脚本的菜单：脚本如果带 Telegram 机器人菜单，并用长轮询（`getUpdates`）收指令，改好上面的接口地址和 Token 后，菜单会作为一个模块出现在 App 左上角的切换列表里，脚本不用另外开端口。打开时 App 发送 `/start`，再把脚本返回的标题、表格和按钮排成原生页面；内容和按钮都由脚本决定，改了脚本不用更新 App。支持 `sendMessage`、`sendRichMessage`、`editMessageText`、`editMessageReplyMarkup` 和 `answerCallbackQuery`，不支持 Webhook 方式的机器人。脚本没有连上时操作不会排队，恢复后也不会补执行。
-- 新邮件通知默认走系统推送（谷歌服务），没有常驻通知。手机需要有谷歌服务，手机和服务器都要能连接 `fcm.googleapis.com`；服务器会使用“系统设置”里的代理地址。内容端到端加密。推送不可用时，设置里会显示原因，并改为每 15 分钟检查一次。“设置 → 推送记录”列出最近收到的推送，可与服务器日志里的通知编号对照。
+- 新邮件通知默认走系统推送（谷歌服务），没有常驻通知。手机需要有谷歌服务，手机和服务器都要能连接 `fcm.googleapis.com`；服务器需要走代理时，在“设置 → 网络代理”填写。内容端到端加密。推送不可用时，设置里会显示原因，并改为每 15 分钟检查一次。“设置 → 推送记录”列出最近收到的推送，可与服务器日志里的通知编号对照。
 - 没有谷歌服务的手机可在“设置 → 接收方式”改为“常驻连接”：通过与服务器的长连接（`/api/events`）送达，但通知栏会一直有一条常驻通知，并需要允许后台运行和自启动。
 - “验证码上岛”使用安卓 16 的实时通知，显示在哪里、是否显示由手机系统决定；可在邮件模块设置里的“验证码”发送示例通知试一下。
 
@@ -120,11 +120,11 @@ cd android
 ./gradlew testDebugUnitTest assembleRelease
 ```
 
-合并到 main 后，GitHub 会自动构建并把新版本的安装包放到 [Releases](https://github.com/dear7575/Norhaven/releases)。
+合并到 `main` 且改动了 `android/` 时，GitHub 会自动构建，并把新版本的安装包放到 [Releases](https://github.com/dear7575/Norhaven/releases)。
 
 自己构建时，安装包在 `android/app/build/outputs/apk/release/`。默认使用本机调试签名；正式签名通过环境变量 `NORHAVEN_KEYSTORE`、`NORHAVEN_KEYSTORE_PASSWORD`、`NORHAVEN_KEY_ALIAS`、`NORHAVEN_KEY_PASSWORD` 提供。换签名后需要先卸载旧版才能安装。
 
-也可以让 GitHub 打包：合并到 `main` 且改动了 `android/` 时自动构建，或在 Actions 的 Android 里手动运行，完成后在运行页面底部下载 `norhaven-android`。需要先在仓库的 Settings → Secrets and variables → Actions 填写：
+也可以在 Actions 的 Android 里手动运行，完成后在运行页面底部下载 `norhaven-android`。要用正式签名，先在仓库的 Settings → Secrets and variables → Actions 填写：
 
 | 名称 | 内容 |
 | --- | --- |
@@ -145,6 +145,9 @@ GET    /api/server                      # 名称和版本，App 用来确认连�
 
 GET    /api/hub/overview                # 已接入的模块和它们的状态
 GET    /api/hub/services
+POST   /api/hub/services                # 添加只查看的 Komari
+PUT    /api/hub/services/{id}
+POST   /api/hub/services/test           # 检查地址和密钥能否连上
 POST   /api/hub/services/login          # 登录或修改一个模块，需要验证码时返回编号
 POST   /api/hub/services/login/{编号}    # 提交两步验证的验证码
 PATCH  /api/hub/services/{id}           # 启用或停用，停用后不读取也不提醒
@@ -152,6 +155,8 @@ DELETE /api/hub/services/{id}
 *      /api/hub/services/{id}/api/*     # 转给对应模块，只放行写明的接口
 GET    /api/hub/services/{id}/files/{邮件}/{附件}
 GET    /api/hub/services/{id}/actions   # 在 App 里做过的修改
+GET    /api/hub/services/{id}/nodes/{节点}/history  # Komari 节点的历史曲线
+GET    /api/hub/jobs/{编号}              # 较慢操作的结果
 
 GET    /api/notices
 POST   /api/notices/read
@@ -162,8 +167,14 @@ PATCH  /api/notice-sources/{id}
 DELETE /api/notice-sources/{id}
 POST   /api/notice-sources/{id}/token
 POST   /api/notice-sources/{id}/test
-POST   /api/notice-sources/{id}/menu
+POST   /api/notice-sources/{id}/menu    # 打开脚本的菜单，或按下按钮
+GET    /api/notice-sources/{id}/menu/{页面}
 GET    /api/events                      # 实时事件，空闲时每 50 秒发送心跳
+
+GET    /api/push                        # 系统推送：公钥和已登记的手机
+POST   /api/push/subscriptions
+DELETE /api/push/subscriptions/{id}
+POST   /api/push/subscriptions/{id}/test
 
 GET    /api/system/network-settings
 PUT    /api/system/network-settings
@@ -187,7 +198,8 @@ backend/app/
     clawemail.py  每个模块一个文件：npm、substore、renewlet、komari、mailpit
     mail_watcher.py、*_watcher.py  新邮件监听
     hub.py        模块的添加、检查和转发
-    notices.py    通知和推送
+    notices.py    通知
+    web_push.py   推送到手机
 android/          安卓 App
 ```
 
@@ -200,8 +212,6 @@ python app/main.py        # 需要先在根目录的 .env 里设置密码
 python -m pytest
 ```
 
-## 致谢与来源
+## 致谢
 
-本项目最初 fork 自 [WangXingFan/ClawEmail](https://github.com/WangXingFan/ClawEmail)，后续独立维护。邮箱部分现在在 [dear7575/ClawEmail](https://github.com/dear7575/ClawEmail)，这里是由它发展出来的 App 和服务器。
-
-感谢原作者提供的项目基础，也感谢 [Linux.do](https://linux.do) 社区。
+感谢 WangXingFan 提供最初的项目基础，也感谢 [Linux.do](https://linux.do) 社区。

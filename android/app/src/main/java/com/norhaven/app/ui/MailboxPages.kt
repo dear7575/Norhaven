@@ -44,7 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
-/** 与网页版一致的通讯规则名称。 */
+/** 与 ClawEmail 网页版一致的通讯规则名称。 */
 private fun ruleName(box: Mailbox) = when (box.level) {
     0 -> "仅个人"
     1 -> "仅内部"

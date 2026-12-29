@@ -53,7 +53,7 @@ data class HubService(
     val account: String = "",
     /** 登录方式，例如 account 或 token。 */
     val method: String = "",
-    /** Sub-Store 分享链接用的地址，或者 ClawEmail 网页版的地址；没有填写时与 [baseUrl] 相同。 */
+    /** Sub-Store 分享链接用的地址，或者 Renewlet 对外的地址；没有填写时与 [baseUrl] 相同。 */
     val shareUrl: String = "",
     /** 停用后服务器不读取也不提醒，登录信息还留着。 */
     val enabled: Boolean = true,

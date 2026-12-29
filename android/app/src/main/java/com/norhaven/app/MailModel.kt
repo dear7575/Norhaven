@@ -44,7 +44,7 @@ data class HomeState(
     val error: String? = null,
 )
 
-/** 邮件相关的服务器设置；还没读到的项为 null。 */
+/** ClawEmail 上的设置；还没读到的项为 null。 */
 data class MailServer(
     val connections: List<Connection>? = null,
     val sync: SyncSettings? = null,
@@ -198,7 +198,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
         loadConnections()
     }
 
-    /** 下拉刷新时让服务器先从各邮箱收取一次。 */
+    /** 下拉刷新时让 ClawEmail 先从各邮箱收取一次。 */
     suspend fun collect() {
         if (!on) return
         attempt { api()?.mails(limit = 1, connectionId = scope?.connectionId, mailbox = scope?.email, sync = true) }
@@ -279,7 +279,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
         app.tab = Tab.INBOX
     }
 
-    /** 先从服务器读取，避免复制到上次打开时的旧验证码。 */
+    /** 先读取最新的，避免复制到上次打开时的旧验证码。 */
     fun copyLatestCode() {
         work.launch {
             action { api ->

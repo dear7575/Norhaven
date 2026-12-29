@@ -59,7 +59,7 @@ def _hkdf(secret: bytes, salt: bytes, info: bytes, length: int) -> bytes:
 
 
 def load_device_key(p256dh: str) -> ec.EllipticCurvePublicKey:
-    """解析浏览器提供的设备公钥。"""
+    """解析手机提供的公钥。"""
 
     return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), b64url_decode(p256dh))
 
@@ -155,7 +155,7 @@ class WebPushService:
             return key
 
     def public_key(self) -> str:
-        """返回浏览器订阅推送时使用的公钥。"""
+        """返回手机申请推送地址时使用的公钥。"""
 
         return b64url_encode(_public_bytes(self._private_key()))
 

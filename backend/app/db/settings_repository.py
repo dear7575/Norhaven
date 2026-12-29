@@ -66,7 +66,7 @@ def ensure_app_settings_table(engine: Engine) -> None:
 
 
 class SettingsRepository:
-    """读写旧版 SQLite app_settings 表，保持接口迁移期间的数据兼容。"""
+    """读写服务器自己的设置，存在 app_settings 表里。"""
 
     def __init__(self, engine: Engine | None = None) -> None:
         """初始化设置仓储并确保表结构存在。"""

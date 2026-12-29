@@ -155,7 +155,7 @@ private fun CopyField(title: String, text: String, onCopy: () -> Unit) = FieldGr
 fun IconPage(current: AppIcon, onPick: (AppIcon) -> Unit, onBack: () -> Unit) = PageFrame("图标", onBack) {
     listOf(false, true).forEach { chinese ->
         block(14.dp) {
-            Group(if (chinese) "北港不夏" else "Norhaven", if (chinese) "桌面、通知栏和 App 里的标志会一起更换。桌面可能要几秒才更新，有的手机会把图标移到末尾。" else null) {
+            Group(if (chinese) "更多图标" else "Norhaven", if (chinese) "桌面、通知栏和 App 里的标志会一起更换。桌面可能要几秒才更新，有的手机会把图标移到末尾。" else null) {
                 Logo.entries.filter { it.chinese == chinese }.forEachIndexed { index, logo ->
                     if (index > 0) Divider(14.dp)
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {

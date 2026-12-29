@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 class PushKeys(BaseModel):
-    """浏览器为推送订阅生成的密钥。"""
+    """手机为系统推送生成的密钥。"""
 
     p256dh: str = Field(max_length=200)
     auth: str = Field(max_length=100)
@@ -46,7 +46,7 @@ class PushSubscriptionBody(BaseModel):
     @field_validator("endpoint")
     @classmethod
     def validate_endpoint(cls, value: str) -> str:
-        """推送地址由浏览器厂商提供，必须使用 HTTPS。"""
+        """推送地址由手机的推送服务提供，必须使用 HTTPS。"""
 
         target = urlsplit(value)
         if target.scheme != "https" or not target.hostname:

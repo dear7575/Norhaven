@@ -11,7 +11,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
-/** 后端给 Mailpit 邮箱使用的固定连接编号。 */
+/** ClawEmail 给 Mailpit 邮箱使用的固定连接编号。 */
 const val MAILPIT = "inbucket"
 
 data class Mail(
@@ -142,7 +142,7 @@ fun parseSender(source: String): Pair<String, String> {
     return (name.ifEmpty { address.substringBefore('@') }.ifEmpty { "未知发件人" }) to address
 }
 
-/** 解析服务器时间；不带时区的时间按 [naive] 处理，与网页版一致。 */
+/** 解析服务器时间；不带时区的时间按 [naive] 处理，与 ClawEmail 网页版一致。 */
 fun parseTime(value: String?, naive: ZoneId): Instant? {
     val raw = value?.trim()?.ifEmpty { null } ?: return null
     val iso = raw.replaceFirst(' ', 'T').replace(Regex("([+-]\\d{2})(\\d{2})$"), "$1:$2")
