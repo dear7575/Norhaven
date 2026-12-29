@@ -116,7 +116,7 @@ class ServiceKind(val label: String, val short: String, val note: String, val ic
 
 val SERVICES = linkedMapOf(
     HubService.MAIL to ServiceKind("邮件", "ClawEmail", "连接 ClawEmail，收发邮件和验证码", Glyph.Mail, Hue.BLUE),
-    "mailpit" to ServiceKind("Mailpit", "Mailpit", "直接查看自建 Mailpit 收到的邮件", Glyph.Tray, Hue.AMBER),
+    "mailpit" to ServiceKind("Mailpit", "Mailpit", "直接查看自建 Mailpit 收到的邮件", Glyph.Mailbox, Hue.AMBER),
     "komari" to ServiceKind("Komari", "Komari", "查看服务器状态，管理节点", Glyph.Server, Hue.GREEN),
     "npm" to ServiceKind("Nginx Proxy Manager", "NPM", "管理反向代理、证书和访问控制", Glyph.Globe, Hue.PURPLE),
     "substore" to ServiceKind("Sub-Store", "Sub-Store", "管理订阅、文件和分享链接", Glyph.Feed, Hue.TEAL),
