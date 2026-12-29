@@ -1,0 +1,301 @@
+/* 列表铺满面板：表头和翻页固定，只有数据行滚动。 */
+.list-scroll {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    border-top: 1px solid var(--line);
+}
+
+.list-foot {
+    flex: 0 0 auto;
+    border-top: 1px solid var(--line);
+    padding: 10px var(--gutter);
+}
+
+.list-foot .table-pager-controls {
+    justify-content: flex-end;
+}
+
+.list-foot .pager-total {
+    margin-right: auto;
+}
+
+.composer {
+    min-width: 0;
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--field);
+    padding: 0 14px;
+}
+
+.composer:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.composer span {
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.composer input {
+    min-width: 80px;
+    flex: 1;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    padding: 6px 4px;
+}
+
+.table-pager-controls {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pager-search {
+    width: 100%;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: var(--raise);
+    padding: 0 6px 0 16px;
+}
+
+.pager-search:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.pager-search input {
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+}
+
+.pager-search-submit,
+.pager-search-clear,
+.pager-icon-button,
+.pager-refresh {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 auto;
+    display: inline-grid;
+    place-items: center;
+    border: 0;
+    border-radius: 9px;
+    color: var(--text-2);
+    padding: 0;
+}
+
+.pager-search svg,
+.pager-icon-button svg,
+.pager-refresh svg {
+    width: 17px;
+    height: 17px;
+}
+
+.pager-search button:hover {
+    background: var(--raise-2);
+    color: var(--text);
+}
+
+.pager-total,
+.pager-page {
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.pager-stepper {
+    display: inline-flex;
+    align-items: center;
+}
+
+.pager-page {
+    min-width: 40px;
+    text-align: center;
+}
+
+.pager-size-select {
+    min-width: 104px;
+    height: 34px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+}
+
+.mb-row,
+.duck-row {
+    display: grid;
+    align-items: center;
+    gap: 18px;
+    border-bottom: 1px solid var(--line);
+    padding: 10px var(--gutter);
+}
+
+.mb-row:not(.head):hover,
+.duck-row:not(.head):hover {
+    background: var(--raise);
+}
+
+.mb-row {
+    grid-template-columns: minmax(220px, 1fr) 90px 140px 100px 240px;
+}
+
+.mb-row.ib-row {
+    grid-template-columns: minmax(200px, 1.3fr) minmax(120px, 1fr) 96px 96px 150px;
+}
+
+.duck-row {
+    min-width: 960px;
+    grid-template-columns: minmax(210px, 1.3fr) minmax(170px, 1fr) 104px minmax(100px, 0.7fr) 150px 88px;
+}
+
+.mb-row.head,
+.duck-row.head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card);
+    color: var(--text-3);
+    font-size: 13px;
+}
+
+.duck-row.head > :last-child {
+    text-align: right;
+}
+
+.mailbox-link {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    border: 0;
+    padding: 0;
+    text-align: left;
+}
+
+.mailbox-link:hover {
+    background: transparent;
+    color: var(--accent);
+}
+
+.mailbox-link:hover .avatar {
+    color: var(--text);
+}
+
+.email-cell {
+    min-width: 0;
+    display: grid;
+}
+
+.mailbox-link .e,
+.email-cell .e,
+.latest-cell,
+.duck-row .time-cell,
+.password-cell .mono {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mailbox-link .e,
+.email-cell .e {
+    font-size: 15px;
+}
+
+.latest-cell,
+.count-cell,
+.time-cell,
+.email-cell .pref {
+    color: var(--text-2);
+}
+
+.email-cell .pref {
+    font-size: 13px;
+}
+
+.count-cell.unread {
+    color: var(--accent);
+}
+
+.email-copy-button,
+.password-copy-button {
+    min-width: 0;
+    max-width: 100%;
+    display: grid;
+    justify-items: start;
+    border: 0;
+    padding: 0;
+    text-align: left;
+}
+
+.email-copy-button .e {
+    max-width: 100%;
+}
+
+.email-copy-button:hover,
+.password-copy-button:hover {
+    background: transparent;
+    color: var(--accent);
+}
+
+.password-cell {
+    min-width: 0;
+}
+
+.password-cell .mono.muted {
+    color: var(--text-3);
+}
+
+.ops {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.ops button {
+    border-color: transparent;
+    padding: 8px 12px;
+}
+
+/* 每行都有的操作保持低调，移除和删除只在悬停时变红。 */
+.ops button {
+    color: var(--text-2);
+}
+
+.ops button:hover {
+    color: var(--text);
+}
+
+.ops button.danger:hover {
+    color: var(--danger);
+}
+
+.ops button.icon-btn {
+    padding: 0;
+}
+
+.ops svg {
+    width: 17px;
+    height: 17px;
+}

@@ -1,0 +1,30 @@
+services:
+  claw-email:
+    image: ghcr.io/dear7575/norhaven:latest
+    pull_policy: always
+    container_name: norhaven
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-3000}:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      NODE_ENV: production
+      HOST: ${HOST:-127.0.0.1}
+      PORT: ${PORT:-8000}
+      FRONTEND_HOST: ${FRONTEND_HOST:-0.0.0.0}
+      FRONTEND_PORT: ${FRONTEND_PORT:-3000}
+      BACKEND_URL: ${BACKEND_URL:-http://127.0.0.1:8000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?请先在 .env 中设置 ADMIN_PASSWORD}
+      # 可选：设置后加密数据库中的 API Key、Cookie 和 Token；密钥丢失后这些凭据无法恢复。
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-}
+      DATABASE_PATH: /app/data/app.db
+    volumes:
+      - ${DATA_DIR:-./data}:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${PORT:-8000}/health >/dev/null && curl -fsS http://127.0.0.1:$${PORT:-8000}/health/sync >/dev/null && curl -fsS http://127.0.0.1:$${FRONTEND_PORT:-3000}/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
