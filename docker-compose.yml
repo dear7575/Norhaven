@@ -1,0 +1,19 @@
+services:
+  norhaven:
+    # 3.x 的服务器只发布到这个标签；latest 停在带网页版的 2.7.1。
+    image: ghcr.io/dear7575/norhaven:3
+    pull_policy: always
+    container_name: norhaven-server
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-3080}:8000"
+    extra_hosts:
+      # 让服务器能用 host.docker.internal 访问同一台机器上的其他服务。
+      - "host.docker.internal:host-gateway"
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?请先在 .env 中设置 ADMIN_PASSWORD}
+      # 各个模块的登录信息都用它加密，请另外保存一份；丢失后只能清空数据重新添加。
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?请先在 .env 中设置 CREDENTIAL_ENCRYPTION_KEY}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - ${DATA_DIR:-./data}:/app/data
