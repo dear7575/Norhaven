@@ -5,13 +5,14 @@ import org.json.JSONObject
 import java.net.URLDecoder
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** 示例服务器后面的 Sub-Store；内容按它自己接口的格式。 */
 class FakeSubStore(private val now: Instant) {
-    val rows = HashMap<String, CopyOnWriteArrayList<JSONObject>>()
+    val rows = ConcurrentHashMap<String, CopyOnWriteArrayList<JSONObject>>()
     val requests = CopyOnWriteArrayList<String>()
-    val bodies = HashMap<String, Any>()
+    val bodies = ConcurrentHashMap<String, Any>()
     var failure: String? = null
     var settings = JSONObject("""{"githubUser":"beigang","defaultUserAgent":"clash.meta","defaultTimeout":"8000","hasGistToken":true,"hasAgeKey":false}""")
     var logs = JSONArray()

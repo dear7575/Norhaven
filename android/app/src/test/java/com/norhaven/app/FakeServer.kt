@@ -246,6 +246,12 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
 
     private fun answer(request: RecordedRequest): MockResponse {
         if (delayMs + LAG > 0) Thread.sleep(delayMs + Random.nextLong(LAG + 1))
+        return reply(request)
+    }
+
+    /** 请求会同时从几个线程过来，一次只处理一个，免得读到改了一半的内容。 */
+    @Synchronized
+    private fun reply(request: RecordedRequest): MockResponse {
         garbage?.let { return MockResponse.Builder().body(it).build() }
         val inner = MAIL_ROUTE.matchEntire(request.url.encodedPath)
         val path = if (inner != null) "/api/${inner.groupValues[1]}" else request.url.encodedPath
