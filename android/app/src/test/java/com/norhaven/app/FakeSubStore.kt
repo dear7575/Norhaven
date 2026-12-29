@@ -38,14 +38,17 @@ class FakeSubStore(private val now: Instant) {
 
     fun rows(name: String) = rows.getOrPut(name) { CopyOnWriteArrayList() }
 
-    private fun flow(used: Long, total: Long, days: Long?) = JSONObject().put("upload", used * GB / 20).put("download", used * GB - used * GB / 20).put("total", total * GB)
+    private fun flow(used: Long, total: Long, days: Long?) = JSONObject().put("upload", used * GB / 20).put("download", used * GB - used * GB / 20).put("total", total * GB).put("at", now.minusSeconds(180).epochSecond)
         .put("expires", days?.let { now.plus(Duration.ofDays(it)).plusSeconds(3600).epochSecond } ?: JSONObject.NULL).put("resetDays", if (days == null) JSONObject.NULL else 12)
         .put("plan", if (used > 500) "Pro 年付" else "").put("site", if (used > 500) "https://airport.example.com" else "")
 
     private val flows
         get() = JSONObject().put("main", flow(688, 1000, 62)).put("backup", flow(42, 200, 4)).put("pack", flow(92, 100, null))
 
-    fun issues(): JSONArray = JSONArray("""[{"key":"flow-pack-low","title":"流量包 流量只剩 8%","note":"还剩 8 GB，共 100 GB","target":"sub/pack","bad":false}]""")
+    /** 流量已经恢复，没有要处理的。 */
+    @Volatile var solved = false
+
+    fun issues(): JSONArray = if (solved) JSONArray() else JSONArray("""[{"key":"flow-pack-low","title":"流量包 流量只剩 8%","note":"还剩 8 GB，共 100 GB","target":"sub/pack","bad":false}]""")
 
     /** 返回服务自己的内容；出错时是文字。[body] 可能是对象或列表。 */
     fun answer(method: String, path: String, body: Any, query: (String) -> String?): Any {

@@ -48,25 +48,30 @@ class Root(val model: AppModel, val list: LazyListState, val top: Dp)
 @Composable
 fun RootPage(root: Root, content: LazyListScope.() -> Unit) = PullList(root.model, root.list, root.top, content = content)
 
-/** 服务在底栏上的页面。 */
+/** 正在看的服务的内容：几个页面共用一份，切换页面时不重新读取。 */
 @Composable
-fun PanelRoot(root: Root) {
-    val panel = root.model.panel
-    val npm = panel.npm
+fun PanelContent(model: AppModel) {
+    val panel = model.panel
     val store = panel.store
-    val renewlet = panel.renewlet
-    // 几个页面共用一份内容，切换时不重新读取。
-    when (root.model.tab.kind) {
-        "npm" -> Repeat(panel.service?.id, panel.version, everyMs = 60_000) { npm.load() }
+    if (model.tab.live) when (model.tab.kind) {
+        "npm" -> Repeat(panel.service?.id, panel.version, everyMs = 60_000) { panel.npm.load() }
         "substore" -> {
             Repeat(panel.service?.id, panel.version, everyMs = 60_000) { store.load() }
             LaunchedEffect(panel.service?.id, panel.version) { store.loadFlows() }
         }
-        "renewlet" -> Repeat(panel.service?.id, panel.version, everyMs = 120_000) { renewlet.load() }
+        "renewlet" -> Repeat(panel.service?.id, panel.version, everyMs = 120_000) { panel.renewlet.load() }
         "mailpit" -> Repeat(panel.service?.id, panel.version, panel.mailpit.view, everyMs = 60_000) { panel.mailpit.load() }
         "komari" -> Repeat(panel.service?.id, panel.version, everyMs = 60_000) { panel.komari.load() }
     }
-    when (root.model.tab) {
+}
+
+/** 服务在底栏上的页面。 */
+@Composable
+fun PanelRoot(root: Root, tab: Tab) {
+    val panel = root.model.panel
+    val npm = panel.npm
+    val store = panel.store
+    when (tab) {
         Tab.SITES -> SitesPage(root, npm)
         Tab.CERTS -> CertsPage(root, npm)
         Tab.ACCESS -> AccessPage(root, npm)

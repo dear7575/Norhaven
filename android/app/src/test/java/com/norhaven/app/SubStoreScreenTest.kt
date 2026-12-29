@@ -65,6 +65,8 @@ class SubStoreScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("剩余 312 GB")
         waitFor("已用 688 / 1000 GB")
         waitFor("自己的节点，没有流量信息")
+        waitFor("上次更新")
+        assertEquals("显示服务器向机场查到的时间", store.answer("GET", "flows", JSONObject()) { null }.let { (it as JSONObject).getJSONObject("main").getLong("at") }, model.panel.store.updatedAt?.epochSecond)
         shot("sub-home")
         rule.onNodeWithContentDescription("刷新流量").performClick()
         waitFor("流量已更新")

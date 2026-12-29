@@ -45,6 +45,11 @@ class Store(context: Context) {
         get() = prefs.getString("boardCounts", null)
         set(value) = prefs.edit { putString("boardCounts", value) }
 
+    /** 在“需要处理”里忽略了的事项。 */
+    var ignored: Set<String>
+        get() = prefs.getStringSet("ignored", null).orEmpty().toSet()
+        set(value) = prefs.edit { putStringSet("ignored", value) }
+
     /** 打开 App 时先显示的模块，为 null 时是总览。 */
     var start: String?
         get() = prefs.getString("start", null)

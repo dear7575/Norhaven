@@ -1,5 +1,6 @@
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
@@ -19,7 +20,10 @@ LOW_PERCENT = 10
 URGENT_PERCENT = 3
 EXPIRE_DAYS = 7
 SECRET_SETTINGS = {"gistToken": "hasGistToken", "age-secret-key": "hasAgeKey"}
+# 能加标签的内容，以及读取和修改单项时的叫法。
+TAGGED = {"subs": "sub", "collections": "collection", "files": "file"}
 LISTS = {"subs", "collections", "files", "artifacts", "tokens", "archives"}
+NO_FLOW = "没查到流量，不影响使用"
 MESSAGES = {
     "DUPLICATE_KEY": "已经有同名的了，请换一个名称",
     "DUPLICATE_TOKEN": "已经有相同的分享了",
@@ -32,7 +36,8 @@ MESSAGES = {
     "FILE_NOT_FOUND": "没有找到，可能已被删除",
     "ARCHIVE_ENTRY_NOT_FOUND": "没有找到，可能已被删除",
     "RESOURCE_HAS_NO_SOURCE": "还没有选择来源",
-    "URL_NOT_ACCESSIBLE": "订阅地址打不开",
+    # 只在查流量时出现：机场拒绝了这次查询或太慢，订阅本身多半是好的。
+    "URL_NOT_ACCESSIBLE": NO_FLOW,
     "INVALID_ENV": "这个版本的 Sub-Store 不支持分享",
 }
 
@@ -94,6 +99,10 @@ def _node(proxy: Any) -> dict[str, Any]:
     return {key: proxy[key] for key in keys if key in proxy} if isinstance(proxy, dict) else {"name": str(proxy)}
 
 
+def _labels(value: Any) -> list[str]:
+    return [str(tag) for tag in value] if isinstance(value, list) else []
+
+
 def _whole(value: Any) -> int:
     return max(0, int(value)) if isinstance(value, (int, float)) and value == value and abs(value) != float("inf") else 0
 
@@ -106,6 +115,10 @@ def size_text(value: float) -> str:
             return f"{value:.4g} {unit}"
         value /= 1024
     return f"{value:.4g} TB"
+
+
+class Unsupported(ServiceError):
+    """这个版本的 Sub-Store 还没有这项功能。"""
 
 
 class SubStoreClient(Outside):
@@ -147,7 +160,17 @@ class SubStoreClient(Outside):
         if body is not None:
             options["json"] = body
         response = self.http(method, f"{self.secret.get('path') or ''}/api/{path}", timeout, **options)
-        return self._read(response)
+        try:
+            return self._read(response)
+        except LoginRequired:
+            # 旧版本没有这个接口时，回复和后台路径不对时一样；后台还在就不是地址的问题。
+            if path == "utils/env" or not self._alive():
+                raise
+        raise Unsupported("你的 Sub-Store 版本较旧，没有这项功能，升级后再用")
+
+    def _alive(self) -> bool:
+        env = self._call("GET", "utils/env")
+        return isinstance(env, dict) and "backend" in env
 
     def _read(self, response: httpx.Response) -> Any:
         try:
@@ -181,7 +204,14 @@ class SubStoreClient(Outside):
             body = _swap(body, HIDDEN_PATH, self.secret["path"])
         if rule.path == "settings" and isinstance(body, dict):
             body = {key: value for key, value in body.items() if key not in SECRET_SETTINGS.values()}
-        found = self._call(rule.method, self.join(segments), body, query, SLOW_SECONDS if rule.slow else TIMEOUT_SECONDS)
+        if rule.method == "DELETE" and query.get("mode") == "archive":
+            self._need_archive()
+        try:
+            found = self._call(rule.method, self.join(segments), body, query, SLOW_SECONDS if rule.slow else TIMEOUT_SECONDS)
+        except Unsupported:
+            if segments[0] != "tags":
+                raise
+            found = self._tags(segments[-1], body if isinstance(body, dict) else {})
         if rule.path.startswith("sort/"):
             return None
         if rule.method == "GET" and rule.path in LISTS:
@@ -197,6 +227,37 @@ class SubStoreClient(Outside):
         if rule.path in {"sub/{name}"} and rule.method in {"PATCH", "DELETE"}:
             self._forget(segments[-1])
         return self._hide(found)
+
+    def _need_archive(self) -> None:
+        """旧版本不认识归档，会直接删除，所以先确认有这项功能。"""
+
+        try:
+            self._call("GET", "archives")
+        except Unsupported as exc:
+            raise ServiceError("你的 Sub-Store 版本较旧，没有归档功能，只能彻底删除") from exc
+
+    def _tags(self, action: str, body: dict[str, Any]) -> Any:
+        """旧版本没有标签接口，自己统计；改名和删除时逐项修改。"""
+
+        lists = {path: self._list(path) for path in TAGGED}
+        if action == "tags":
+            counts = Counter(tag for rows in lists.values() for row in rows for tag in _labels(row.get("tag")))
+            return {"tags": [{"name": name, "count": count} for name, count in counts.items()]}
+        old = {str(body.get("from"))} if action == "rename" else set(_labels(body.get("tags")))
+        new = str(body.get("to") or "").strip() if action == "rename" else ""
+        if not old or action == "rename" and not new:
+            raise ValueError("没有填写标签")
+        for path, rows in lists.items():
+            for row in rows:
+                changed = {}
+                for key in ("tag", "subscriptionTags"):
+                    before = _labels(row.get(key))
+                    after = list(dict.fromkeys(new if tag in old else tag for tag in before if new or tag not in old))
+                    if after != before:
+                        changed[key] = after
+                if changed:
+                    self._call("PATCH", f"{TAGGED[path]}/{quote(str(row['name']), safe='')}", changed)
+        return None
 
     def _list(self, path: str) -> list[dict[str, Any]]:
         found = self._call("GET", path)
@@ -229,7 +290,7 @@ class SubStoreClient(Outside):
             self.flows.pop(self._key(name), None)
 
     def flow(self, name: str, fresh: bool = False) -> dict[str, Any]:
-        """读取一条订阅的流量；没有流量信息时 none 为真，失败时有 error。"""
+        """读取一条订阅的流量；没有流量信息时 none 为真，失败时有 error；at 是向机场查到的时间。"""
 
         key = self._key(name)
         with self.flow_lock:
@@ -241,9 +302,11 @@ class SubStoreClient(Outside):
             content = self.parse(response)
             if content.get("status") != "success":
                 code = (content.get("error") or {}).get("code")
-                found: dict[str, Any] = {"none": True} if code == "NO_FLOW_INFO" else {"error": MESSAGES.get(code) or "读取流量失败"}
+                found: dict[str, Any] = {"none": True} if code == "NO_FLOW_INFO" else {"error": MESSAGES.get(code) or NO_FLOW}
             else:
                 found = self._flow(content.get("data") or {})
+            if "error" not in found:
+                found["at"] = int(time.time())
         except ServiceError as exc:
             found = {"error": str(exc)}
         if "error" in found and cached and "error" not in cached[1] and not fresh:

@@ -37,10 +37,8 @@ import com.norhaven.app.MailModel
 import com.norhaven.app.Module
 import com.norhaven.app.SettingsPage
 import com.norhaven.app.Tab
+import com.norhaven.app.Trouble
 import com.norhaven.app.data.HubService
-import com.norhaven.app.data.Issue
-import com.norhaven.app.data.Mail
-import com.norhaven.app.data.Node
 import com.norhaven.app.data.Notice
 import com.norhaven.app.data.byteText
 import com.norhaven.app.data.prettyCode
@@ -56,28 +54,12 @@ fun greeting(hour: Int): String = when (hour) {
     else -> "夜深了"
 }
 
-/** 需要处理的事项。 */
-sealed interface Trouble {
-    data class Down(val service: HubService) : Trouble
-    data class Attention(val issue: Issue, val service: HubService) : Trouble
-    data class Offline(val node: Node, val service: String) : Trouble
-}
-
-/** 服务连不上、节点离线、站点出错或证书快到期、Claw 账号断开。 */
-fun troubles(services: List<HubService>): List<Trouble> =
-    services.filter { it.error != null }.map { Trouble.Down(it) } +
-        services.flatMap { service -> service.issues.map { Trouble.Attention(it, service) } } +
-        services.flatMap { service -> service.nodes.orEmpty().filter { !it.online }.map { Trouble.Offline(it, service.name) } }
-
-/** 在用的模块里需要处理的；停用的不算。 */
-fun troubles(model: AppModel): List<Trouble> = troubles(model.hub.active.orEmpty())
-
 /** 总览：每个在用的模块一张卡片，一屏往下看完，没有底栏。 */
 @Composable
 fun HomeScreen(model: AppModel, list: LazyListState, top: Dp) {
     val hub = model.hub
     val home = model.mail.home
-    val issues = troubles(model)
+    val issues = model.troubles
     var listing by rememberSaveable { mutableStateOf(false) }
     val empty = hub.services != null && hub.sources != null && model.modules.none { it.enabled }
     // 服务器完全连不上时只提示一次。
@@ -94,11 +76,19 @@ fun HomeScreen(model: AppModel, list: LazyListState, top: Dp) {
         item(key = "links") { BoardLinks(model, !empty && !lost) }
     }
     if (listing) Sheet("需要处理", { listing = false }) {
-        Card(Modifier.weight(1f, fill = false), 16.dp) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        val ignored = model.ignoredTroubles
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
+            if (issues.isEmpty()) Label("没有新的问题", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3)
+            else Card(radius = 16.dp) {
                 issues.forEachIndexed { index, issue ->
                     if (index > 0) Divider(60.dp)
                     TroubleRow(model, issue) { listing = false }
+                }
+            }
+            if (ignored.isNotEmpty()) Group("已忽略", "解决后再次出现时，会重新提示。") {
+                ignored.forEachIndexed { index, issue ->
+                    if (index > 0) Divider(14.dp)
+                    CardRow(issue.title, "") { AppButton("恢复", compact = true, description = "恢复 ${issue.title}") { model.unignore(issue) } }
                 }
             }
         }
@@ -115,7 +105,7 @@ private fun Hello(model: AppModel, issues: Int, empty: Boolean) = Headline(greet
             Label(if (empty) "还没有添加模块" else "正在读取", Type.facts, color = palette.text3)
             return@Row
         }
-        val pits = model.modules.filter { it.enabled && it.kind == "mailpit" }.mapNotNull { module -> (model.board.facts[module.service?.id] as? CardFacts.Pit)?.home?.let { module to it } }
+        val pits = model.modules.filter { it.enabled && it.kind == "mailpit" }.mapNotNull { module -> (model.board.facts[module.service?.id] as? CardFacts.Pit)?.home?.let { module to model.panel.mailpit.trim(it) } }
         val codes = home.codes.size + pits.sumOf { it.second.codes.size }
         val unread = home.unreadTotal + pits.sumOf { it.second.unread }
         val parts = listOfNotNull(if (issues > 0) "$issues 项需要处理" else null, if (codes > 0) "$codes 个新验证码" else null)
@@ -192,7 +182,9 @@ private fun AlertCard(model: AppModel, card: BoardCard, issues: List<Trouble>, o
         return
     }
     InCard {
-        if (issues.isEmpty()) CardHead("一切正常", "刚刚检查过", tile = { Glyph(Glyph.Check, 19.dp, tint = palette.good) })
+        val ignored = model.ignoredTroubles.size
+        if (issues.isEmpty() && ignored > 0) CardHead("没有新的问题", "已忽略 $ignored 项", tile = { Glyph(Glyph.Check, 19.dp, tint = palette.good) }, onClick = onIssues)
+        else if (issues.isEmpty()) CardHead("一切正常", "刚刚检查过", tile = { Glyph(Glyph.Check, 19.dp, tint = palette.good) })
         else {
             card.Head("共 ${issues.size} 项", onClick = onIssues)
             issues.take(card.count).forEach { issue ->
@@ -203,34 +195,39 @@ private fun AlertCard(model: AppModel, card: BoardCard, issues: List<Trouble>, o
     }
 }
 
-/** [onOpen] 在打开之前执行，例如先关掉列表。 */
+/** 左滑或长按可以忽略；[onOpen] 在打开之前执行，例如先关掉列表。 */
 @Composable
 private fun TroubleRow(model: AppModel, trouble: Trouble, onOpen: () -> Unit = {}) {
     val colors = palette
-    fun open(block: () -> Unit): () -> Unit = {
+    val ignore = SwipeAction(Glyph.BellOff, "忽略", colors.control, Color.White, Feel.DONE, true) { model.ignore(trouble) }
+    val open = {
         onOpen()
-        block()
-    }
-    when (trouble) {
-        is Trouble.Offline -> CardRow("${trouble.node.name} 离线", lastSeen(trouble.node, trouble.service), { NodeTile(trouble.node, 34.dp) }, colors.danger, open { model.hub.openNode = trouble.node }) { Stamp(shortTime(trouble.node.lastSeen), false) }
-        is Trouble.Down -> trouble.service.let { service ->
-            val edit = open { model.editService(service.id) }
-            val gap = if (service.name.last().code < 128) " " else ""
-            CardRow(
-                service.name + gap + if (service.needsLogin) "需要重新登录" else "连不上", if (service.isMail && service.needsLogin) "管理密码已更换" else service.error.orEmpty(), { IconTile(service.look.icon, service.look.hue, 34.dp, if (service.needsLogin) colors.warning else colors.danger) }, if (service.needsLogin) colors.text else colors.danger, edit,
-            ) {
-                if (service.needsLogin) AppButton(if (service.isMail) "去填写" else "登录", compact = true, description = "登录 ${service.name}", onClick = edit)
-            }
+        when (trouble) {
+            is Trouble.Offline -> model.hub.openNode = trouble.node
+            is Trouble.Down -> model.editService(trouble.service.id)
+            is Trouble.Attention -> model.enter(trouble.service, trouble.issue.target)
         }
-        is Trouble.Attention -> trouble.service.let { service ->
-            val go = open { model.enter(service, trouble.issue.target) }
-            val page = trouble.issue.target.substringBefore('/')
-            CardRow(
-                trouble.issue.title, listOf(service.name, trouble.issue.note.lines().first()).filter { it.isNotEmpty() }.joinToString(" · "),
-                { IconTile(if (page == "certificates") Glyph.Lock else service.look.icon, service.look.hue, 34.dp, if (trouble.issue.bad) colors.danger else colors.warning) }, onClick = go,
-            ) {
-                val action = if (service.kind != "npm" || page.isEmpty()) null else if (page == "certificates") "续期" else "修改"
-                if (action != null) AppButton(action, compact = true, description = "$action：${trouble.issue.title}", onClick = go)
+    }
+    ActionRow(trouble.key, null, ignore, listOf(ignore), onClick = open) {
+        when (trouble) {
+            is Trouble.Offline -> CardRowContent(trouble.title, lastSeen(trouble.node, trouble.service), { NodeTile(trouble.node, 34.dp) }, colors.danger) { Stamp(shortTime(trouble.node.lastSeen), false) }
+            is Trouble.Down -> trouble.service.let { service ->
+                CardRowContent(
+                    trouble.title, if (service.isMail && service.needsLogin) "管理密码已更换" else service.error.orEmpty(),
+                    { IconTile(service.look.icon, service.look.hue, 34.dp, if (service.needsLogin) colors.warning else colors.danger) }, if (service.needsLogin) colors.text else colors.danger,
+                ) {
+                    if (service.needsLogin) AppButton(if (service.isMail) "去填写" else "登录", compact = true, description = "登录 ${service.name}", onClick = open)
+                }
+            }
+            is Trouble.Attention -> trouble.service.let { service ->
+                val page = trouble.issue.target.substringBefore('/')
+                CardRowContent(
+                    trouble.title, listOf(service.name, trouble.issue.note.lines().first()).filter { it.isNotEmpty() }.joinToString(" · "),
+                    { IconTile(if (page == "certificates") Glyph.Lock else service.look.icon, service.look.hue, 34.dp, if (trouble.issue.bad) colors.danger else colors.warning) },
+                ) {
+                    val action = if (service.kind != "npm" || page.isEmpty()) null else if (page == "certificates") "续期" else "修改"
+                    if (action != null) AppButton(action, compact = true, description = "$action：${trouble.title}", onClick = open)
+                }
             }
         }
     }
@@ -345,11 +342,11 @@ private fun ServiceCard(model: AppModel, card: BoardCard, module: Module) = InCa
             }
         }
         is CardFacts.Pit -> {
-            val home = facts.home
+            val home = model.panel.mailpit.trim(facts.home)
             card.Head(if (home.unread > 0) "${home.unread} 封未读" else "没有未读", onClick = open)
             val fresh = home.codes.mapTo(HashSet()) { it.id }
             // 新验证码不会被后来的邮件挤掉。
-            val shown = (home.codes + facts.recent).distinctBy { it.id }.take(maxOf(card.count, home.codes.size)).sortedByDescending { it.at }
+            val shown = (home.codes + model.panel.mailpit.without(facts.recent)).distinctBy { it.id }.take(maxOf(card.count, home.codes.size)).sortedByDescending { it.at }
             if (shown.isEmpty()) Label("还没有邮件", Type.facts, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), palette.text3)
             shown.forEach { mail ->
                 Divider(14.dp)
@@ -375,10 +372,10 @@ private fun ServiceCard(model: AppModel, card: BoardCard, module: Module) = InCa
 fun NoticeRow(model: AppModel, notice: Notice, modifier: Modifier = Modifier) {
     val colors = palette
     val read = if (notice.unread) SwipeAction(Glyph.Check, "已读", colors.control, Color.White, Feel.DONE) { model.hub.markRead(notice) } else null
-    val delete = SwipeAction(Glyph.Trash, "删除", colors.danger, Color.White, Feel.HEAVY) { model.deleteNotice(notice) }
+    val delete = SwipeAction(Glyph.Trash, "删除", colors.danger, Color.White, Feel.HEAVY, true) { model.hub.remove(notice) }
     val source = model.hub.source(notice.sourceId)
     val menu = listOfNotNull(
-        read?.let { SwipeAction(Glyph.Check, "标为已读", colors.control, Color.White, Feel.DONE, it.run) },
+        read?.let { SwipeAction(Glyph.Check, "标为已读", colors.control, Color.White, Feel.DONE, run = it.run) },
         source?.let { SwipeAction(Glyph.Bell, "修改提醒方式", colors.control, Color.White, Feel.TAP) { model.levelOf = it.id } },
         delete,
     )

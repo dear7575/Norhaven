@@ -100,7 +100,7 @@ fun NoticeSheet(model: AppModel, notice: Notice, onDismiss: () -> Unit) = Sheet(
         }
         AppButton("删除", Modifier.weight(1f), ButtonKind.DANGER, Glyph.Trash, feel = Feel.HEAVY) {
             onDismiss()
-            model.deleteNotice(notice)
+            model.hub.remove(notice)
         }
     }
 }

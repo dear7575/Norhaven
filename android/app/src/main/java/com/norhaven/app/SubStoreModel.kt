@@ -97,6 +97,9 @@ class SubStoreModel(private val model: AppModel, private val panel: PanelModel) 
         }
     }
 
+    /** 最近一次向机场更新的时间；服务器没有说明时，用手机读到的时间。 */
+    val updatedAt get() = flows.values.mapNotNull { it.at }.maxOrNull() ?: flowAt.takeIf { flows.isNotEmpty() }
+
     suspend fun refreshFlow(name: String): String? = try {
         (panel.read("sub/flow/${segment(name)}") as? JSONObject)?.let { flows = flows + (name to Flow(it)) }
         null

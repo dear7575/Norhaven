@@ -293,9 +293,9 @@ fun MailRow(mail: Mail, onDelete: () -> Unit, modifier: Modifier = Modifier, onC
 @Composable
 fun MailRow(id: Any, sender: String, subject: String, code: String?, at: Instant?, unread: Boolean, onDelete: () -> Unit, modifier: Modifier = Modifier, onCopy: (() -> Unit)? = null, onClick: () -> Unit) {
     val colors = palette
-    val copy = onCopy?.let { SwipeAction(Glyph.Copy, "复制", colors.control, Color.White, Feel.DONE, it) }
-    val delete = SwipeAction(Glyph.Trash, "删除", colors.danger, Color.White, Feel.HEAVY, onDelete)
-    val menu = listOfNotNull(onCopy?.let { SwipeAction(Glyph.Copy, "复制验证码", colors.control, Color.White, Feel.DONE, it) }, delete)
+    val copy = onCopy?.let { SwipeAction(Glyph.Copy, "复制", colors.control, Color.White, Feel.DONE, run = it) }
+    val delete = SwipeAction(Glyph.Trash, "删除", colors.danger, Color.White, Feel.HEAVY, true, onDelete)
+    val menu = listOfNotNull(onCopy?.let { SwipeAction(Glyph.Copy, "复制验证码", colors.control, Color.White, Feel.DONE, run = it) }, delete)
     ActionRow(id, copy, delete, menu, modifier, if (unread) "未读" else null, onClick = onClick) {
         Avatar(sender, 34.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {

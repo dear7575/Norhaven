@@ -444,6 +444,47 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     @Test
+    fun `需要处理的可以忽略，能撤销和恢复，解决后再出现时重新提示`() {
+        fake.hub.addSubStore()
+        start()
+        waitFor("流量包 流量只剩 8%")
+        settle()
+        val all = model.troubles.size
+        val title = "流量包 流量只剩 8%"
+        fun ignore() {
+            rule.onNodeWithText(title).performTouchInput { longClick() }
+            tap("忽略")
+        }
+        ignore()
+        waitFor("撤销")
+        shot("ignore")
+        assertEquals(all - 1, model.troubles.size)
+        tap("撤销")
+        assertEquals(all, model.troubles.size)
+
+        ignore()
+        assertTrue("重新打开 App 后仍然忽略", Store(app).ignored.single().endsWith("flow-pack-low"))
+        rule.runOnIdle { model.troubles.forEach(model::ignore) }
+        waitFor("没有新的问题")
+        waitFor("已忽略 $all 项")
+        tap("没有新的问题")
+        waitFor("已忽略")
+        shot("ignored")
+        rule.onNodeWithContentDescription("恢复 $title").performScrollTo().performClick()
+        assertEquals(listOf(title), model.troubles.map { it.title })
+        rule.runOnIdle { model.ignore(model.troubles.single()) }
+
+        // 解决以后不再记着，下次出现要重新提示。
+        fake.hub.store.solved = true
+        rule.runOnIdle { model.hub.loadServices() }
+        waitUntil { Store(app).ignored.none { "flow-pack-low" in it } }
+        fake.hub.store.solved = false
+        settle()
+        rule.runOnIdle { model.hub.loadServices() }
+        waitUntil { model.troubles.map { it.title } == listOf(title) }
+    }
+
+    @Test
     fun `Claw 账号断开和连不上 ClawEmail 都在总览提示`() {
         fake.hub.mailIssues.put(JSONObject("""{"key":"claw:claw-2","title":"Claw 连接已断开","note":"old@163.com 收不到新邮件，请重新登录","target":"accounts","bad":true}"""))
         start()
@@ -511,7 +552,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         // 固定读不到服务列表，否则读得快时下面看到的已经是读完以后的。
         fake.failures["own GET /api/hub/overview"] = JSONObject().put("error", "暂时读不到")
         val next = reopen()
-        assertEquals("服务列表还没读到时先放上邮件", listOf("alerts" to true, "mail" to true, "notices" to false), next.cards.map { it.key to it.shown })
+        assertEquals("服务列表还没读到时先放上邮件", listOf("alerts" to true, "mail" to true, "notices" to false), next.cards.map { it.key to it.shown }.take(3))
         waitUntil { next.hub.servicesError != null }
         fake.failures.clear()
         rule.runOnIdle { next.hub.refreshServices() }

@@ -36,10 +36,12 @@ data class PitList(val items: List<PitMail> = emptyList(), val next: Int? = null
 
 /** 直接来自 Mailpit 的邮件，与“邮件”模块互不相干。 */
 class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
-    var home by mutableStateOf<PitHome?>(null)
-        private set
-    var list by mutableStateOf(PitList())
-        private set
+    /** 刚删除的邮件；编号不会重复，换到别的服务也不用清掉。 */
+    private val removed = Removed<String, PitMail>()
+    private var allHome by mutableStateOf<PitHome?>(null)
+    val home: PitHome? get() = allHome?.let(::trim)
+    private var allList by mutableStateOf(PitList())
+    val list: PitList get() = allList.copy(items = without(allList.items))
     var error by mutableStateOf<String?>(null)
         private set
     var view by mutableStateOf(PitView())
@@ -50,8 +52,8 @@ class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
     private var turning = false
 
     fun clear() {
-        home = null
-        list = PitList()
+        allHome = null
+        allList = PitList()
         error = null
         view = PitView()
         addressKeyword = ""
@@ -61,27 +63,27 @@ class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
     fun show(next: PitView) {
         if (next == view) return
         view = next
-        list = PitList()
+        allList = PitList()
     }
 
     suspend fun load() {
         val from = panel.service?.id
         val wanted = view
         // 输入停顿后再搜索。
-        if (wanted.keyword.isNotEmpty() && !list.loaded) delay(300)
+        if (wanted.keyword.isNotEmpty() && !allList.loaded) delay(300)
         try {
             coroutineScope {
                 val top = async { readHome { path, query -> panel.read(path, query) } }
                 val (items, next) = page(0, wanted)
                 val latest = top.await()
                 if (panel.service?.id != from) return@coroutineScope
-                home = latest
+                allHome = latest
                 if (view == wanted) {
                     // 静默刷新时保留已经翻出来的更早内容。
                     val edge = items.lastOrNull()?.at
                     val known = items.mapTo(HashSet()) { it.id }
-                    val older = if (next == null || edge == null) emptyList() else list.items.drop(items.size).filter { it.id !in known && it.at?.isBefore(edge) == true }
-                    list = PitList(items + older, if (older.isEmpty()) next else list.next, true)
+                    val older = if (next == null || edge == null) emptyList() else allList.items.drop(items.size).filter { it.id !in known && it.at?.isBefore(edge) == true }
+                    allList = PitList(items + older, if (older.isEmpty()) next else allList.next, true)
                 }
                 error = null
             }
@@ -92,7 +94,7 @@ class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
 
     /** 快滑到底时读取下一页；读不到时下次再试。 */
     suspend fun more() {
-        val start = list.next ?: return
+        val start = allList.next ?: return
         if (turning) return
         turning = true
         val wanted = view
@@ -100,8 +102,8 @@ class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
         try {
             val (items, next) = page(start, wanted)
             if (view == wanted && panel.service?.id == from) {
-                val known = list.items.mapTo(HashSet()) { it.id }
-                list = list.copy(items = list.items + items.filter { it.id !in known }, next = next)
+                val known = allList.items.mapTo(HashSet()) { it.id }
+                allList = allList.copy(items = allList.items + items.filter { it.id !in known }, next = next)
             }
         } catch (failure: IOException) {
             error = failure.readable()
@@ -119,14 +121,14 @@ class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
     // ---------- 邮件 ----------
 
     /** 列表里已有的内容，详情还没读到时先显示。 */
-    fun known(id: String): PitMail? = (list.items + home?.codes.orEmpty()).firstOrNull { it.id == id }
+    fun known(id: String): PitMail? = (allList.items + allHome?.codes.orEmpty()).firstOrNull { it.id == id }
 
     /** 读取失败时抛出异常；读过以后 Mailpit 会把它标为已读。 */
     suspend fun read(id: String): PitDetail {
         val detail = (panel.read("message/${segment(id)}") as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")).toPitDetail()
         if (known(id)?.unread == true) {
-            list = list.copy(items = list.items.map { if (it.id == id) it.copy(unread = false) else it })
-            home = home?.let { now ->
+            allList = allList.copy(items = allList.items.map { if (it.id == id) it.copy(unread = false) else it })
+            allHome = allHome?.let { now ->
                 now.copy(unread = maxOf(0, now.unread - 1), codes = now.codes.filter { it.id != id }, addresses = now.addresses.map { if (it.address in detail.mail.to) it.copy(unread = maxOf(0, it.unread - 1)) else it })
             }
         }
@@ -134,7 +136,27 @@ class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
         return detail
     }
 
-    suspend fun delete(mail: PitMail): String? = panel.send("POST", "messages/delete", JSONObject().put("ids", JSONArray().put(mail.id)), "已删除")
+    /** 去掉刚删除的，总览的卡片也用。 */
+    fun without(items: List<PitMail>) = items.filter { it.id !in removed }
+
+    fun trim(home: PitHome) = home.copy(unread = maxOf(0, home.unread - removed.count { it.unread }), codes = without(home.codes))
+
+    /** 从 Mailpit 里删除，几秒内可以撤销；真正删除时可能已经在看别的模块，所以先记下是哪个服务。 */
+    fun remove(mail: PitMail) {
+        val api = model.api() ?: return
+        val service = panel.service?.id ?: return
+        model.later("已删除“${mail.subject}”", removed, mail.id, mail) {
+            api.outside(service, "POST", "messages/delete", JSONObject().put("ids", JSONArray().put(mail.id)))
+            if (panel.service?.id == service) {
+                allList = allList.copy(items = allList.items.filter { it.id != mail.id })
+                if (mail.unread) allHome = allHome?.let { it.copy(unread = maxOf(0, it.unread - 1)) }
+                panel.reload()
+            }
+            removed.settle(mail.id)
+            model.hub.refreshServices()
+            if (model.tab == Tab.HOME) model.board.load()
+        }
+    }
 
     suspend fun markAllRead(): String? = panel.send("POST", "messages/read", JSONObject().put("all", true), "已全部标为已读")
 

@@ -14,7 +14,6 @@ import com.norhaven.app.data.ApiException
 import com.norhaven.app.data.HubService
 import com.norhaven.app.data.NetworkSettings
 import com.norhaven.app.data.Node
-import com.norhaven.app.data.Notice
 import com.norhaven.app.data.PushDevice
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
@@ -31,8 +30,10 @@ import java.io.IOException
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -60,6 +61,10 @@ data class ListState<T>(
     val error: String? = null,
 ) {
     val hasMore get() = loaded && offset < total
+
+    /** 去掉已经删除的一项。 */
+    fun without(gone: (T) -> Boolean): ListState<T> =
+        if (items.none(gone)) this else copy(items = items.filterNot(gone), offset = maxOf(0, offset - 1), total = maxOf(0, total - 1))
 }
 
 /** 登录失败的原因；[address] 为真时是地址有问题。 */
@@ -132,16 +137,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var server by mutableStateOf(ServerState())
         private set
 
-    private var toastJob: Job? = null
-    private var serverJob: Job? = null
+    /** 刚删除、还能撤销的一项。 */
+    var undo by mutableStateOf<Undo?>(null)
+        private set
 
-    init {
-        // 从 2.x 升级上来：原来登录的是邮件服务器，先让它停止推送，免得以后收到两份。
-        store.takeOldSession()?.let { Push.stop(app, it) }
-        if (session != null) openStart()
-        viewModelScope.launch { Hub.changes.debounce(400).collect { reload() } }
-        reload()
-    }
+    private var toastJob: Job? = null
+    private var undoJob: Job? = null
+
+    /** 真正删除时用；这时 App 可能正在退出，不能跟着界面一起停。 */
+    private val lasting = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var serverJob: Job? = null
 
     // ---------- 登录 ----------
 
@@ -169,6 +174,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun logout() {
         val app = getApplication<Application>()
+        finishUndo()
         serverJob?.cancel()
         val previous = session
         store.clearSession()
@@ -185,6 +191,34 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         board.clear()
         levelOf = null
         tab = Tab.HOME
+    }
+
+    // ---------- 需要处理 ----------
+
+    private var ignored by mutableStateOf(store.ignored)
+
+    private val allTroubles get() = Trouble.of(hub.active.orEmpty())
+
+    /** 在用的模块里需要处理的；停用的不算，忽略了的也不算。 */
+    val troubles get() = allTroubles.filter { it.key !in ignored }
+    val ignoredTroubles get() = allTroubles.filter { it.key in ignored }
+
+    /** 总览上不再显示这一项，几秒内可以撤销，之后也能在列表里恢复。 */
+    fun ignore(item: Trouble) {
+        finishUndo()
+        keepIgnored(ignored + item.key)
+        offer(Undo("已忽略“${item.title}”", { unignore(item) }) { null })
+    }
+
+    fun unignore(item: Trouble) = keepIgnored(ignored - item.key)
+
+    /** 读到最新情况后，去掉已经解决的。 */
+    internal fun followTroubles(services: List<HubService>) = keepIgnored(Trouble.stillThere(ignored, services))
+
+    private fun keepIgnored(next: Set<String>) {
+        if (next == ignored) return
+        ignored = next
+        store.ignored = next
     }
 
     // ---------- 列表 ----------
@@ -514,9 +548,45 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         feelOn = on
     }
 
-    /** 滑动或菜单里直接删除，失败时用提示告知。 */
-    fun deleteNotice(notice: Notice) {
-        viewModelScope.launch { hub.delete(notice)?.let(::show) }
+    /**
+     * 先从界面上拿掉，[UNDO_MS] 后才执行 [delete]，这期间可以撤销；失败时放回来并提示。
+     *
+     * 同时只留一项可以撤销，再删下一个时，上一个马上真正删除。
+     */
+    internal fun <K, T> later(text: String, removed: Removed<K, T>, key: K, item: T, fail: (IOException) -> String = ::failure, delete: suspend () -> Unit) {
+        finishUndo()
+        removed.hide(key, item)
+        offer(Undo(text, { removed.restore(key) }) {
+            try {
+                delete()
+                null
+            } catch (error: IOException) {
+                removed.restore(key)
+                fail(error)
+            }
+        })
+    }
+
+    private fun offer(item: Undo) {
+        undo = item
+        undoJob = viewModelScope.launch {
+            delay(UNDO_MS)
+            finishUndo()
+        }
+    }
+
+    fun cancelUndo() {
+        undoJob?.cancel()
+        undo?.back?.invoke()
+        undo = null
+    }
+
+    /** 不再等待，马上真正删除；离开 App 时也要执行，免得删除落空。 */
+    fun finishUndo() {
+        val item = undo ?: return
+        undo = null
+        undoJob?.cancel()
+        lasting.launch { item.run()?.let(::show) }
     }
 
     fun chooseIcon(next: AppIcon) {
@@ -596,5 +666,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch { work.await()?.let(::show) }
             throw closed
         }
+    }
+
+    // 放在最后：回复很快时会马上用到上面的全部内容。
+    init {
+        // 从 2.x 升级上来：原来登录的是邮件服务器，先让它停止推送，免得以后收到两份。
+        store.takeOldSession()?.let { Push.stop(app, it) }
+        if (session != null) openStart()
+        viewModelScope.launch { Hub.changes.debounce(400).collect { reload() } }
+        reload()
     }
 }

@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -75,7 +74,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -142,6 +140,7 @@ fun AppScreen(
                         SettingsScreen(model, system, theme, onTheme, onFingerprint, onIcon, onAllowNotifications, onAllowBackground, onAllowIsland)
                     }
                 }
+                if (model.session != null && !model.locked) UndoBar(model.undo, if (model.dockTabs.size > 1 || model.mail.detail != null) 68.dp else 6.dp, model::cancelUndo)
                 Toast(model.toast)
             }
         }
@@ -170,7 +169,6 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     // 正在哪个页面里搜索；换到别的页面就结束。
     var searchIn by rememberSaveable { mutableStateOf<Tab?>(null) }
     val searching = searchIn != null
-    var deleting by remember { mutableStateOf<Mail?>(null) }
     val lists = remember { Tab.entries.associateWith { LazyListState() } }
     val tab = model.tab
     val list = lists.getValue(tab)
@@ -244,17 +242,20 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
             var measured by remember { mutableIntStateOf(0) }
             val top = with(density) { if (measured > 0) measured.toDp() else status.toDp() + BAR_HEIGHT }
             val back = palette.desk
-            PageEnter(tab, Modifier.fillMaxSize().behindGlass().background(back)) {
+            PanelContent(model)
+            // 搜索时只看这一页的结果，不能滑走。
+            TabPages(tab, if (searching) emptyList() else model.dockTabs, Modifier.fillMaxSize().behindGlass().background(back), { model.tab = it }) { page ->
+                val list = lists.getValue(page)
                 CloseRowOnScroll(list)
-                when (tab) {
+                when (page) {
                     Tab.HOME -> HomeScreen(model, list, top)
                     Tab.NOTICES -> NoticeScreen(model, list, top)
-                    Tab.INBOX -> InboxScreen(model, list, top, { picking = true }) { deleting = it }
+                    Tab.INBOX -> InboxScreen(model, list, top) { picking = true }
                     Tab.DUCK -> DuckScreen(model, list, top)
                     Tab.BOXES -> MailboxScreen(model, list, top)
                     Tab.KOMARI -> KomariScreen(model, list, top) { picking = true }
                     Tab.MAIL_SET -> MailSettings(Root(model, list, top))
-                    else -> PanelRoot(Root(model, list, top))
+                    else -> PanelRoot(Root(model, list, top), page)
                 }
             }
             val filters = tab == Tab.NOTICES || (tab == Tab.DUCK && model.mail.duckAccounts.size > 1)
@@ -282,7 +283,7 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
                 val code = model.mail.home.codes.firstOrNull()
                 val passed by remember(list, code?.id) { derivedStateOf { list.firstVisibleItemIndex > 0 && list.layoutInfo.visibleItemsInfo.none { it.key == "codes" || it.key == "card-mail" || it.key == code?.id } } }
                 FloatingCode(
-                    code?.takeIf { passed && (tab == Tab.HOME || tab == Tab.INBOX) },
+                    code?.takeIf { passed && model.undo == null && (tab == Tab.HOME || tab == Tab.INBOX) },
                     if (tab == Tab.HOME) 6.dp else 68.dp,
                     onOpen = { model.mail.open(it.id) },
                 ) { model.copy(it.code.orEmpty(), "已复制 ${it.code}", secret = true) }
@@ -314,7 +315,7 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     var last by remember { mutableStateOf(model.mail.detail) }
     if (model.mail.detail != null) last = model.mail.detail
     PushLayer(reading, detailPush, model.mail::closeDetail) {
-        last?.let { state -> DetailScreen(model, state, onDelete = { deleting = it }) }
+        last?.let { state -> DetailScreen(model, state, onDelete = model.mail::remove) }
     }
 
     when (creating) {
@@ -331,14 +332,6 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     if (picking) ScopeSheet(model) { picking = false }
     hub.opened?.let { NoticeSheet(model, it) { hub.opened = null } }
     hub.source(model.levelOf)?.let { LevelSheet(model, it) { model.levelOf = null } }
-    deleting?.let { mail ->
-        ConfirmDialog(
-            title = "删除这封邮件？",
-            message = "“${mail.subject}”会从邮箱服务器上一起删除，无法恢复。",
-            action = "删除",
-            onDismiss = { deleting = null },
-        ) { model.mail.delete(mail.id) }
-    }
 }
 
 /** 加号按当前页面新增对应的内容，在设置页时与第一个页面相同；没有可新增的页面返回 null。 */
@@ -500,33 +493,9 @@ private fun DuckChips(model: AppModel) = Row(
     model.mail.duckAccounts.forEach { account -> Chip(account.label, model.mail.duckAccount == account.id, fill = palette.card) { model.mail.chooseDuckAccount(account.id) } }
 }
 
-/** 切换页面时新页面淡入，并从切换方向轻轻滑入；旧页面立即移除，不会在动画期间被误触。 */
-@Composable
-private fun PageEnter(tab: Tab, modifier: Modifier, content: @Composable () -> Unit) {
-    var shown by remember { mutableStateOf(tab) }
-    var side by remember { mutableIntStateOf(1) }
-    val progress = remember { Animatable(1f) }
-    LaunchedEffect(tab) {
-        if (shown == tab) return@LaunchedEffect
-        side = if (tab > shown) 1 else -1
-        shown = tab
-        progress.snapTo(0f)
-        progress.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
-    }
-    Box(modifier) {
-        Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                val value = if (shown == tab) progress.value else 0f
-                alpha = value
-                translationX = (1f - value) * size.width * 0.045f * side
-            }
-        ) { content() }
-    }
-}
-
 /** 底部栏下沿到屏幕底边的距离：有手势条时让开手势条，没有时留 10dp。 */
 @Composable
-private fun Modifier.aboveEdge() = windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = 10.dp)))
+fun Modifier.aboveEdge() = windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = 10.dp)))
 
 /** 列表底部留白，最后一行可以滚到底部栏上方。 */
 @Composable

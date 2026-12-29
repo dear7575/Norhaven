@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -56,11 +57,12 @@ class Figure(val value: String, val label: String, val unit: String = "", val co
 /** 把“12.4 MB/s”拆成数字和单位。 */
 fun speedFigure(label: String, text: String) = Figure(text.substringBefore(' '), label, text.substringAfter(' ', ""))
 
-/** 横排的几个数字，各占一样宽。 */
+/** 横排的几个数字，各占一样宽，在自己那格里居中。 */
 @Composable
 fun Figures(vararg figures: Figure, top: Dp = 14.dp) = Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = top, bottom = 13.dp), Arrangement.spacedBy(8.dp)) {
     figures.forEach { figure ->
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(2.dp)) {
+        // 数字和“3 分钟前”这类文字高矮不同，按基线对齐，下面的说明才在一条线上。
+        Column(Modifier.weight(1f).alignByBaseline().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 Label(figure.value, Type.hello.copy(fontSize = 20.sp, lineHeight = 25.sp, letterSpacing = 0.sp).digits, Modifier.alignByBaseline(), figure.color ?: palette.text)
                 if (figure.unit.isNotEmpty()) Label(figure.unit, Type.facts, Modifier.alignByBaseline(), palette.text2)
@@ -75,7 +77,11 @@ fun Figures(vararg figures: Figure, top: Dp = 14.dp) = Row(Modifier.fillMaxWidth
 fun CardRow(title: String, note: String, lead: (@Composable () -> Unit)? = null, titleColor: Color = palette.text, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) = Row(
     Modifier.fillMaxWidth().then(if (onClick != null) Modifier.tap(role = null, onClick = onClick) else Modifier).padding(horizontal = 14.dp, vertical = 9.dp),
     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-) {
+) { CardRowContent(title, note, lead, titleColor, trailing) }
+
+/** [CardRow] 里的内容，可以左右滑动的行也用它。 */
+@Composable
+fun RowScope.CardRowContent(title: String, note: String, lead: (@Composable () -> Unit)? = null, titleColor: Color = palette.text, trailing: @Composable () -> Unit = {}) {
     lead?.invoke()
     Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
         Label(title, Type.row, color = titleColor)

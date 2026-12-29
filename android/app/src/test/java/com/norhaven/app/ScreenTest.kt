@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.assertIsDisplayed
 import android.app.Application
 import android.app.NotificationManager
+import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onRoot
@@ -39,6 +40,7 @@ import com.norhaven.app.notify.Push
 import com.norhaven.app.notify.PushState
 import com.norhaven.app.ui.SystemState
 import kotlinx.coroutines.runBlocking
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -46,7 +48,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /** 用示例服务器走一遍主要操作，并保存每个页面的截图。 */
 @OptIn(ExperimentalTestApi::class)
@@ -168,7 +172,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     @Test
-    fun `左右滑动只露出按钮，点了才执行，删除还要确认`() {
+    fun `滑一点露出按钮，点了才执行，删除后可以撤销`() {
         start()
         waitFor("个新验证码")
         openMail()
@@ -176,6 +180,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         fun row() = rule.onAllNodesWithText("云杉笔记").onFirst()
         row().performTouchInput { swipeRight(startX = 0f, endX = 25f * density, durationMillis = 400) }
         rule.waitForIdle()
+        assertNull("滑一点不能打开邮件", model.mail.detail)
         assertEquals("滑一点会弹回，只剩验证码卡片上的两个", 2, rule.onAllNodesWithText("复制").fetchSemanticsNodes().size)
         row().performTouchInput { swipeRight(startX = 0f, endX = 110f * density) }
         rule.waitForIdle()
@@ -192,9 +197,92 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         assertNull("展开时点邮件只会收起", model.mail.detail)
         row().performTouchInput { swipeLeft(startX = 150f * density, endX = 40f * density) }
         rule.waitForIdle()
+        val before = model.mail.inbox.items.map { it.id }
+        val id = model.mail.inbox.items.first { it.sender == "云杉笔记" }.id
         tap("删除")
-        waitFor("无法恢复")
-        assertEquals("确认前不能删除", 1, fake.mails.count { it.optString("subject").isNotEmpty() && it.getLong("id") == 6L })
+        waitFor("撤销")
+        shot("undo")
+        assertEquals("先从列表里拿掉", before.size - 1, model.mail.inbox.items.size)
+        assertTrue("能撤销时还没真正删除", fake.mails.any { it.getLong("id") == id })
+        tap("撤销")
+        gone("撤销")
+        assertEquals("放回原来的位置", before, model.mail.inbox.items.map { it.id })
+        rule.runOnIdle { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(8)) }
+        settle()
+        assertTrue("撤销后不会再删除", fake.mails.any { it.getLong("id") == id })
+    }
+
+    @Test
+    fun `滑过半行直接删除，几秒后才真正执行`() {
+        start()
+        waitFor("个新验证码")
+        openMail()
+        waitFor("今天")
+        val unread = model.mail.home.unreadTotal
+        val id = model.mail.inbox.items.first { it.sender == "云杉笔记" }.id
+        fun remove() = rule.onAllNodesWithText("云杉笔记").onFirst().performTouchInput { swipeLeft(startX = 220f * density, endX = -140f * density) }
+        remove()
+        waitUntil { model.undo != null }
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(400)
+        captureScreenRoboImage("build/shots/undo-ring.png")
+        rule.mainClock.autoAdvance = true
+        assertTrue("不再弹框确认", rule.onAllNodesWithText("无法恢复", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(fake.mails.any { it.getLong("id") == id })
+        assertEquals(unread - 1, model.mail.home.unreadTotal)
+        // 等待期间刷新，不能又冒出来。
+        rule.runOnIdle { model.mail.loadInbox(reset = false) }
+        settle()
+        assertTrue(model.mail.inbox.items.none { it.id == id })
+        waitUntil { fake.mails.none { it.getLong("id") == id } }
+        settle()
+        assertNull(model.undo)
+        assertEquals("未读只减一次", unread - 1, model.mail.home.unreadTotal)
+        assertTrue(model.mail.inbox.items.none { it.id == id })
+    }
+
+    @Test
+    fun `连着删除时上一封马上执行，离开时不再等待`() {
+        start()
+        waitFor("个新验证码")
+        openMail()
+        waitFor("今天")
+        val (first, second) = model.mail.inbox.items.take(2)
+        rule.runOnIdle { model.mail.remove(first) }
+        rule.runOnIdle { model.mail.remove(second) }
+        waitUntil { fake.mails.none { it.getLong("id") == first.id } }
+        assertTrue(fake.mails.any { it.getLong("id") == second.id })
+        rule.runOnIdle { model.finishUndo() }
+        waitUntil { fake.mails.none { it.getLong("id") == second.id } }
+    }
+
+    @Test
+    fun `在页面上左右滑动切换页签`() {
+        start()
+        waitFor("个新验证码")
+        openMail()
+        waitFor("今天")
+        fun onHeader(left: Boolean) = rule.onAllNodesWithText("今天收到", substring = true).onFirst().performTouchInput { if (left) swipeLeft(startX = 260f * density, endX = -20f * density) else swipeRight(startX = 0f, endX = 280f * density) }
+        onHeader(left = false)
+        settle()
+        assertEquals("第一页不能再往前", Tab.INBOX, model.tab)
+        onHeader(left = true)
+        waitUntil { model.tab == Tab.DUCK }
+        settle()
+        rule.onNodeWithText("Duck 地址").performTouchInput { swipeLeft(startX = 260f * density, endX = -20f * density) }
+        waitUntil { model.tab == Tab.BOXES }
+        waitFor("info.work@mail.example")
+        settle()
+        // 这里的行没有滑动操作，在行上滑也能切换。
+        rule.onNodeWithText("info.work@mail.example").performTouchInput { swipeRight(startX = 0f, endX = 280f * density) }
+        waitUntil { model.tab == Tab.DUCK }
+        assertNull("只切换页面，不能打开邮箱", model.mail.scope)
+        dock(Tab.INBOX)
+        assertNull("不能误删邮件", model.undo)
+        // 滑一点点会弹回。
+        rule.onAllNodesWithText("今天收到", substring = true).onFirst().performTouchInput { swipeLeft(startX = 100f * density, endX = 40f * density, durationMillis = 900) }
+        settle()
+        assertEquals(Tab.INBOX, model.tab)
     }
 
     @Test
@@ -303,11 +391,10 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         tap("账单通知")
         waitFor("你正在登录云杉笔记")
         rule.onNodeWithContentDescription("删除邮件").performClick()
-        waitFor("无法恢复")
-        shot("delete")
-        rule.onAllNodesWithText("删除")[rule.onAllNodesWithText("删除").fetchSemanticsNodes().size - 1].performClick()
         waitUntil { model.mail.detail == null }
-        assertTrue(fake.mails.none { it.getLong("id") == 6L })
+        waitFor("撤销")
+        shot("delete")
+        waitUntil { fake.mails.none { it.getLong("id") == 6L } }
     }
 
     @Test
@@ -614,8 +701,8 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitUntil { clipboard() == "secret-1" }
         menu()
         tap("删除")
-        waitFor("仍会继续转发邮件")
-        submit("删除", "已删除")
+        waitFor("仍会转发邮件")
+        shot("duck-undo")
         waitUntil { fake.duck.none { it.getLong("id") == 1L } }
     }
 

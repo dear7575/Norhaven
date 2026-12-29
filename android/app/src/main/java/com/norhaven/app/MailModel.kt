@@ -73,22 +73,28 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     var mailboxes by mutableStateOf<List<Mailbox>>(emptyList())
         private set
 
-    var home by mutableStateOf(HomeState())
-        private set
+    /** 刚删除的邮件。 */
+    private val removed = Removed<Long, Mail>()
+    private var allHome by mutableStateOf(HomeState())
+    val home: HomeState
+        get() = allHome.copy(
+            codes = allHome.codes.filter { it.id !in removed }, recent = allHome.recent.filter { it.id !in removed },
+            unreadTotal = maxOf(0, allHome.unreadTotal - removed.count { it.unread }),
+        )
 
     /** 最近七天每天收到几封，最后一天是今天；还没读到时为空。 */
     var days by mutableStateOf<List<DayCount>>(emptyList())
         private set
 
     /** 收件页当前范围内的未读数。 */
-    var scopeUnread by mutableStateOf(0)
-        private set
+    private var allUnread by mutableStateOf(0)
+    val scopeUnread get() = maxOf(0, allUnread - removed.count { it.unread })
     var filter by mutableStateOf(ALL)
         private set
     var keyword by mutableStateOf("")
         private set
-    var inbox by mutableStateOf(ListState<Mail>())
-        private set
+    private var allInbox by mutableStateOf(ListState<Mail>())
+    val inbox: ListState<Mail> get() = allInbox.copy(items = allInbox.items.filter { it.id !in removed }, total = maxOf(0, allInbox.total - removed.count { true }))
     var detail by mutableStateOf<DetailState?>(null)
         private set
 
@@ -101,8 +107,9 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
 
     /** “邮箱”页的搜索。 */
     var boxKeyword by mutableStateOf("")
-    var duck by mutableStateOf(ListState<DuckAddress>())
-        private set
+    private val removedDuck = Removed<Long, DuckAddress>()
+    private var allDuck by mutableStateOf(ListState<DuckAddress>())
+    val duck: ListState<DuckAddress> get() = allDuck.copy(items = allDuck.items.filter { it.id !in removedDuck }, total = maxOf(0, allDuck.total - removedDuck.count { true }))
 
     var server by mutableStateOf(MailServer())
         private set
@@ -170,13 +177,15 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
 
     fun clear() {
         listOf(homeJob, inboxJob, duckJob, serverJob).forEach { it?.cancel() }
+        removed.clear()
+        removedDuck.clear()
         server = MailServer()
         draft = Draft()
-        scopeUnread = 0
-        home = HomeState()
+        allUnread = 0
+        allHome = HomeState()
         days = emptyList()
-        inbox = ListState()
-        duck = ListState()
+        allInbox = ListState()
+        allDuck = ListState()
         duckAccounts = emptyList()
         mailboxes = emptyList()
         detail = null
@@ -194,7 +203,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
         loadInbox(reset = false)
         if (app.tab == Tab.INBOX) loadDays()
         if (mailboxes.isEmpty()) loadMailboxes()
-        if (duck.loaded || app.tab == Tab.DUCK) loadDuck(reset = false)
+        if (allDuck.loaded || app.tab == Tab.DUCK) loadDuck(reset = false)
         loadConnections()
     }
 
@@ -305,11 +314,11 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
                     val recent = async { api.mails(limit = 40) }
                     val unread = async { api.mails(limit = 1, unread = true).total }
                     val within = scope?.let { async { api.mails(limit = 1, unread = true, connectionId = it.connectionId, mailbox = it.email).total } } ?: unread
-                    home = buildHome(recent.await().items, unread.await(), Instant.now())
-                    scopeUnread = within.await()
+                    allHome = buildHome(recent.await().items, unread.await(), Instant.now())
+                    allUnread = within.await()
                 }
             } catch (error: IOException) {
-                home = home.copy(error = failure(error))
+                allHome = allHome.copy(error = failure(error))
             }
         }
     }
@@ -326,7 +335,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     }
 
     fun loadInbox(reset: Boolean, wait: Long = 0) {
-        if (reset) inbox = ListState(loading = true)
+        if (reset) allInbox = ListState(loading = true)
         inboxJob?.cancel()
         inboxJob = work.launch {
             delay(wait)
@@ -335,9 +344,9 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     }
 
     fun moreInbox() {
-        if (inbox.loading || !inbox.hasMore || inboxJob?.isActive == true) return
-        inbox = inbox.copy(loading = true)
-        inboxJob = work.launch { fetchInbox(inbox.offset) }
+        if (allInbox.loading || !allInbox.hasMore || inboxJob?.isActive == true) return
+        allInbox = allInbox.copy(loading = true)
+        inboxJob = work.launch { fetchInbox(allInbox.offset) }
     }
 
     private suspend fun fetchInbox(offset: Int) {
@@ -356,15 +365,15 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
             )
             val items = if (onlyCodes) page.items.filter { it.code != null } else page.items
             val total = if (onlyCodes) minOf(page.total, CODE_SCAN) else page.total
-            inbox = if (offset == 0) {
-                val merged = mergeHead(items, inbox.items)
-                ListState(merged, if (merged.size > items.size) inbox.offset else page.items.size, total, loaded = true)
+            allInbox = if (offset == 0) {
+                val merged = mergeHead(items, allInbox.items)
+                ListState(merged, if (merged.size > items.size) allInbox.offset else page.items.size, total, loaded = true)
             } else {
-                val known = inbox.items.mapTo(HashSet()) { it.id }
-                inbox.copy(items = inbox.items + items.filter { it.id !in known }, offset = offset + page.items.size, total = total, loading = false, error = null)
+                val known = allInbox.items.mapTo(HashSet()) { it.id }
+                allInbox.copy(items = allInbox.items + items.filter { it.id !in known }, offset = offset + page.items.size, total = total, loading = false, error = null)
             }
         } catch (error: IOException) {
-            inbox = inbox.copy(loading = false, loaded = true, error = failure(error))
+            allInbox = allInbox.copy(loading = false, loaded = true, error = failure(error))
         }
     }
 
@@ -383,7 +392,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     // ---------- 邮件 ----------
 
     fun open(id: Long) {
-        val known = (home.codes + home.recent + inbox.items).firstOrNull { it.id == id }
+        val known = (allHome.codes + allHome.recent + allInbox.items).firstOrNull { it.id == id }
         detail = DetailState(id, known)
         loadDetail(id)
     }
@@ -408,16 +417,25 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     }
 
     private fun markRead(id: Long) {
-        inbox = inbox.copy(items = inbox.items.map { if (it.id == id) it.copy(unread = false) else it })
+        allInbox = allInbox.copy(items = allInbox.items.map { if (it.id == id) it.copy(unread = false) else it })
     }
 
-    /** 删除成功返回 null。 */
-    suspend fun delete(id: Long): String? = action { api ->
-        api.deleteMail(id)
-        inbox = inbox.copy(items = inbox.items.filter { it.id != id }, offset = maxOf(0, inbox.offset - 1), total = maxOf(0, inbox.total - 1))
-        if (detail?.id == id) detail = null
-        loadHome()
-        app.show("已删除")
+    /** 从邮箱服务器上删除，几秒内可以撤销。 */
+    fun remove(mail: Mail) {
+        val api = api() ?: return
+        // 打开过的已经算作已读，未读数不能再减一次。
+        val unread = mail.unread && detail?.id != mail.id
+        if (detail?.id == mail.id) detail = null
+        app.later("已删除“${mail.subject}”", removed, mail.id, mail.copy(unread = unread), ::failure) {
+            api.deleteMail(mail.id)
+            allInbox = allInbox.without { it.id == mail.id }
+            if (unread) {
+                allUnread = maxOf(0, allUnread - 1)
+                allHome = allHome.copy(unreadTotal = maxOf(0, allHome.unreadTotal - 1))
+            }
+            removed.settle(mail.id)
+            loadHome()
+        }
     }
 
     suspend fun reply(id: Long, body: String, toAll: Boolean, html: Boolean): String? = action { api ->
@@ -475,7 +493,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     }
 
     fun loadDuck(reset: Boolean, wait: Long = 0) {
-        if (reset) duck = ListState(loading = true)
+        if (reset) allDuck = ListState(loading = true)
         loadDuckAccounts()
         duckJob?.cancel()
         duckJob = work.launch {
@@ -485,20 +503,20 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     }
 
     fun moreDuck() {
-        if (duck.loading || !duck.hasMore || duckJob?.isActive == true) return
-        duck = duck.copy(loading = true)
-        duckJob = work.launch { fetchDuck(duck.offset) }
+        if (allDuck.loading || !allDuck.hasMore || duckJob?.isActive == true) return
+        allDuck = allDuck.copy(loading = true)
+        duckJob = work.launch { fetchDuck(allDuck.offset) }
     }
 
     private suspend fun fetchDuck(offset: Int) {
         val api = api() ?: return
         try {
             val page = api.duckAddresses(duckAccount, duckKeyword, PAGE, offset)
-            val before = if (offset == 0) emptyList() else duck.items
+            val before = if (offset == 0) emptyList() else allDuck.items
             val known = before.mapTo(HashSet()) { it.id }
-            duck = ListState(before + page.items.filter { it.id !in known }, offset + page.items.size, page.total, loaded = true)
+            allDuck = ListState(before + page.items.filter { it.id !in known }, offset + page.items.size, page.total, loaded = true)
         } catch (error: IOException) {
-            duck = duck.copy(loading = false, loaded = true, error = failure(error))
+            allDuck = allDuck.copy(loading = false, loaded = true, error = failure(error))
         }
     }
 
@@ -511,14 +529,18 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
 
     suspend fun saveDuck(item: DuckAddress, forwardTo: String?, note: String, password: String): String? = action { api ->
         val saved = api.saveDuckAddress(item.id, forwardTo, note, password)
-        duck = duck.copy(items = duck.items.map { if (it.id == saved.id) saved else it })
+        allDuck = allDuck.copy(items = allDuck.items.map { if (it.id == saved.id) saved else it })
         app.show("已保存")
     }
 
-    suspend fun deleteDuck(item: DuckAddress): String? = action { api ->
-        api.deleteDuckAddress(item.id)
-        duck = duck.copy(items = duck.items.filter { it.id != item.id }, offset = maxOf(0, duck.offset - 1), total = maxOf(0, duck.total - 1))
-        app.show("已删除")
+    /** 只从列表里删除，几秒内可以撤销。 */
+    fun removeDuck(item: DuckAddress) {
+        val api = api() ?: return
+        app.later("已从列表删除，这个地址仍会转发邮件", removedDuck, item.id, item, ::failure) {
+            api.deleteDuckAddress(item.id)
+            allDuck = allDuck.without { it.id == item.id }
+            removedDuck.settle(item.id)
+        }
     }
 
     suspend fun duckPassword(item: DuckAddress): String = api()?.duckPassword(item.id).orEmpty()

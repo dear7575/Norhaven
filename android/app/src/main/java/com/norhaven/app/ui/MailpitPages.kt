@@ -49,7 +49,6 @@ private fun AppModel.copyCode(code: String) = copy(code, "已复制 $code", secr
 fun PitInboxPage(root: Root, pit: MailpitModel) {
     val model = root.model
     val work = rememberCoroutineScope()
-    var deleting by remember { mutableStateOf<PitMail?>(null) }
     var picking by rememberSaveable { mutableStateOf(false) }
     val list = pit.list
     val view = pit.view
@@ -58,6 +57,8 @@ fun PitInboxPage(root: Root, pit: MailpitModel) {
     RootPage(root) {
         if (view.keyword.isBlank()) {
             item(key = "head") { PitHead(pit) }
+            val week = pit.home?.days.orEmpty().takeLast(7)
+            if (view.address == null && week.size > 1) item(key = "days") { InCard { WeekCard(week) { model.panel.go("stats") } } }
             val codes = pit.home?.codes.orEmpty()
             if (view.address == null && view.filter == PitFilter.ALL && codes.isNotEmpty()) item(key = "codes") {
                 InCard {
@@ -84,7 +85,7 @@ fun PitInboxPage(root: Root, pit: MailpitModel) {
             // 最上面一般就是今天的，不用再写一遍。
             if (index > 0 || day != "今天") item(key = day) { SectionBar(day, top = if (index == 0) 6.dp else 18.dp) }
             cardItems(mails, { it.id }) { mail ->
-                MailRow(mail.id, mail.sender, mail.subject, mail.code, mail.at, mail.unread, { deleting = mail }, onCopy = mail.code?.let { { model.copyCode(it) } }) { model.panel.go("message", mail.id) }
+                MailRow(mail.id, mail.sender, mail.subject, mail.code, mail.at, mail.unread, { pit.remove(mail) }, onCopy = mail.code?.let { { model.copyCode(it) } }) { model.panel.go("message", mail.id) }
             }
         }
         if (list.next != null) item(key = "more") { Loading() }
@@ -97,7 +98,6 @@ fun PitInboxPage(root: Root, pit: MailpitModel) {
             }
         }
     }
-    deleting?.let { DeleteMail(pit, it) { deleting = null } }
     if (picking) ChoiceSheet("地址", "全部地址", Glyph.At, pit.home?.addresses.orEmpty().map { Choice(it.address, it.address, if (it.unread > 0) "${it.unread} 未读" else "${it.total} 封") }, view.address, { picking = false }) {
         pit.show(view.copy(address = it))
         picking = false
@@ -118,10 +118,6 @@ private fun PitHead(pit: MailpitModel) {
         }
     }
 }
-
-@Composable
-private fun DeleteMail(pit: MailpitModel, mail: PitMail, onDone: () -> Unit = {}, onDismiss: () -> Unit) =
-    ConfirmDialog("删除这封邮件？", "“${mail.subject}”会从 Mailpit 里删除，无法恢复。", "删除", onDismiss) { pit.delete(mail).also { if (it == null) onDone() } }
 
 /** 收到过邮件的地址：点一个只看它的邮件，长按复制或清空。 */
 @Composable
@@ -147,7 +143,7 @@ fun PitAddressPage(root: Root, pit: MailpitModel) {
             val clear = SwipeAction(Glyph.Trash, "清空", palette.danger, Color.White, Feel.HEAVY) { clearing = one }
             ActionRow(
                 one.address, copy, clear,
-                listOf(SwipeAction(Glyph.Copy, "复制地址", palette.control, Color.White, Feel.DONE, copy.run), SwipeAction(Glyph.Trash, "清空它的邮件", palette.danger, Color.White, Feel.HEAVY, clear.run)),
+                listOf(SwipeAction(Glyph.Copy, "复制地址", palette.control, Color.White, Feel.DONE, run = copy.run), SwipeAction(Glyph.Trash, "清空它的邮件", palette.danger, Color.White, Feel.HEAVY, run = clear.run)),
                 clickLabel = "只看它的邮件", onClick = { open(one.address) },
             ) { AddressRow(one.address, listOf(one.subject, shortTime(one.at)).filter { it.isNotEmpty() }.joinToString(" · "), one.unread) { Avatar(one.address, 34.dp) } }
         }
@@ -189,17 +185,43 @@ fun MailpitSettings(root: Root, pit: MailpitModel) {
     if (asking) ConfirmDialog("清空所有邮件？", "Mailpit 里的 $total 封邮件会全部删除，无法恢复。", "清空", { asking = false }) { pit.clear(null) }
 }
 
+/** 从首页的柱状图进来：最近两周、总数和收信最多的地址。 */
+@Composable
+private fun PitStatsPage(model: AppModel, pit: MailpitModel) = PageFrame("收信统计", model.panel::back) {
+    val home = pit.home
+    if (home == null) {
+        item { pit.error?.let { EmptyState("读取失败", it, "重试", model.panel::reload) } ?: Loading() }
+        return@PageFrame
+    }
+    if (home.days.size > 1) block(14.dp) {
+        Group(if (home.days.size == 14) "最近两周收信" else "最近 ${home.days.size} 天收信", "只统计 Mailpit 里还保留着的邮件。", padding = PaddingValues(14.dp)) { DailyBars(home.days) }
+    }
+    block { Facts("总数", listOf("邮件" to home.total, "未读" to home.unread, "收信地址" to home.addresses.size).map { (name, count) -> Fact(name, "%,d".format(count)) }) }
+    val most = home.addresses.sortedByDescending { it.total }.take(5)
+    if (most.size > 1) block {
+        Facts("收信最多的地址", most.map { one ->
+            Fact(one.address, "${one.total} 封") {
+                pit.show(PitView(one.address))
+                model.panel.backTo(0)
+                model.tab = Tab.PIT_INBOX
+            }
+        })
+    }
+}
+
 // ---------- 一封邮件 ----------
 
 @Composable
-fun MailpitPage(model: AppModel, spot: Spot) {
+fun MailpitPage(model: AppModel, spot: Spot) = if (spot.page == "stats") PitStatsPage(model, model.panel.mailpit) else PitMailPage(model, spot)
+
+@Composable
+private fun PitMailPage(model: AppModel, spot: Spot) {
     val pit = model.panel.mailpit
     val id = spot.id.orEmpty()
     val load = rememberLoad(id) { pit.read(id) }
     val first = remember { pit.known(id) }
     val detail = load.data
     val mail = detail?.mail ?: first
-    var deleting by rememberSaveable { mutableStateOf(false) }
     // 正文由网页组件显示，不参与毛玻璃模糊，避免部分手机上闪烁。
     PageFrame("", model.panel::back, glass = false) {
         // 合成一项，避免网页组件滚出屏幕后重新加载。
@@ -214,12 +236,14 @@ fun MailpitPage(model: AppModel, spot: Spot) {
                             SettingRow(file.name, Glyph.File, value = byteText(file.size.toDouble()), trailing = { Glyph(Glyph.Download, 16.dp, "下载", palette.faint) }) { pit.download(id, file) }
                         }
                     }
-                    AppButton("删除", Modifier.fillMaxWidth(), ButtonKind.DANGER, Glyph.Trash, feel = Feel.HEAVY) { deleting = true }
+                    AppButton("删除", Modifier.fillMaxWidth(), ButtonKind.DANGER, Glyph.Trash, feel = Feel.HEAVY) {
+                        model.panel.back()
+                        pit.remove(detail.mail.copy(unread = false))
+                    }
                 } else load.error?.let { EmptyState("打不开这封邮件", it, "重试", load::again) } ?: Loading()
             }
         }
     }
-    if (deleting && mail != null) DeleteMail(pit, mail, model.panel::back) { deleting = false }
 }
 
 @Composable

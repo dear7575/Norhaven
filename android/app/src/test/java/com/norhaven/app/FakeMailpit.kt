@@ -4,6 +4,7 @@ import com.norhaven.app.data.strings
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -13,6 +14,9 @@ class FakeMailpit(private val now: Instant) {
     val mails = CopyOnWriteArrayList<JSONObject>()
     val requests = CopyOnWriteArrayList<String>()
     val bodies = ConcurrentHashMap<String, JSONObject>()
+
+    /** 旧版本服务器不统计每天的数量。 */
+    var daily = true
 
     /** 不为空时读取失败。 */
     var failure: String? = null
@@ -56,6 +60,9 @@ class FakeMailpit(private val now: Instant) {
                 }
                 JSONObject().put("total", mails.size).put("unread", mails.count { it.unread() }).put("today", mails.count { Instant.parse(it.getString("at")) >= since }).put("scanned", mails.size)
                     .put("codes", JSONArray(sorted.filter { !it.isNull("code") && it.unread() }.take(5))).put("addresses", JSONArray(addresses))
+                    .also { home ->
+                        if (daily) home.put("daily", JSONArray((13 downTo 0).map { back -> mails.count { Duration.between(since.minus(Duration.ofDays(back.toLong())), Instant.parse(it.getString("at"))).let { gap -> !gap.isNegative && gap.toDays() == 0L } } }))
+                    }
             }
             route == "GET messages" -> {
                 val found = sorted.filter { mail ->

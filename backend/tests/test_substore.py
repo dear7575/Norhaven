@@ -76,6 +76,48 @@ def test_changed_path_asks_for_login(api, store, service) -> None:
     assert api.get("/api/hub/overview?fresh=true").json()["items"][0]["state"] == "login"
 
 
+def test_missing_feature_is_not_a_wrong_address(api, store, service) -> None:
+    store.missing = {"logs", "archives"}
+    reply = api.get(f"{service}/api/logs")
+    assert reply.status_code == 502
+    assert "版本较旧" in reply.json()["error"]
+    assert api.get("/api/hub/overview?fresh=true").json()["items"][0]["state"] == "ok"
+    # 旧版本不认识归档，会直接删除，要先挡住。
+    refused = api.delete(f"{service}/api/sub/{quote('主力')}?mode=archive")
+    assert "只能彻底删除" in refused.json()["error"]
+    assert not [one for one in store.requests if one[0] == "DELETE"]
+    store.path = "/another"
+    assert api.get(f"{service}/api/logs").status_code == 409
+
+
+def test_tags_work_without_the_tags_interface(api, store, service) -> None:
+    store.missing = {"tags"}
+    subs = store.data["subs"]
+    subs[0]["tag"], subs[1]["tag"] = ["常用", "年付"], ["常用"]
+    store.data["collections"][0]["subscriptionTags"] = ["常用"]
+    assert api.get(f"{service}/api/tags").json()["data"]["tags"] == [{"name": "常用", "count": 2}, {"name": "年付", "count": 1}]
+    assert api.post(f"{service}/api/tags/rename", json={"from": "常用", "to": "年付"}).status_code == 200
+    assert (subs[0]["tag"], subs[1]["tag"], store.data["collections"][0]["subscriptionTags"]) == (["年付"], ["年付"], ["年付"])
+    assert api.post(f"{service}/api/tags/delete", json={"tags": ["年付"]}).status_code == 200
+    assert (subs[0]["tag"], store.data["collections"][0]["subscriptionTags"]) == ([], [])
+    assert subs[0]["url"] == "https://airport.example.com/a"
+    # 没有用到标签的不改动。
+    assert ("PATCH", "sub/自建") not in store.requests
+
+
+def test_flow_tells_when_it_was_read(api, store, service) -> None:
+    before = int(time.time())
+    flows = api.get(f"{service}/api/flows").json()["data"]
+    assert before <= flows["主力"]["at"] <= time.time()
+    assert flows["备用"]["none"] and flows["备用"]["at"]
+
+
+def test_refused_flow_query_does_not_blame_the_address(api, store, service) -> None:
+    store.flows["主力"] = "refused"
+    flow = api.get(f"{service}/api/flows?fresh=true").json()["data"]["主力"]
+    assert flow == {"error": "没查到流量，不影响使用"}
+
+
 def test_path_is_hidden_in_content_and_restored_when_saving(api, store, service) -> None:
     shown = api.get(f"{service}/api/subs")
     assert PATH not in shown.text
@@ -122,7 +164,7 @@ def test_actions_are_recorded_without_share_tokens(api, service) -> None:
 
 def test_flows_are_cached_and_survive_short_failures(api, store, service) -> None:
     flows = api.get(f"{service}/api/flows").json()["data"]
-    assert flows["备用"] == {"none": True}
+    assert flows["备用"]["none"]
     assert flows["主力"]["download"] == 40 * 1024**3
     # 自建节点没有流量，不去查询。
     assert "自建" not in flows
@@ -130,7 +172,7 @@ def test_flows_are_cached_and_survive_short_failures(api, store, service) -> Non
     api.get(f"{service}/api/flows")
     assert len([item for item in store.requests if item[1].startswith("sub/flow")]) == count
     store.flows["主力"] = None
-    assert api.get(f"{service}/api/flows?fresh=true").json()["data"]["主力"] == {"none": True}
+    assert api.get(f"{service}/api/flows?fresh=true").json()["data"]["主力"]["none"]
 
 
 def test_low_traffic_and_expiry_are_reported_once(hub, store) -> None:

@@ -62,14 +62,16 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     /** 正在查看的节点，为空时没有打开。 */
     var openNode by mutableStateOf<Node?>(null)
 
-    var notices by mutableStateOf(ListState<Notice>())
-        private set
-    var recent by mutableStateOf<List<Notice>>(emptyList())
-        private set
+    /** 刚删除的通知。 */
+    private val removed = Removed<Long, Notice>()
+    private var allNotices by mutableStateOf(ListState<Notice>())
+    val notices: ListState<Notice> get() = allNotices.copy(items = allNotices.items.filter { it.id !in removed }, total = maxOf(0, allNotices.total - removed.count { true }))
+    private var allRecent by mutableStateOf<List<Notice>>(emptyList())
+    val recent: List<Notice> get() = allRecent.filter { it.id !in removed }
     var recentLoaded by mutableStateOf(false)
         private set
-    var unread by mutableStateOf(0)
-        private set
+    private var allUnread by mutableStateOf(0)
+    val unread get() = maxOf(0, allUnread - removed.count { it.unread })
     var filter by mutableStateOf(ALL)
         private set
     var keyword by mutableStateOf("")
@@ -99,10 +101,11 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         sort = null
         nodeKeyword = ""
         openNode = null
-        notices = ListState()
-        recent = emptyList()
+        allNotices = ListState()
+        allRecent = emptyList()
         recentLoaded = false
-        unread = 0
+        allUnread = 0
+        removed.clear()
         filter = ALL
         keyword = ""
         opened = null
@@ -115,7 +118,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     fun reload() {
         loadServices()
         loadRecent()
-        if (notices.loaded || model.tab == Tab.NOTICES) loadNotices(reset = false)
+        if (allNotices.loaded || model.tab == Tab.NOTICES) loadNotices(reset = false)
         loadSources()
     }
 
@@ -136,6 +139,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
                 encryption = overview.encryption
                 servicesError = null
                 model.followService(overview.services)
+                model.followTroubles(overview.services)
                 if (!recentLoaded) loadRecent()
                 openNode = openNode?.let { old -> nodes.firstOrNull { it.key == old.key } ?: old }
                 if (group != null && nodes.none { it.group == group }) group = null
@@ -290,7 +294,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     /** 处理过通知里的按钮后，重新读取通知上的按钮。 */
     fun refreshNotices() {
         loadRecent()
-        if (notices.loaded) loadNotices(reset = false)
+        if (allNotices.loaded) loadNotices(reset = false)
     }
 
     private fun loadRecent() {
@@ -299,9 +303,9 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         recentJob = scope.launch {
             try {
                 val page = api.notices(limit = RECENT)
-                recent = page.items
+                allRecent = page.items
                 recentLoaded = true
-                unread = page.unread
+                allUnread = page.unread
             } catch (error: IOException) {
                 // 总览里少一块内容即可，不另外提示。
                 model.failure(error)
@@ -326,7 +330,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     }
 
     fun loadNotices(reset: Boolean, wait: Long = 0) {
-        if (reset) notices = ListState(loading = true)
+        if (reset) allNotices = ListState(loading = true)
         noticesJob?.cancel()
         noticesJob = scope.launch {
             delay(wait)
@@ -335,25 +339,25 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     }
 
     fun moreNotices() {
-        if (notices.loading || !notices.hasMore || noticesJob?.isActive == true) return
-        notices = notices.copy(loading = true)
-        noticesJob = scope.launch { fetch(notices.offset) }
+        if (allNotices.loading || !allNotices.hasMore || noticesJob?.isActive == true) return
+        allNotices = allNotices.copy(loading = true)
+        noticesJob = scope.launch { fetch(allNotices.offset) }
     }
 
     private suspend fun fetch(offset: Int) {
         val api = model.api() ?: return
         try {
             val page: NoticePage = api.notices(PAGE, offset, unread = filter.unread, alert = filter.alert, sourceId = filter.sourceId, keyword = keyword)
-            unread = page.unread
-            val before = if (offset == 0) emptyList() else notices.items
+            allUnread = page.unread
+            val before = if (offset == 0) emptyList() else allNotices.items
             val known = before.mapTo(HashSet()) { it.id }
             val merged = before + page.items.filter { it.id !in known }
             // 静默刷新时保留已经翻出来的更早内容。
             val edge = merged.lastOrNull()?.id
-            val older = if (offset == 0 && edge != null) notices.items.filter { it.id < edge } else emptyList()
-            notices = ListState(merged + older, if (older.isEmpty()) offset + page.items.size else notices.offset, page.total, loaded = true)
+            val older = if (offset == 0 && edge != null) allNotices.items.filter { it.id < edge } else emptyList()
+            allNotices = ListState(merged + older, if (older.isEmpty()) offset + page.items.size else allNotices.offset, page.total, loaded = true)
         } catch (error: IOException) {
-            notices = notices.copy(loading = false, loaded = true, error = model.failure(error))
+            allNotices = allNotices.copy(loading = false, loaded = true, error = model.failure(error))
         }
     }
 
@@ -365,7 +369,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     /** 从系统通知打开。 */
     fun open(id: Long) {
         model.tab = Tab.NOTICES
-        val known = (notices.items + recent).firstOrNull { it.id == id }
+        val known = (allNotices.items + allRecent).firstOrNull { it.id == id }
         if (known != null) return open(known)
         val api = model.api() ?: return
         scope.launch {
@@ -383,7 +387,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         if (!notice.unread) return
         val api = model.api() ?: return
         change { if (it.id == notice.id) it.copy(unread = false) else it }
-        unread = maxOf(0, unread - 1)
+        allUnread = maxOf(0, allUnread - 1)
         scope.launch {
             try {
                 api.readNotices(notice.id)
@@ -404,18 +408,23 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         model.show(if (count > 0) "已标记 $count 条为已读" else "没有未读通知")
     }
 
-    suspend fun delete(notice: Notice): String? = model.action { api ->
-        api.deleteNotice(notice.id)
+    /** 几秒内可以撤销。 */
+    fun remove(notice: Notice) {
+        val api = model.api() ?: return
         Notifier.cancelNotice(model.getApplication(), notice.id)
         if (opened?.id == notice.id) opened = null
-        notices = notices.copy(items = notices.items.filter { it.id != notice.id }, offset = maxOf(0, notices.offset - 1), total = maxOf(0, notices.total - 1))
-        loadRecent()
-        model.show("已删除")
+        model.later("已删除“${notice.title}”", removed, notice.id, notice) {
+            api.deleteNotice(notice.id)
+            allNotices = allNotices.without { it.id == notice.id }
+            if (notice.unread) allUnread = maxOf(0, allUnread - 1)
+            removed.settle(notice.id)
+            loadRecent()
+        }
     }
 
     private fun change(block: (Notice) -> Notice) {
-        notices = notices.copy(items = notices.items.map(block))
-        recent = recent.map(block)
+        allNotices = allNotices.copy(items = allNotices.items.map(block))
+        allRecent = allRecent.map(block)
     }
 
     // ---------- 来源 ----------

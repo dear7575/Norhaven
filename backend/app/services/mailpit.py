@@ -1,7 +1,7 @@
 import base64
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email import message_from_bytes, policy
 from typing import Any
 from urllib.parse import quote, unquote
@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 # Mailpit 默认只保留最近 500 封，地址和验证码都从这些里面找。
 RECENT = 500
 PAGE = 50
+# 每天收到几封：统计两周，邮件特别多时只往前翻这么多。
+DAYS = 14
+SCAN = 3000
 CODES_SHOWN = 5
 MAX_CODES = 2000
 MAX_FILE_BYTES = 40 * 1024 * 1024
@@ -204,8 +207,28 @@ class MailpitClient(Outside):
         codes = [self.shown(row) for row in rows if not row.get("Read") and self.code(row)]
         return {
             "total": found.get("total") or 0, "unread": found.get("unread") or 0, "today": today, "scanned": len(rows),
-            "codes": codes[:CODES_SHOWN], "addresses": list(addresses.values()),
+            "codes": codes[:CODES_SHOWN], "addresses": list(addresses.values()), "daily": self._daily(rows, since) if since else [],
         }
+
+    def _daily(self, rows: list[dict[str, Any]], since: datetime) -> list[int]:
+        """最近两周每天收到几封，最后一个是今天；没有翻到的那些天不算在内。"""
+
+        edge = since - timedelta(days=DAYS - 1)
+        times = [parse_time(row.get("Created")) for row in rows]
+        page, start = rows, len(rows)
+        while len(page) == RECENT and start < SCAN and (times[-1] is None or times[-1] >= edge):
+            page = self._list(start, RECENT)["messages"]
+            times += [parse_time(row.get("Created")) for row in page]
+            start += len(page)
+        counts = [0] * DAYS
+        for at in times:
+            if at and at >= edge:
+                # 手机的时间稍慢时，刚收到的也算今天。
+                counts[min((at - edge).days, DAYS - 1)] += 1
+        oldest = times[-1] if times else None
+        if len(page) == RECENT and oldest and oldest >= edge:
+            return counts[min((oldest - edge).days + 1, DAYS - 1):]
+        return counts
 
     def messages(self, query: dict[str, str]) -> dict[str, Any]:
         """邮件列表；[next] 是下一页从哪里开始，没有更多时为空。"""

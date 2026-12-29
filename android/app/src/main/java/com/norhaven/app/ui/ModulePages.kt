@@ -74,7 +74,7 @@ fun AppModel.stateOf(module: Module): ModuleState {
     val source = module.source
     return when {
         !module.enabled -> ModuleState("已停用")
-        module.kind == Module.HOME -> ModuleState(troubles(this).size.let { if (it > 0) "$it 项需要处理" else "一切正常" })
+        module.kind == Module.HOME -> ModuleState(troubles.size.let { if (it > 0) "$it 项需要处理" else "一切正常" })
         module.kind == Module.NOTICES -> ModuleState(if (hub.unread > 0) "${hub.unread} 条新的" else "没有新的")
         module.kind == Module.KOMARI -> {
             val all = hub.komari.orEmpty()
