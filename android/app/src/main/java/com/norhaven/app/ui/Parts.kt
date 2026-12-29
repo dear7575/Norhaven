@@ -215,8 +215,14 @@ private val DarkTints = listOf(0xFF2F4A43, 0xFF2C3A55, 0xFF4A3357, 0xFF50402A, 0
 
 @Composable
 fun Avatar(name: String, size: Dp = 38.dp) {
-    val letter = name.firstOrNull(Char::isLetterOrDigit)?.uppercase() ?: "@"
-    LetterTile(letter, name, size)
+    LetterTile(avatarLetter(name), name, size)
+}
+
+fun avatarLetter(name: String) = name.firstOrNull(Char::isLetterOrDigit)?.uppercase() ?: "@"
+
+/** 头像在浅色和深色下的底色与字色，给桌面组件用。 */
+fun avatarTint(name: String): Pair<Pair<Int, Int>, Pair<Int, Int>> = Math.floorMod(name.hashCode(), Hue.entries.size).let { index ->
+    (LightTints[index].first.toInt() to LightTints[index].second.toInt()) to (DarkTints[index].toInt() to android.graphics.Color.WHITE)
 }
 
 /** 写着字母的色块，颜色由 [seed] 决定。 */

@@ -26,6 +26,7 @@ import com.norhaven.app.data.Api
 import com.norhaven.app.data.ApiException
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
+import com.norhaven.app.widget.Widgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -227,6 +228,7 @@ class MailService : Service() {
 /** 查询新通知，成功时返回真。 */
 private suspend fun check(context: Context, session: Session): Boolean = try {
     NoticeWatcher.check(context, session)
+    Widgets.update(context)
     true
 } catch (error: IOException) {
     Log.i(TAG, "查询新通知失败：${error.javaClass.simpleName}")

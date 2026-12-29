@@ -25,6 +25,8 @@ import com.norhaven.app.notify.Hub
 import com.norhaven.app.notify.MailService
 import com.norhaven.app.notify.Notifier
 import com.norhaven.app.notify.Push
+import com.norhaven.app.widget.WidgetKind
+import com.norhaven.app.widget.Widgets
 import com.norhaven.app.notify.copyText
 import java.io.IOException
 import java.io.OutputStream
@@ -42,7 +44,7 @@ import kotlinx.coroutines.launch
 
 /** 盖在模块上面的整页设置；[MAIN] 是 App 自己的设置，其他的从它、从模块自己的设置或从总览打开。 */
 enum class SettingsPage {
-    MAIN, NOTIFY, CONNECT, DEVICES, TELEGRAM, LOG, LOOK, ICON, FEEL, LOCK, NETWORK, ABOUT,
+    MAIN, NOTIFY, CONNECT, DEVICES, TELEGRAM, LOG, LOOK, ICON, FEEL, LOCK, WIDGETS, NETWORK, ABOUT,
 
     /** 添加和管理模块，[MODULE] 是其中一个，[SERVICE] 和 [ACTIONS] 是某个服务的连接和操作记录。 */
     MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD,
@@ -158,6 +160,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return try {
             Api(next).check()
             store.saveSession(next)
+            Widgets.refresh(getApplication())
             session = next
             tab = Tab.HOME
             mail.recall()
@@ -178,6 +181,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         serverJob?.cancel()
         val previous = session
         store.clearSession()
+        Widgets.redraw(app)
         MailService.sync(app)
         Push.stop(app, previous)
         Notifier.cancelAll(app)
@@ -219,6 +223,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (next == ignored) return
         ignored = next
         store.ignored = next
+        Widgets.redraw(getApplication())
     }
 
     // ---------- 列表 ----------
@@ -248,6 +253,33 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             board.join()
             refreshing = false
         }
+    }
+
+    /** 能放到桌面的组件，没有添加的模块不列出。 */
+    val widgets: List<WidgetKind>
+        get() = WidgetKind.entries.filter { kind ->
+            when (kind) {
+                WidgetKind.BOARD -> true
+                WidgetKind.MAIL -> mail.on
+                WidgetKind.SERVERS -> hub.services.orEmpty().any { it.isKomari && it.enabled }
+                WidgetKind.RENEW -> hub.services.orEmpty().any { it.kind == "renewlet" && it.enabled }
+            }
+        }
+
+    /** 桌面组件是否隐藏邮件和续费的内容。 */
+    var widgetPrivate by mutableStateOf(store.widgetPrivate)
+        private set
+
+    fun hideWidgets(on: Boolean) {
+        widgetPrivate = on
+        store.widgetPrivate = on
+        Widgets.redraw(getApplication())
+    }
+
+    /** 没有选过是否隐藏时，跟着指纹解锁变。 */
+    fun followLock() {
+        widgetPrivate = store.widgetPrivate
+        Widgets.redraw(getApplication())
     }
 
     /** 从桌面图标菜单进来时，先关掉正在进行的搜索。 */
@@ -435,10 +467,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 从通知打开新邮件，[mail] 为空时只打开收件页；这时服务列表可能还没读到。 */
+    /** 从通知或桌面组件打开新邮件，[mail] 为空时只打开收件页；这时服务列表可能还没读到。续费也从这里打开。 */
     fun openMail(kind: String, id: String, mail: String) {
         val known = hub.services?.firstOrNull { it.id == id }
-        if (hub.services != null && known?.enabled != true) return show("${if (kind == HubService.MAIL) "邮件" else "这个 Mailpit"}已停用或移除")
+        if (hub.services != null && known?.enabled != true) return show("${if (kind == HubService.MAIL) "邮件" else if (kind == "renewlet") "续费" else "这个 Mailpit"}已停用或移除")
         this.mail.closeDetail()
         settings = null
         hub.openNode = null
@@ -451,6 +483,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             mail.toLongOrNull()?.let(this.mail::open)
             return
         }
+        if (kind == "renewlet") return enter(known ?: HubService(id, "renewlet", "Renewlet", "", true))
         panel.open(known ?: HubService(id, "mailpit", "Mailpit", "", true), if (mail.isEmpty()) "" else "message/$mail")
         tab = Tab.PIT_INBOX
     }

@@ -26,8 +26,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.content.pm.ShortcutManagerCompat
+import android.appwidget.AppWidgetManager
 import com.norhaven.app.data.NoticeLevel
 import com.norhaven.app.data.Store
+import com.norhaven.app.widget.WidgetKind
 import org.junit.Assert.assertFalse
 import androidx.compose.ui.test.performTextReplacement
 import org.json.JSONObject
@@ -35,6 +37,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -560,6 +563,31 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         assertEquals("读到以后仍按排好的顺序", listOf("komari" to true, "alerts" to true, "mail" to true, "notices" to false), next.cards.map { it.key to it.shown }.take(4))
         assertEquals(1, next.cards.first { it.key == Module.MAIL }.count)
         assertTrue(rule.onAllNodesWithText("数据库备份完成").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `桌面组件只列出添加了的模块，可以隐藏内容`() {
+        shadowOf(AppWidgetManager.getInstance(app)).setRequestPinAppWidgetSupported(true)
+        openPage(SettingsPage.WIDGETS, "要处理的事和四个数字 · 4×2")
+        assertEquals(listOf(WidgetKind.BOARD, WidgetKind.MAIL, WidgetKind.SERVERS), model.widgets)
+        assertEquals(0, rule.onAllNodesWithText("续费").fetchSemanticsNodes().size)
+        fake.hub.addRenewlet()
+        rule.runOnIdle { model.hub.refreshServices() }
+        waitFor("最近一笔和 30 天合计 · 2×2")
+        settle()
+        shot("widgets-page")
+        rule.onNodeWithContentDescription("添加续费组件").assertExists()
+        rule.onNodeWithText("隐藏内容").performClick()
+        waitUntil { Store(app).widgetPrivate }
+    }
+
+    @Test
+    fun `从续费组件打开，服务列表还没读到也行`() {
+        fake.hub.addRenewlet()
+        start()
+        rule.runOnIdle { model.openMail("renewlet", "r1", "") }
+        assertEquals("renewlet", model.panel.service?.kind)
+        waitFor("未来 30 天要付")
     }
 
     @Test
