@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 桌面组件的颜色，跟随手机的深浅。 -->
+    <color name="widget_card">#212124</color>
+    <color name="widget_text">#E9E9EA</color>
+    <color name="widget_text3">#98989B</color>
+    <color name="widget_line">#14FFFFFF</color>
+    <color name="widget_control">#5B9AFF</color>
+    <color name="widget_code">#FB8A55</color>
+    <color name="widget_code_back">#3A271E</color>
+    <color name="widget_warn">#D9B463</color>
+    <color name="widget_bad">#E5605A</color>
+    <color name="widget_good">#2FB26A</color>
+</resources>
