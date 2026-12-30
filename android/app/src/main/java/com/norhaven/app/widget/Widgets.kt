@@ -137,11 +137,16 @@ object Widgets {
         }
     }
 
+    internal val askLauncher = { manager: AppWidgetManager, name: ComponentName, done: PendingIntent -> manager.requestPinAppWidget(name, null, done) }
+
+    /** 向桌面发出请求，测试时换成没有反应的桌面。 */
+    internal var ask = askLauncher
+
     fun canAdd(context: Context) = AppWidgetManager.getInstance(context)?.isRequestPinAppWidgetSupported == true
 
-    /** 请桌面添加一个，由桌面弹窗确认；桌面拒绝时返回假。 */
+    /** 请桌面添加一个，由桌面弹窗确认；桌面拒绝时返回假。有的桌面返回真却什么都不做，要看 [ids] 有没有变多。 */
     fun add(context: Context, kind: WidgetKind): Boolean =
-        runCatching { AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, kind.provider), null, null) }.getOrDefault(false)
+        runCatching { ask(AppWidgetManager.getInstance(context), ComponentName(context, kind.provider), refreshIntent(context)) }.getOrDefault(false)
 
     fun refreshIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
         context, 0, Intent(context, BoardWidget::class.java).setAction(REFRESH), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

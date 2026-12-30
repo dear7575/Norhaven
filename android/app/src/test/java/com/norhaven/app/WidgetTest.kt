@@ -321,8 +321,8 @@ class WidgetTest {
     @Test
     fun `背景设置存得住，乱写的按默认`() {
         val skin = Skin(Skin.Back.NONE, Skin.Shade.DARK, 40)
-        assertEquals(skin, Skin.of(skin.save()))
-        listOf(null, "", "x,y,z", "GLASS,SYSTEM,90").forEach { assertEquals(Skin(), Skin.of(it)) }
+        listOf(skin, Skin(clear = 0), Skin(clear = 73), Skin(clear = 90)).forEach { assertEquals(it, Skin.of(it.save())) }
+        listOf(null, "", "x,y,z", "GLASS,SYSTEM,95").forEach { assertEquals(Skin(), Skin.of(it)) }
         val bare = apply(sample, WidgetKind.SERVERS, skin = skin)
         assertEquals(View.GONE to View.GONE, bare.findViewById<View>(R.id.fill).visibility to bare.findViewById<View>(R.id.edge).visibility)
         val color = { shade: Skin.Shade -> apply(sample, WidgetKind.SERVERS, skin = Skin(shade = shade)).findViewById<TextView>(R.id.big).currentTextColor }
@@ -362,6 +362,24 @@ class WidgetTest {
                 assertTrue("${if (dark) "深色" else "浅色"} $tone 只有 $ratio", ratio >= least)
             }
         }
+    }
+
+    /** 底色很淡时，深浅跟着壁纸走，字的颜色和壁纸总是反着的。 */
+    @Test
+    fun `玻璃很透明时字也看得清`() {
+        for (dark in listOf(false, true)) for (clear in 41..90) {
+            val context = app.createConfigurationContext(Configuration(app.resources.configuration).apply { uiMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO })
+            val wall = if (dark) 0xFF505050.toInt() else 0xFFB0B0B0.toInt()
+            val base = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(context.getColor(R.color.widget_card), Skin(clear = clear).alpha), wall)
+            listOf(Tone.TEXT to 4.5, Tone.SOFT to 2.5).forEach { (tone, least) ->
+                val ratio = ColorUtils.calculateContrast(context.getColor(tone.color), base)
+                assertTrue("${if (dark) "深色" else "浅色"} $clear% $tone 只有 $ratio", ratio >= least)
+            }
+        }
+        // 测试环境读不到壁纸，按暗的算：太透明时用浅色字，不透明时照旧跟随系统。
+        val big = { skin: Skin -> Color.luminance(apply(sample, WidgetKind.SERVERS, skin = skin).findViewById<TextView>(R.id.big).currentTextColor) }
+        assertTrue(big(Skin(clear = 40)) < 0.1f && big(Skin(clear = 41)) > 0.8f)
+        assertTrue("自己选了浅色就不变", big(Skin(shade = Skin.Shade.LIGHT, clear = 90)) < 0.1f)
     }
 
     @Test

@@ -1,12 +1,18 @@
 package com.norhaven.app.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,7 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,8 +46,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.norhaven.app.AppModel
+import com.norhaven.app.R
+import com.norhaven.app.data.spaced
 import com.norhaven.app.widget.Pick
 import com.norhaven.app.widget.PickOption
 import com.norhaven.app.widget.Picks
@@ -49,6 +61,8 @@ import com.norhaven.app.widget.Snapshot
 import com.norhaven.app.widget.WidgetKind
 import com.norhaven.app.widget.WidgetViews
 import com.norhaven.app.widget.Widgets
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** 桌面组件：背景、已放上的显示什么、添加到桌面，以及是否隐藏内容。 */
 @Composable
@@ -56,9 +70,27 @@ internal fun WidgetPage(model: AppModel, onBack: () -> Unit) {
     val context = LocalContext.current
     // 去桌面加了或移走了组件，回来时重新看一遍。
     var placed by remember { mutableStateOf(emptyList<Pair<WidgetKind, Int>>()) }
-    LifecycleResumeEffect(Unit) {
+    fun look() {
         placed = WidgetKind.entries.filter { it.choose }.flatMap { kind -> Widgets.ids(context, kind).map { kind to it } }
+    }
+    LifecycleResumeEffect(Unit) {
+        look()
         onPauseOrDispose {}
+    }
+    var adding by remember { mutableStateOf<WidgetKind?>(null) }
+    var stuck by rememberSaveable { mutableStateOf(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(adding) {
+        val kind = adding ?: return@LaunchedEffect
+        when (askToAdd(context, kind, lifecycle)) {
+            true -> {
+                look()
+                model.show(spaced("已添加", "${kind.label}组件"))
+            }
+            false -> stuck = true
+            null -> Unit
+        }
+        adding = null
     }
     var choosing by remember { mutableStateOf<Pair<WidgetKind, Int>?>(null) }
     PageFrame("桌面组件", onBack) {
@@ -75,25 +107,58 @@ internal fun WidgetPage(model: AppModel, onBack: () -> Unit) {
         }
         block {
             val direct = remember { Widgets.canAdd(context) }
-            val manual = "长按桌面空白处，打开组件列表，找到 Norhaven。"
-            Group("添加到桌面", "只列出你添加了的模块。" + if (direct) "点“添加”没有反应时，$manual" else manual) {
+            Group("添加到桌面", "只列出你添加了的模块。" + if (direct) "也可以长按桌面空白处，从组件列表里添加。" else BY_HAND) {
                 model.widgets.forEachIndexed { index, kind ->
                     if (index > 0) Divider(54.dp)
                     CardRow(kind.label, "${kind.note} · ${kind.size}", { KindIcon(kind) }) {
-                        if (direct) AppButton("添加", compact = true, description = "添加${kind.label}组件") {
-                            if (!Widgets.add(context, kind)) model.show("桌面没有同意，请从组件列表里添加")
-                        }
+                        if (direct) AppButton("添加", compact = true, enabled = adding == null, description = "添加${kind.label}组件") { adding = kind }
                     }
                 }
             }
         }
         block { Group(note = "打开后邮件、通知、验证码和续费只显示数量，点开 App 再看。") { SwitchRow("隐藏内容", model.widgetPrivate, Glyph.Eye) { model.hideWidgets(it) } } }
     }
+    if (stuck) FormSheet("桌面没有加上", { stuck = false }) {
+        fun open(intent: Intent) {
+            stuck = false
+            runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { model.show("打不开，请自己到桌面或系统设置里操作") }
+        }
+        Label("有些手机的桌面不让 App 直接添加组件。可以自己添加：", Type.body, color = palette.text2, lines = 3)
+        Card(radius = 16.dp, padding = PaddingValues(14.dp)) { Label(BY_HAND + if (XIAOMI) "小米手机要先点“安卓小部件”。" else "", Type.body, lines = 5) }
+        AppButton("去桌面", Modifier.fillMaxWidth(), ButtonKind.SOLID) { open(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)) }
+        Label("或者在应用的权限里允许“桌面快捷方式”（有的手机没有这一项），再回来点一次“添加”。", Type.facts, color = palette.text3, lines = 3)
+        AppButton("打开应用设置", Modifier.fillMaxWidth(), ButtonKind.PLAIN) { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
+    }
     choosing?.let { (kind, id) ->
         Sheet(kind.label, { choosing = null }) {
             WidgetPicker(kind, id, Modifier.weight(1f, fill = false)) { choosing = null }
         }
     }
+}
+
+private const val BY_HAND = "长按桌面空白处，打开组件列表，找到 Norhaven。"
+private val XIAOMI get() = Build.MANUFACTURER.equals("xiaomi", ignoreCase = true)
+
+/**
+ * 请桌面添加一个组件，看它有没有真的放上去：真是放好了，假是桌面没有反应，空是弹出过确认但没有放。
+ * 桌面弹出确认时，App 会退到后面，等用户处理完回来再看。
+ */
+private suspend fun askToAdd(context: Context, kind: WidgetKind, lifecycle: Lifecycle): Boolean? {
+    val before = Widgets.ids(context, kind).size
+    if (!Widgets.add(context, kind)) return false
+    var asked = false
+    var left = 2_000L
+    while (left > 0) {
+        delay(100)
+        left -= 100
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+            asked = true
+            left = 1_000
+        }
+        if (Widgets.ids(context, kind).size > before) return true
+    }
+    return if (asked) null else false
 }
 
 @Composable
@@ -111,15 +176,18 @@ private fun chosenText(picks: List<Pick>, shot: Snapshot?): String {
 
 @Composable
 private fun SkinGroup(skin: Skin, onChange: (Skin) -> Unit) = Group("背景") {
-    SkinPreview(skin)
+    // 滑动时只改预览，松手才保存并重画桌面上的组件。
+    var clear by remember(skin.clear) { mutableIntStateOf(skin.clear) }
+    val shown = skin.copy(clear = clear)
+    SkinPreview(shown)
     Box(Modifier.padding(14.dp)) { Segments(Skin.Back.entries.map { it.name to it.label }, skin.back.name) { onChange(skin.copy(back = Skin.Back.valueOf(it))) } }
     Divider(14.dp)
     val bare = skin.back == Skin.Back.NONE
-    val shades = Skin.Shade.entries.filter { if (bare) it.words != null else it != Skin.Shade.WALLPAPER || Build.VERSION.SDK_INT >= 31 }.map { it.name to if (bare) it.words!! else it.label }
+    val shades = Skin.Shade.entries.filter { if (bare) it.words != null else it != Skin.Shade.WALLPAPER || Build.VERSION.SDK_INT >= 31 }.map { it.name to if (bare) it.words!! else if (shown.thin && it == Skin.Shade.SYSTEM) it.words!! else it.label }
     ChooseRow(if (bare) "文字颜色" else "颜色", shades, skin.shade.name.takeIf { now -> shades.any { it.first == now } } ?: Skin.Shade.SYSTEM.name, Glyph.Moon) { onChange(skin.copy(shade = Skin.Shade.valueOf(it))) }
     if (skin.back == Skin.Back.GLASS) {
         Divider(48.dp)
-        ChooseRow("透明程度", Skin.CLEAR.map { "$it" to "$it%" }, "${skin.clear}", Glyph.Layers) { onChange(skin.copy(clear = it.toInt())) }
+        SlideRow("透明程度", clear, Skin.CLEAR, Glyph.Layers, "太透明时，字可能看不清".takeIf { shown.thin }, { clear = it }) { onChange(skin.copy(clear = clear)) }
     }
 }
 
@@ -130,9 +198,14 @@ private fun SkinPreview(skin: Skin) {
     val config = LocalConfiguration.current
     val shot = remember { Snapshot.sample() }
     val wall = Brush.linearGradient(listOf(Color(0xFFE9A36B), Color(0xFF7D9DB5), Color(0xFF2F5473), Color(0xFF6E8F7A)))
+    // 只是透明程度变了时不用重画，改底色就行，滑动才跟手。
+    val base = skin.copy(clear = if (skin.thin) Skin.CLEAR.last else Skin.CLEAR.first)
     Row(Modifier.fillMaxWidth().background(wall).padding(14.dp).clearAndSetSemantics {}, Arrangement.spacedBy(12.dp)) {
         listOf(WidgetKind.TREND, WidgetKind.NOTICES).forEach { kind ->
             AndroidView(::FrameLayout, Modifier.weight(1f).height(158.dp)) { box ->
+                val drawn = base to config
+                if (box.tag == drawn) return@AndroidView box.dim(skin)
+                box.tag = drawn
                 box.removeAllViews()
                 val views = WidgetViews(context, shot, signedIn = true, ignored = emptySet(), hidden = false, skin = skin)
                 // 只是示意，点了没有反应。
@@ -140,6 +213,10 @@ private fun SkinPreview(skin: Skin) {
             }
         }
     }
+}
+
+private fun FrameLayout.dim(skin: Skin) {
+    findViewById<ImageView>(R.id.fill)?.imageAlpha = skin.alpha
 }
 
 // ---------- 选显示什么 ----------

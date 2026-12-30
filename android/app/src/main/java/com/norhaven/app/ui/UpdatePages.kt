@@ -135,7 +135,7 @@ private fun NewVersion(update: UpdateModel, release: AppRelease) = Card(padding 
             if (received != null) Label("${received * 100 / release.size}%", Type.value.digits, color = palette.text2)
         }
         if (received != null) {
-            UsageBar(received.toDouble() / release.size, 6.dp)
+            ProgressBar(received.toDouble() / release.size, 6.dp)
             AppButton("取消", Modifier.fillMaxWidth(), ButtonKind.SUBTLE, onClick = update::cancel)
         } else {
             Notes(release)

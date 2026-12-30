@@ -1,5 +1,9 @@
 package com.norhaven.app
 
+import android.content.Intent
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import android.app.Application
 import android.appwidget.AppWidgetManager
 import androidx.compose.ui.geometry.Offset
@@ -715,6 +719,56 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         waitUntil { Store(app).widgetPrivate }
     }
 
+    /** [answers] 为假时模拟答应了却什么都不做的桌面。 */
+    private fun askForWidget(answers: Boolean) {
+        Widgets.ask = if (answers) Widgets.askLauncher else { _, _, _ -> true }
+        shadowOf(AppWidgetManager.getInstance(app)).setRequestPinAppWidgetSupported(true)
+        openPage(SettingsPage.WIDGETS, "要处理的事和四个数字 · 4×2")
+        rule.onNodeWithContentDescription("添加服务器组件").performScrollTo().performClick()
+    }
+
+    @Test
+    fun `桌面说可以却没有加上时，告诉用户怎么办`() {
+        askForWidget(answers = false)
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals("先等一会，别急着说没加上", 0, rule.onAllNodesWithText("桌面没有加上").fetchSemanticsNodes().size)
+        rule.mainClock.advanceTimeBy(2_000)
+        waitFor("桌面没有加上")
+        settle()
+        shot("widgets-stuck")
+        tap("去桌面")
+        assertTrue(Intent.CATEGORY_HOME in shadowOf(app).nextStartedActivity.categories)
+        gone("桌面没有加上")
+        rule.onNodeWithContentDescription("添加服务器组件").performScrollTo().performClick()
+        rule.mainClock.advanceTimeBy(3_000)
+        waitFor("桌面没有加上")
+        settle()
+        tap("打开应用设置")
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(app).nextStartedActivity.action)
+    }
+
+    @Test
+    fun `真的加上了才说已添加`() {
+        askForWidget(answers = true)
+        waitFor("已添加服务器组件")
+        rule.mainClock.advanceTimeBy(3_000)
+        settle()
+        assertEquals(0, rule.onAllNodesWithText("桌面没有加上").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `桌面弹出确认但用户没有放时，不再打扰`() {
+        askForWidget(answers = false)
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        rule.mainClock.advanceTimeBy(5_000)
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.mainClock.advanceTimeBy(3_000)
+        settle()
+        assertEquals(0, rule.onAllNodesWithText("桌面没有加上").fetchSemanticsNodes().size)
+        rule.onNodeWithContentDescription("添加服务器组件").assertIsEnabled()
+        assertTrue(Widgets.ids(app, WidgetKind.SERVERS).isEmpty())
+    }
+
     /** 放一个组件到桌面上，返回它的编号。 */
     private fun place(kind: WidgetKind) = shadowOf(AppWidgetManager.getInstance(app)).createWidget(kind.provider, R.layout.widget_wait)
 
@@ -724,9 +778,30 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         openPage(SettingsPage.WIDGETS, "已放到桌面的")
         settle()
         shot("widgets-skin")
-        tap("透明程度")
-        tap("40%")
+        waitFor("30%")
+        val slider = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress) and hasContentDescription("透明程度"))
+        slider.performTouchInput {
+            down(Offset(width * 0.4f, centerY))
+            moveTo(Offset(width * 0.6f, centerY))
+            moveTo(Offset(width * 0.8f, centerY))
+        }
+        rule.waitForIdle()
+        assertEquals("松手前只改预览", Skin(), Skin.of(Store(app).widgetSkin))
+        slider.performTouchInput { up() }
+        settle()
+        val clear = Skin.of(Store(app).widgetSkin).clear
+        assertTrue("滑到了 $clear", clear in 68..80)
+        waitFor("$clear%")
+        waitFor("跟随壁纸")
+        waitFor("字可能看不清")
+        shot("widgets-clear")
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(200f) }
+        settle()
+        assertEquals("最多到 90%", 90, model.widgetSkin.clear)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(40f) }
+        settle()
         assertEquals(Skin(clear = 40), Skin.of(Store(app).widgetSkin))
+        waitFor("跟随系统")
         tap("全透明")
         assertEquals(Skin.Back.NONE, model.widgetSkin.back)
         assertEquals("全透明没有透明程度", 0, rule.onAllNodesWithText("透明程度").fetchSemanticsNodes().size)

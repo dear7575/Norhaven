@@ -61,8 +61,15 @@ fun androidx.compose.foundation.layout.BoxScope.StatusDot(color: Color) =
 
 /** 占用比例的细条；接近用满时变色。 */
 @Composable
-fun UsageBar(share: Double?, height: Dp = 4.dp) = Box(Modifier.fillMaxWidth().height(height).clip(CircleShape).background(if (palette.dark) palette.track else palette.field)) {
-    if (share != null && share > 0) Box(Modifier.fillMaxWidth(share.coerceIn(0.02, 1.0).toFloat()).fillMaxHeight().clip(CircleShape).background(usageColor(share)))
+fun UsageBar(share: Double?, height: Dp = 4.dp) = ShareBar(share, height, usageColor(share ?: 0.0))
+
+/** 进行到哪里的细条，例如下载；快完成是好事，颜色一直不变。 */
+@Composable
+fun ProgressBar(share: Double, height: Dp = 4.dp) = ShareBar(share, height, palette.switchOn)
+
+@Composable
+private fun ShareBar(share: Double?, height: Dp, color: Color) = Box(Modifier.fillMaxWidth().height(height).clip(CircleShape).background(if (palette.dark) palette.track else palette.field)) {
+    if (share != null && share > 0) Box(Modifier.fillMaxWidth(share.coerceIn(0.02, 1.0).toFloat()).fillMaxHeight().clip(CircleShape).background(color))
 }
 
 @Composable
