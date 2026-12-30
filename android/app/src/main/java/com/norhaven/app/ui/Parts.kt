@@ -66,11 +66,14 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +85,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -427,6 +431,35 @@ fun SwitchRow(title: String, checked: Boolean, icon: ImageVector? = null, note: 
         }
         SquareSwitch(checked, source)
     }
+}
+
+/** 左右滑动选百分比。滑的时候 [onChange] 一直给出新的数，松手后才用 [onDone] 保存。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SlideRow(title: String, percent: Int, range: IntRange, icon: ImageVector, note: String? = null, onChange: (Int) -> Unit, onDone: () -> Unit) = Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(24.dp), Alignment.Center) { Glyph(icon, 20.dp, tint = palette.icon) }
+        Label(title, Type.row, Modifier.weight(1f))
+        Label("$percent%", Type.value.digits, color = palette.text2)
+    }
+    val state = rememberSliderState(percent.toFloat(), trackRange = range.first.toFloat()..range.last.toFloat())
+    LaunchedEffect(percent) { if (state.value.roundToInt() != percent) state.value = percent.toFloat() }
+    Slider(
+        state = state,
+        onValueChange = {
+            state.value = it
+            onChange(it.roundToInt())
+        },
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = title }, onValueChangeFinished = onDone,
+        thumb = { Box(Modifier.size(24.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape).border(0.5.dp, palette.hairline, CircleShape)) },
+        track = {
+            Box(Modifier.fillMaxWidth().height(6.dp).background(palette.track, CircleShape)) {
+                Box(Modifier.fillMaxWidth((percent - range.first).toFloat() / (range.last - range.first)).fillMaxHeight().background(palette.switchOn, CircleShape))
+            }
+        },
+    )
+    // 放在下面，滑动途中出现时不会把滑块顶走。
+    if (note != null) Label(note, Type.facts, Modifier.padding(bottom = 8.dp), palette.text3, lines = 2)
 }
 
 /** 圆角方形开关，按住时滑块变宽。 */

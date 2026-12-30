@@ -20,11 +20,18 @@ data class Skin(val back: Back = Back.GLASS, val shade: Shade = Shade.SYSTEM, va
         SYSTEM("跟随系统", "跟随壁纸"), LIGHT("浅色", "深色字"), DARK("深色", "浅色字"), WALLPAPER("壁纸取色", null)
     }
 
+    /** 底色淡到壁纸会影响看字，跟随系统时改为跟着壁纸选深浅。 */
+    val thin get() = back == Back.NONE || back == Back.GLASS && clear > THIN
+
+    /** 底色的不透明程度，0 到 255。 */
+    val alpha get() = if (back == Back.GLASS) 255 * (100 - clear) / 100 else 255
+
     fun save() = "$back,$shade,$clear"
 
     companion object {
-        /** 再透明就看不清字了。 */
-        val CLEAR = listOf(10, 20, 30, 40)
+        /** 可以选的透明程度；再往上就是“全透明”。 */
+        val CLEAR = 0..90
+        private const val THIN = 40
 
         fun of(saved: String?): Skin {
             val part = saved.orEmpty().split(',')
@@ -48,7 +55,7 @@ class Paint(private val context: Context, private val skin: Skin) {
     val dark: Boolean? = when {
         skin.shade == Skin.Shade.LIGHT -> false
         skin.shade == Skin.Shade.DARK -> true
-        skin.back == Skin.Back.NONE -> darkWallpaper()
+        skin.thin && skin.shade == Skin.Shade.SYSTEM -> darkWallpaper()
         Build.VERSION.SDK_INT >= 31 -> null
         else -> context.night
     }
@@ -77,7 +84,7 @@ class Paint(private val context: Context, private val skin: Skin) {
         views.setViewVisibility(R.id.fill, if (skin.back == Skin.Back.NONE) View.GONE else View.VISIBLE)
         views.setViewVisibility(R.id.edge, if (glass) View.VISIBLE else View.GONE)
         views.setImageViewResource(R.id.fill, if (skin.shade == Skin.Shade.WALLPAPER) R.drawable.widget_card_tint else pick(R.drawable.widget_card, R.drawable.widget_card_light, R.drawable.widget_card_dark))
-        views.setInt(R.id.fill, "setImageAlpha", if (glass) 255 * (100 - skin.clear) / 100 else 255)
+        views.setInt(R.id.fill, "setImageAlpha", skin.alpha)
         views.setImageViewResource(R.id.edge, pick(R.drawable.widget_edge, R.drawable.widget_edge_light, R.drawable.widget_edge_dark))
         TEXT.forEach { tone(views, it, Tone.TEXT) }
         SOFT.forEach { tone(views, it, Tone.SOFT) }
