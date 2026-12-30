@@ -296,10 +296,10 @@ class WidgetViews(
         show(R.id.count, !shown)
         icon(R.drawable.widget_code, Tone.CODE)
         val from = mail ?: listOfNotNull(shot.mail, shot.pit).first().let { part -> MailLine("", "", "", false, null, null, part.service) }
-        setOnClickPendingIntent(android.R.id.background, if (shown) copy(mail, mail.code!!) else openMail(if (from.service == shot.mail?.service) HubService.MAIL else "mailpit", from.service, from.id))
+        setOnClickPendingIntent(android.R.id.background, if (shown) copy(mail, mail.code) else openMail(if (from.service == shot.mail?.service) HubService.MAIL else "mailpit", from.service, from.id))
         setTextViewText(R.id.hint, if (codes.isNotEmpty()) "${codes.size} 个新的，点开看" else shot.problem ?: "最近一小时没有")
         if (!shown) return setContentDescription(android.R.id.background, null)
-        setTextViewText(R.id.big, prettyCode(mail.code!!))
+        setTextViewText(R.id.big, prettyCode(mail.code))
         setTextViewText(R.id.note, "${mail.sender} · ${clock(mail.at)}")
         setContentDescription(android.R.id.background, "复制验证码 ${mail.code}，来自${mail.sender}")
     }

@@ -7,7 +7,6 @@
     android:theme="@android:style/Theme.DeviceDefault.DayNight">
 
     <ImageView
-        android:id="@+id/fill"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
@@ -15,7 +14,6 @@
         android:src="@drawable/widget_card" />
 
     <ImageView
-        android:id="@+id/edge"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
@@ -40,14 +38,12 @@
             android:minHeight="20dp">
 
             <ImageView
-                android:id="@+id/icon"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/widget_pit" />
 
             <TextView
-                android:id="@+id/title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Mailpit"
@@ -62,7 +58,6 @@
                 android:maxWidth="190dp" />
 
             <TextView
-                android:id="@+id/state"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -78,7 +73,6 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/list"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:gravity="start"
@@ -86,7 +80,6 @@
             android:layout_marginTop="4dp">
 
             <LinearLayout
-                android:id="@+id/entry"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:gravity="center_vertical"
@@ -100,7 +93,6 @@
                     android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/name"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -114,7 +106,6 @@
                         android:fontFamily="sans-serif-medium" />
 
                     <TextView
-                        android:id="@+id/pill"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="000"
@@ -134,7 +125,6 @@
                         android:visibility="gone" />
 
                     <TextView
-                        android:id="@+id/time"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="10:24"
@@ -147,7 +137,6 @@
                         android:layout_marginStart="6dp" />
 
                     <ImageView
-                        android:id="@+id/unread"
                         android:layout_width="6dp"
                         android:layout_height="6dp"
                         android:importantForAccessibility="no"
@@ -158,7 +147,6 @@
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/note"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="订单已发货"
@@ -172,7 +160,6 @@
             </LinearLayout>
 
             <LinearLayout
-                android:id="@+id/entry"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:gravity="center_vertical"
@@ -186,7 +173,6 @@
                     android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/name"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -200,7 +186,6 @@
                         android:fontFamily="sans-serif-medium" />
 
                     <TextView
-                        android:id="@+id/pill"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="000"
@@ -220,7 +205,6 @@
                         android:visibility="gone" />
 
                     <TextView
-                        android:id="@+id/time"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="09:12"
@@ -233,7 +217,6 @@
                         android:layout_marginStart="6dp" />
 
                     <ImageView
-                        android:id="@+id/unread"
                         android:layout_width="6dp"
                         android:layout_height="6dp"
                         android:importantForAccessibility="no"
@@ -244,7 +227,6 @@
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/note"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="登录提醒"
@@ -258,7 +240,6 @@
             </LinearLayout>
 
             <LinearLayout
-                android:id="@+id/entry"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:gravity="center_vertical"
@@ -272,7 +253,6 @@
                     android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/name"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -286,7 +266,6 @@
                         android:fontFamily="sans-serif-medium" />
 
                     <TextView
-                        android:id="@+id/pill"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="000"
@@ -306,7 +285,6 @@
                         android:visibility="gone" />
 
                     <TextView
-                        android:id="@+id/time"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="昨天"
@@ -319,7 +297,6 @@
                         android:layout_marginStart="6dp" />
 
                     <ImageView
-                        android:id="@+id/unread"
                         android:layout_width="6dp"
                         android:layout_height="6dp"
                         android:importantForAccessibility="no"
@@ -330,7 +307,6 @@
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/note"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="运行情况汇总"
@@ -345,7 +321,6 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/count"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
@@ -353,7 +328,6 @@
             android:visibility="gone">
 
             <LinearLayout
-                android:id="@+id/count_line"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="bottom"
@@ -361,7 +335,6 @@
                 android:baselineAligned="true">
 
                 <TextView
-                    android:id="@+id/big"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="3"
@@ -374,7 +347,6 @@
                     android:fontFamily="sans-serif-medium" />
 
                 <TextView
-                    android:id="@+id/unit"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="条新的"
@@ -388,7 +360,6 @@
             </LinearLayout>
 
             <TextView
-                android:id="@+id/hint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text=""

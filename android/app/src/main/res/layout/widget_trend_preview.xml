@@ -7,7 +7,6 @@
     android:theme="@android:style/Theme.DeviceDefault.DayNight">
 
     <ImageView
-        android:id="@+id/fill"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
@@ -15,7 +14,6 @@
         android:src="@drawable/widget_card" />
 
     <ImageView
-        android:id="@+id/edge"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
@@ -40,14 +38,12 @@
             android:minHeight="20dp">
 
             <ImageView
-                android:id="@+id/icon"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/widget_trend" />
 
             <TextView
-                android:id="@+id/title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="节点"
@@ -62,7 +58,6 @@
                 android:maxWidth="190dp" />
 
             <TextView
-                android:id="@+id/state"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -78,7 +73,6 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/list"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:gravity="start"
@@ -86,7 +80,6 @@
             android:layout_marginTop="4dp">
 
             <LinearLayout
-                android:id="@+id/entry"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:gravity="center_vertical"
@@ -100,7 +93,6 @@
                     android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/name"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -113,7 +105,6 @@
                         android:ellipsize="end" />
 
                     <TextView
-                        android:id="@+id/value"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="41 ms"
@@ -127,14 +118,12 @@
                 </LinearLayout>
 
                 <FrameLayout
-                    android:id="@+id/graph"
                     android:layout_width="match_parent"
                     android:layout_height="14dp"
                     android:layout_marginTop="2dp">
 
                     <ImageView
                         android:src="@drawable/widget_bars"
-                            android:id="@+id/bars"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:importantForAccessibility="no"
@@ -142,7 +131,6 @@
                         android:tint="@color/widget_control" />
 
                     <ImageView
-                        android:id="@+id/cut"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:importantForAccessibility="no"
@@ -152,7 +140,6 @@
             </LinearLayout>
 
             <LinearLayout
-                android:id="@+id/entry"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:gravity="center_vertical"
@@ -166,7 +153,6 @@
                     android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/name"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -179,7 +165,6 @@
                         android:ellipsize="end" />
 
                     <TextView
-                        android:id="@+id/value"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="162 ms"
@@ -193,14 +178,12 @@
                 </LinearLayout>
 
                 <FrameLayout
-                    android:id="@+id/graph"
                     android:layout_width="match_parent"
                     android:layout_height="14dp"
                     android:layout_marginTop="2dp">
 
                     <ImageView
                         android:src="@drawable/widget_bars"
-                            android:id="@+id/bars"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:importantForAccessibility="no"
@@ -208,7 +191,6 @@
                         android:tint="@color/widget_control" />
 
                     <ImageView
-                        android:id="@+id/cut"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:importantForAccessibility="no"
@@ -218,7 +200,6 @@
             </LinearLayout>
 
             <LinearLayout
-                android:id="@+id/entry"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:gravity="center_vertical"
@@ -232,7 +213,6 @@
                     android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/name"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -245,7 +225,6 @@
                         android:ellipsize="end" />
 
                     <TextView
-                        android:id="@+id/value"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="66 ms"
@@ -259,14 +238,12 @@
                 </LinearLayout>
 
                 <FrameLayout
-                    android:id="@+id/graph"
                     android:layout_width="match_parent"
                     android:layout_height="14dp"
                     android:layout_marginTop="2dp">
 
                     <ImageView
                         android:src="@drawable/widget_bars"
-                            android:id="@+id/bars"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:importantForAccessibility="no"
@@ -274,7 +251,6 @@
                         android:tint="@color/widget_control" />
 
                     <ImageView
-                        android:id="@+id/cut"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:importantForAccessibility="no"
@@ -285,7 +261,6 @@
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/count"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
@@ -293,7 +268,6 @@
             android:visibility="gone">
 
             <LinearLayout
-                android:id="@+id/count_line"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="bottom"
@@ -301,7 +275,6 @@
                 android:baselineAligned="true">
 
                 <TextView
-                    android:id="@+id/big"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="3"
@@ -314,7 +287,6 @@
                     android:fontFamily="sans-serif-medium" />
 
                 <TextView
-                    android:id="@+id/unit"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="条新的"
@@ -328,7 +300,6 @@
             </LinearLayout>
 
             <TextView
-                android:id="@+id/hint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text=""
