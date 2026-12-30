@@ -106,6 +106,9 @@ class FakeKomari:
             "common:getNodesLatestStatus": {key: {"online": key in self.online, "cpu": 12.5, "time": ago(seconds=2)} for key in shown},
             "common:getRecords": {"records": [], "tasks": [{"id": 3, "avg": 41.6, "loss": 0.4, "total": 60}]},
         }
+        if (body.get("params") or {}).get("load_type") == "network":
+            rows = {key: [{"client": key, "time": ago(minutes=1), "net_in": 2048, "net_out": 1024}] for key in shown}
+            results["common:getRecords"] = {"records": rows}
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": results[body["method"]]})
 
     def admin(self, request: httpx.Request, path: str, body) -> httpx.Response:

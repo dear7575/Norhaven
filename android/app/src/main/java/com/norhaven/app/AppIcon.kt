@@ -26,7 +26,7 @@ data class AppIcon(val logo: Logo = Logo.H, val light: Boolean = false) {
     val mark get() = if (light) logo.light else logo.dark
     val tile get() = if (light) R.drawable.ic_tile_light else R.drawable.ic_tile_dark
 
-    /** 清单文件里对应的桌面入口；默认的一款沿用 1.x 的名称，升级后桌面图标还在原位。 */
+    /** 清单文件里对应的桌面入口；第一款沿用 1.x 的名称，默认显示浅色。 */
     private val entry get() = "com.norhaven.app.Icon${if (logo == Logo.H) "" else logo.name}${if (light) "Light" else "Dark"}"
 
     fun component(context: Context) = ComponentName(context, entry)

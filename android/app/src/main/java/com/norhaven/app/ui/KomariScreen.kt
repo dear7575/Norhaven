@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +33,7 @@ import com.norhaven.app.NodeSort
 import com.norhaven.app.data.LoadPoint
 import com.norhaven.app.data.Node
 import com.norhaven.app.data.NodeHistory
+import com.norhaven.app.data.NodeTrend
 import com.norhaven.app.data.Ping
 import com.norhaven.app.data.byteText
 import com.norhaven.app.data.readable
@@ -72,6 +72,7 @@ fun KomariScreen(model: AppModel, list: LazyListState, top: Dp) {
     val hub = model.hub
     val services = hub.komari
     val down = services.orEmpty().filter { it.error != null }
+    Repeat(services.orEmpty().map { it.id }, everyMs = 60_000) { hub.loadTrends() }
     PullList(model, list, top) {
         when {
             services == null -> item { hub.servicesError?.let { EmptyState("没能读取节点", it, "重试", hub::loadServices) } ?: Loading() }
@@ -103,7 +104,7 @@ fun KomariScreen(model: AppModel, list: LazyListState, top: Dp) {
                     }
                 }
                 if (hub.nodes.size > 1) item(key = "chips") { NodeFilters(hub) }
-                cardItems(hub.shownNodes, { it.key }, 64.dp) { NodeRow(it) { hub.openNode = it } }
+                cardItems(hub.shownNodes, { it.key }, 64.dp) { NodeRow(it, hub.trends[it.key], it.serviceId !in hub.trendless) { hub.openNode = it } }
                 if (hub.shownNodes.isEmpty() && down.isEmpty()) item { EmptyState(if (hub.nodes.isEmpty()) "Komari 里还没有节点" else "没有找到节点") }
             }
         }
@@ -164,7 +165,7 @@ private fun NodeFilters(hub: HubModel) {
 }
 
 @Composable
-private fun NodeRow(node: Node, onClick: () -> Unit) = Row(
+private fun NodeRow(node: Node, trend: NodeTrend?, drawn: Boolean, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = if (node.online) Alignment.Top else Alignment.CenterVertically,
@@ -180,33 +181,23 @@ private fun NodeRow(node: Node, onClick: () -> Unit) = Row(
             Label(lastSeen(node), Type.facts, color = palette.text3)
             return@Column
         }
-        Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(12.dp)) {
+        // 汉字和数字的行高在有些手机上不一样，按底边对齐，横条才在一条线上。
+        Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(CELL_GAP), Alignment.Bottom) {
             Usage("CPU", node.cpu?.div(100), Modifier.weight(1f))
             Usage("内存", node.ramShare, Modifier.weight(1f))
             Usage("硬盘", node.diskShare, Modifier.weight(1f))
         }
-        val net = "↓ ${speedText((node.netIn ?: 0).toDouble())} · ↑ ${speedText((node.netOut ?: 0).toDouble())}"
-        val several = node.pings.size > 1
-        Label(listOfNotNull(net, node.ping?.takeIf { !several }?.let { "${it.roundToInt()} ms" }).joinToString(" · "), Type.facts.digits, Modifier.padding(top = 2.dp), palette.text3)
-        // 每条线路是一整块，放不下时整块换到下一行。
-        if (several) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), maxLines = 2) {
-            node.pings.forEach { Label("${it.name} ${pingText(it.latest)}", Type.facts.digits, color = if (it.latest == null) palette.warning else palette.text3) }
-        }
+        NodeTrends(node, trend, drawn)
     }
 }
 
 @Composable
 private fun Usage(name: String, share: Double?, modifier: Modifier) = Column(modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(3.dp)) {
-    Row {
-        Label(name, Type.tag, Modifier.weight(1f), palette.text3)
-        Label(percent(share), Type.tag.digits, color = palette.text2)
-    }
+    CellHead(name, percent(share))
     UsageBar(share)
 }
 
 // ---------- 节点详情 ----------
-
-private fun pingText(value: Double?) = if (value == null) "不通" else "${value.roundToInt()} ms"
 
 /** 可以画成图的几项。 */
 private enum class Metric(val label: String) { CPU("CPU"), RAM("内存"), DISK("硬盘"), NET("网络"), PING("延迟") }
@@ -331,7 +322,7 @@ private fun MetricChart(node: Node, metric: Metric, history: NodeHistory?, hours
     // 只看其中一项监测。
     var only by remember(node.key, metric) { mutableStateOf<String?>(null) }
     val shown = pings.filter { it.id == only }.ifEmpty { pings }
-    val hues = listOf(palette.switchOn, palette.line2) + palette.moreLines
+    val hues = if (metric == Metric.NET) listOf(palette.down, palette.up) else listOf(palette.switchOn, palette.line2) + palette.moreLines
     val spare = palette.faint
     fun hue(ping: Ping) = hues.getOrElse(pings.indexOf(ping)) { spare }
     val names = if (metric == Metric.NET) listOf("下载", "上传") else shown.map { it.name }.ifEmpty { listOf(metric.label) }

@@ -272,9 +272,15 @@ fun KomariSettings(root: Root) {
         if (ready) komariGroups(model) else if (service.enabled && !service.signed) block {
             Group(note = "用管理员账号登录后，可以管理节点、延迟监测和站点设置。") { SettingRow("登录后管理", Glyph.Key, go = Go.NEXT) { model.editService(service.id) } }
         }
-        serviceGroups(model, module)
+        serviceGroups(model, module) {
+            Divider()
+            ChooseRow("刷新间隔", NODE_SECONDS.map { "$it" to "$it 秒" }, "${model.nodeSeconds}") { model.refreshNodesEvery(it.toInt()) }
+        }
     }
 }
+
+/** 停在节点页面时可以选的刷新间隔；其他页面固定 30 秒，省电。 */
+private val NODE_SECONDS = listOf(3, 5, 10, 30, 60)
 
 private fun LazyListScope.komariGroups(model: AppModel) {
     val panel = model.panel

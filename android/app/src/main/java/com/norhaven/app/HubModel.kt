@@ -10,17 +10,20 @@ import com.norhaven.app.data.LoginForm
 import com.norhaven.app.data.LoginReply
 import com.norhaven.app.data.Node
 import com.norhaven.app.data.NodeHistory
+import com.norhaven.app.data.NodeTrend
 import com.norhaven.app.data.Notice
 import com.norhaven.app.data.NoticeLevel
 import com.norhaven.app.data.NoticePage
 import com.norhaven.app.data.NoticeSource
 import com.norhaven.app.data.OTHER_AREA
 import com.norhaven.app.data.ServiceAction
+import com.norhaven.app.data.parsing
 import com.norhaven.app.data.spaced
 import com.norhaven.app.notify.Notifier
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -97,6 +100,8 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         services = null
         servicesError = null
         encryption = null
+        trends = emptyMap()
+        trendless = emptySet()
         showArea(null)
         group = null
         sort = null
@@ -148,6 +153,34 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
                 if (nodes.all { it.online }) onlyOffline = false
             } catch (error: IOException) {
                 servicesError = model.failure(error)
+            }
+        }
+    }
+
+    /** 列表里的走势，按 [Node.key] 查。 */
+    var trends by mutableStateOf<Map<String, NodeTrend>>(emptyMap())
+        private set
+    /** 没有读到走势的服务，例如服务器还是旧版；它们的节点只写数值。 */
+    var trendless by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    suspend fun loadTrends() {
+        val api = model.api() ?: return
+        coroutineScope {
+            komari.orEmpty().filter { it.nodes.orEmpty().isNotEmpty() }.forEach { service ->
+                launch {
+                    try {
+                        val found = parsing { api.nodeTrends(service.id) }.mapKeys { "${service.id}/${it.key}" }
+                        // 读取期间可能已经退出登录或移除了它。
+                        if (komari.orEmpty().none { it.id == service.id }) return@launch
+                        trends = trends.filterKeys { !it.startsWith("${service.id}/") } + found
+                        trendless = trendless - service.id
+                    } catch (error: IOException) {
+                        model.failure(error)
+                        // 已经画出来的留着，下次再读。
+                        if (trends.keys.none { it.startsWith("${service.id}/") }) trendless = trendless + service.id
+                    }
+                }
             }
         }
     }

@@ -87,6 +87,12 @@ data class NodeHistory(
 /** 一项延迟监测；[latest] 为 null 表示没有连通。 */
 data class Ping(val id: String, val name: String, val latest: Double?, val average: Double?, val loss: Double?, val points: List<Pair<Instant, Double>>)
 
+/** 列表里一个节点最近一小时的走势，每个值是一小段时间的平均，null 表示那时没有数据。 */
+class NodeTrend(val netIn: List<Double?>, val netOut: List<Double?>, val lines: Map<String, LineTrend>)
+
+/** 一条线路的延迟；[lost] 是每段里没有连通的比例。 */
+class LineTrend(val values: List<Double?>, val lost: List<Double>)
+
 data class LoadPoint(val at: Instant, val cpu: Double?, val ram: Double?, val disk: Double?, val netIn: Double?, val netOut: Double?)
 
 data class Notice(
@@ -185,6 +191,19 @@ fun JSONObject.toHistory() = NodeHistory(
     ping = points("ping"),
     pings = pings(),
 )
+
+/** 按节点编号列出。 */
+fun JSONObject.toTrends(): Map<String, NodeTrend> = getJSONObject("nodes").let { nodes ->
+    nodes.keys().asSequence().associateWith { id ->
+        val node = nodes.getJSONObject(id)
+        NodeTrend(node.numbers("netIn"), node.numbers("netOut"), (node.optJSONArray("pings") ?: JSONArray()).mapObjects { line ->
+            line.getString("id") to LineTrend(line.numbers("values"), line.numbers("lost").map { it ?: 0.0 })
+        }.toMap())
+    }
+}
+
+private fun JSONObject.numbers(key: String): List<Double?> =
+    (optJSONArray(key) ?: JSONArray()).let { list -> List(list.length()) { index -> list.optDouble(index).takeIf { !it.isNaN() } } }
 
 private fun JSONObject.points(key: String) =
     (optJSONArray(key) ?: JSONArray()).mapObjects { it.number("value")?.let { value -> Instant.ofEpochSecond(it.getLong("t")) to value } }.filterNotNull()

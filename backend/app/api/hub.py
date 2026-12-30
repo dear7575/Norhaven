@@ -167,6 +167,13 @@ def get_node_history(service_id: str, node_id: str, hours: HistoryHours = 24) ->
     return _run(lambda: hub_service.history(service_id, node_id, hours))
 
 
+@router.get("/services/{service_id}/trends")
+def get_node_trends(service_id: str) -> dict[str, Any]:
+    """读取全部节点最近一小时的网速和延迟。"""
+
+    return _run(lambda: hub_service.trends(service_id))
+
+
 @router.get("/services/{service_id}/actions")
 def list_actions(service_id: str) -> dict[str, Any]:
     """读取在 App 里做过的修改操作。"""

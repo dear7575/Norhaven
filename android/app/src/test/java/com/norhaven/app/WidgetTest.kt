@@ -25,6 +25,8 @@ import com.norhaven.app.widget.Snapshot
 import com.norhaven.app.widget.WidgetKind
 import com.norhaven.app.widget.WidgetViews
 import com.norhaven.app.widget.Widgets
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,9 +66,15 @@ class WidgetTest {
     /** 放到桌面上，并等它读完。 */
     private fun place(kind: WidgetKind): Int {
         val id = shadowOf(manager).createWidget(kind.provider, R.layout.widget_wait)
-        runBlocking { Widgets.update(app) }
+        runBlocking {
+            Widgets.update(app)
+            // 放上去时系统也会让它在后台更新一次，要等那次结束，否则内容会在测试中途变化。
+            background.coroutineContext.job.children.forEach { it.join() }
+        }
         return id
     }
+
+    private val background get() = Widgets::class.java.getDeclaredField("scope").apply { isAccessible = true }.get(Widgets) as CoroutineScope
 
     private fun shown(id: Int): View = shadowOf(manager).getViewFor(id)
 

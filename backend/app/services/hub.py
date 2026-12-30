@@ -112,6 +112,7 @@ class HubService:
         self.clock = clock
         self.kinds = CLIENTS if kinds is None else kinds
         self.cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self.trend_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self.statuses: dict[str, tuple[float, dict[str, Any]]] = {}
         self.tickets: dict[str, dict[str, Any]] = {}
         self.jobs = Jobs()
@@ -150,7 +151,7 @@ class HubService:
         self.test(url, secret)
         if service_id:
             self.repository.update_service(service_id, name.strip(), url, secret.strip())
-            self.cache.pop(service_id, None)
+            self._drop(service_id)
             if signed:
                 # 改成只查看后退出原来的登录。
                 self._leave_later(current)
@@ -242,7 +243,7 @@ class HubService:
         else:
             service_id = self.repository.add_service(target["kind"], target["name"], client.base_url, secret)
         self._forget(service_id, target["kind"])
-        self.cache.pop(service_id, None)
+        self._drop(service_id)
         logger.info("服务已登录：id=%s kind=%s", service_id, target["kind"])
         return self.public(self.repository.service(service_id) or {})
 
@@ -314,7 +315,7 @@ class HubService:
                 raise
             finally:
                 self.statuses.pop(service_id, None)
-                self.cache.pop(service_id, None)
+                self._drop(service_id)
             self.repository.add_action(service_id, rule.label, target)
             for key in client.expected(rule, segments):
                 self.repository.add_alert(service_id, key)
@@ -354,7 +355,7 @@ class HubService:
         if not service:
             raise LookupError("这个服务已被删除")
         self.repository.enable_service(service_id, enabled)
-        self.cache.pop(service_id, None)
+        self._drop(service_id)
         self._forget(service_id, service["kind"])
         logger.info("服务已%s：id=%s", "启用" if enabled else "停用", service_id)
         return self.public(self.repository.service(service_id) or {})
@@ -364,7 +365,7 @@ class HubService:
 
         service = self.repository.service(service_id)
         self.repository.delete_service(service_id)
-        self.cache.pop(service_id, None)
+        self._drop(service_id)
         self._forget(service_id, service["kind"] if service else "")
         if service and service["kind"] in self.kinds and account_of(service) is not None:
             self._leave_later(service)
@@ -389,6 +390,10 @@ class HubService:
         nodes = self._read(service, lambda client: client.nodes())
         self.cache[service["id"]] = (self.clock(), nodes)
         return nodes
+
+    def _drop(self, service_id: str) -> None:
+        self.cache.pop(service_id, None)
+        self.trend_cache.pop(service_id, None)
 
     def _read(self, service: dict[str, Any], action: Callable[[KomariClient], Any]) -> Any:
         return action(self._client(service)) if account_of(service) is None else self.outside(service).read(action)
@@ -428,13 +433,32 @@ class HubService:
     def history(self, service_id: str, node_id: str, hours: int) -> dict[str, Any]:
         """读取单个节点的历史数据。"""
 
+        return self._look(self._komari(service_id), lambda client: client.history(node_id, hours))
+
+    def trends(self, service_id: str) -> dict[str, Any]:
+        """读取全部节点最近一小时的走势；一分钟内重复读取时使用刚才的结果。"""
+
+        service = self._komari(service_id)
+        cached = self.trend_cache.get(service_id)
+        if cached and self.clock() - cached[0] < STATUS_SECONDS:
+            return cached[1]
+        found = self._look(service, lambda client: client.trends())
+        self.trend_cache[service_id] = (self.clock(), found)
+        return found
+
+    def _komari(self, service_id: str) -> dict[str, Any]:
         service = self.repository.service(service_id)
-        if not service:
+        if not service or service["kind"] != "komari":
             raise LookupError("这个服务已被删除")
+        return service
+
+    def _look(self, service: dict[str, Any], action: Callable[[KomariClient], Any]) -> Any:
+        """登录失效时按访客身份读取。"""
+
         try:
-            return self._read(service, lambda client: client.history(node_id, hours))
+            return self._read(service, action)
         except LoginRequired:
-            return self.outside(service).guest().history(node_id, hours)
+            return action(self.outside(service).guest())
 
 
 def duration_text(seconds: float) -> str:

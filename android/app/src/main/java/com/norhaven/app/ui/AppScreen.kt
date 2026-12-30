@@ -203,7 +203,7 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
     LaunchedEffect(tab == Tab.HOME) { if (tab == Tab.HOME) model.board.load() }
     // 看节点时跟着实时变化，其他页面隔久一些。
     val watching = tab == Tab.KOMARI || hub.openNode != null
-    Repeat(watching, everyMs = if (watching) 5_000 else 30_000) { hub.loadServices() }
+    Repeat(watching, model.nodeSeconds, everyMs = if (watching) model.nodeSeconds * 1_000L else 30_000) { hub.loadServices() }
     LaunchedEffect(tab) {
         if (tab == Tab.NOTICES && !hub.notices.loaded && !hub.notices.loading) hub.loadNotices(reset = true)
         if (tab == Tab.DUCK && !model.mail.duck.loaded && !model.mail.duck.loading) model.mail.loadDuck(reset = true)

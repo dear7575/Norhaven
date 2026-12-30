@@ -107,6 +107,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var feelOn by mutableStateOf(store.feel)
         private set
 
+    /** 停在节点页面时每隔几秒刷新。 */
+    var nodeSeconds by mutableStateOf(store.nodeSeconds)
+        private set
+
     /** 选用的图标，桌面和 App 内一起换。 */
     var icon by mutableStateOf(AppIcon.of(store.icon))
         private set
@@ -588,6 +592,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun setNotify(on: Boolean) {
         store.notify = on
         applyChannel()
+    }
+
+    fun refreshNodesEvery(seconds: Int) {
+        store.nodeSeconds = seconds
+        nodeSeconds = seconds
     }
 
     fun setFeel(on: Boolean) {

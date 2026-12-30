@@ -22,7 +22,7 @@ class Store(context: Context) {
 
     /** 选用的图标，如 H-dark；1.x 只存了深浅，A 是 2.0 默认的一款。 */
     var icon: String
-        get() = prefs.getString("icon", null) ?: if (prefs.getBoolean("lightIcon", false)) "A-light" else "A-dark"
+        get() = prefs.getString("icon", null) ?: if (prefs.getBoolean("lightIcon", true)) "A-light" else "A-dark"
         set(value) = prefs.edit { putString("icon", value) }
 
     /** 模块的顺序和隐藏了哪些，格式见 ModuleOrder。 */
@@ -67,6 +67,11 @@ class Store(context: Context) {
     var widgetPrivate: Boolean
         get() = prefs.getBoolean("widgetPrivate", fingerprint)
         set(value) = prefs.edit { putBoolean("widgetPrivate", value) }
+
+    /** 停在节点页面时每隔几秒刷新。 */
+    var nodeSeconds: Int
+        get() = prefs.getInt("nodeSeconds", 5)
+        set(value) = prefs.edit { putInt("nodeSeconds", value) }
 
     /** 点按时震动。 */
     var feel by flag("feel", true)

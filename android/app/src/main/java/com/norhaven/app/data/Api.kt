@@ -123,6 +123,9 @@ class Api(private val session: Session) {
     suspend fun nodeHistory(node: Node, hours: Int): NodeHistory =
         call("GET", "/api/hub/services/${segment(node.serviceId)}/nodes/${segment(node.id)}/history", mapOf("hours" to "$hours")) { it.toHistory() }
 
+    /** 一个 Komari 里全部节点最近一小时的走势。 */
+    suspend fun nodeTrends(service: String): Map<String, NodeTrend> = call("GET", "/api/hub/services/${segment(service)}/trends") { it.toTrends() }
+
     /** [after] 只取编号更大的通知，用来补上没推送到的。 */
     suspend fun notices(limit: Int, offset: Int = 0, after: Long? = null, unread: Boolean = false, alert: Boolean = false, sourceId: String? = null, keyword: String = "", mails: Boolean = false): NoticePage =
         call("GET", "/api/notices", mapOf(
