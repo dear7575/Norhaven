@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.content.FileProvider
+import com.norhaven.app.data.Api
 import com.norhaven.app.data.compareVersions
 import com.norhaven.app.data.serverBehind
 import org.junit.Assert.assertArrayEquals
@@ -14,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
@@ -26,6 +28,15 @@ import java.io.File
 @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN-w390dp-h844dp-xhdpi")
 class UpdateTest(theme: String) : ScreenCase(theme) {
     private val folder get() = File(app.cacheDir, "update")
+
+    /** 走服务器转发下载的次数。 */
+    private val relayed get() = fake.requests.count { it.startsWith("GET /api/app/releases/") && it.endsWith("/apk") }
+    private val direct get() = fake.requests.count { it.startsWith("GET /github/download/") }
+
+    @Before
+    fun fakeGitHub() {
+        Api.releasePage = "${fake.url}/github"
+    }
 
     private fun publish(vararg versions: String) {
         fake.releases = versions.map { fake.release(it, "节点列表画出最近 1 小时的延迟和网速", "可以选节点的刷新间隔") }
@@ -151,7 +162,9 @@ class UpdateTest(theme: String) : ScreenCase(theme) {
         assertArrayEquals(fake.apk, shared.use { it.readBytes() })
 
         // 下次打开时不用重新下载；换了更新的版本后，旧安装包会删掉。
-        val requests = fake.requests.count { it.endsWith("/apk") }
+        assertEquals("直接从 GitHub 下载，不经过服务器", listOf(1, 0), listOf(direct, relayed))
+        assertTrue("GET /github/download/v9.0.0/Norhaven-9.0.0.apk" in fake.requests)
+        assertTrue("登录信息不能带给 GitHub", fake.githubTokens.isEmpty())
         rule.runOnIdle { model.update.check(now = true) }
         settle()
         assertEquals("Norhaven-9.0.0.apk", model.update.ready?.name)
@@ -160,7 +173,30 @@ class UpdateTest(theme: String) : ScreenCase(theme) {
         settle()
         assertNull(model.update.ready)
         assertEquals(0, folder.list()!!.size)
-        assertEquals(requests, fake.requests.count { it.endsWith("/apk") })
+        assertEquals(1, direct)
+    }
+
+    @Test
+    fun `手机连不上 GitHub 时可以改从服务器下载`() {
+        fake.githubDown = true
+        publish("9.0.0")
+        start()
+        waitFor("以后再说")
+        about()
+        none("从服务器下载")
+        rule.runOnIdle { model.update.start() }
+        waitFor("GitHub 没有返回安装包（504）")
+        assertEquals("没有用户同意，不走服务器", 0, relayed)
+        settle()
+        shot("update-relay")
+        rule.runOnIdle { Api.releasePage = "http://127.0.0.1:1" }
+        tap("重新下载")
+        waitFor("手机连不上 GitHub")
+        assertEquals(0, relayed)
+        tap("从服务器下载")
+        waitFor("9.0.0 已下载好")
+        assertEquals(1, relayed)
+        none("从服务器下载")
     }
 
     @Test

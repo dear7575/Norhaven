@@ -1,8 +1,10 @@
 import logging
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from app import __version__
 from app.services.app_update import app_update_service
@@ -15,6 +17,7 @@ from app.services.outside import ServiceError
 
 router = APIRouter(tags=["system"])
 logger = logging.getLogger(__name__)
+APK_TYPE = "application/vnd.android.package-archive"
 
 
 @router.get("/api/server")
@@ -35,16 +38,19 @@ def list_app_releases(fresh: bool = False) -> dict[str, Any]:
 
 
 @router.get("/api/app/releases/{version}/apk")
-def download_app(version: str) -> StreamingResponse:
-    """转发一个版本的安装包。"""
+async def download_app(version: str) -> Response:
+    """转发一个版本的安装包，取过的直接发存好的文件。"""
 
     try:
-        item, content = app_update_service.download(version)
+        item, source = await run_in_threadpool(app_update_service.package, version)
+        if isinstance(source, Path):
+            return FileResponse(source, media_type=APK_TYPE)
+        await source.started()
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="没有这个版本") from exc
     except ServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return StreamingResponse(content, media_type="application/vnd.android.package-archive", headers={"content-length": str(item["size"])})
+    return StreamingResponse(source.read(), media_type=APK_TYPE, headers={"content-length": str(item["size"])})
 
 
 @router.get("/api/system/network-settings", response_model=NetworkSettings, response_model_by_alias=True)

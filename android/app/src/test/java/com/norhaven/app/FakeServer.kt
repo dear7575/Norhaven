@@ -35,7 +35,13 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
     var releaseError: String? = null
     var serverVersion = BuildConfig.VERSION_NAME
     var slowApk = false
+
+    /** 手机能不能直接从 GitHub 下载；[githubTokens] 是下载时多带的登录信息，应该一直为空。 */
+    var githubDown = false
+    val githubTokens = CopyOnWriteArrayList<String>()
     var apk = ByteArray(300_000) { (it % 251).toByte() }
+
+    private fun installer() = MockResponse.Builder().addHeader("content-type", "application/vnd.android.package-archive").body(Buffer().write(apk)).apply { if (slowApk) throttleBody(60_000, 700, TimeUnit.MILLISECONDS) }.build()
 
     fun release(version: String, vararg notes: String): JSONObject = JSONObject().put("version", version).put("publishedAt", now.minus(3, ChronoUnit.HOURS).toString())
         .put("size", apk.size).put("sha256", java.security.MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }).put("notes", JSONArray(notes.toList()))
@@ -272,6 +278,14 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         val path = if (inner != null) "/api/${inner.groupValues[1]}" else request.url.encodedPath
         val route = "${request.method} $path"
         requests += "${request.method} $path${request.url.query?.let { "?$it" }.orEmpty()}"
+        if (path.startsWith("/github")) {
+            listOf("x-device-token", "x-admin-password").mapNotNullTo(githubTokens) { request.headers[it] }
+            return when {
+                githubDown -> MockResponse.Builder().code(504).build()
+                path.startsWith("/github/download/") -> MockResponse.Builder().code(302).addHeader("location", "/github-files/app").build()
+                else -> installer()
+            }
+        }
         val token = request.headers["x-device-token"]
         val phone = own.phoneOf(token)
         if (token != null && phone == null) return json(JSONObject().put("error", "这台手机已退出，请重新登录"), 401)
@@ -288,7 +302,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
             route == "GET /api/server" && product != null -> json(JSONObject().put("name", product).put("version", "3.0.0"))
             route == "GET /api/app/releases" && releases != null -> json(JSONObject().put("server", serverVersion).put("items", JSONArray(releases)).put("error", releaseError ?: JSONObject.NULL))
             route == "GET /api/backup/export" -> MockResponse.Builder().body("NHB1-encrypted").build()
-            path.startsWith("/api/app/releases/") -> MockResponse.Builder().addHeader("content-type", "application/vnd.android.package-archive").body(Buffer().write(apk)).apply { if (slowApk) throttleBody(60_000, 700, TimeUnit.MILLISECONDS) }.build()
+            path.startsWith("/api/app/releases/") -> installer()
             route == "GET /api/system/network-settings" -> json(ownNetwork)
             route == "PUT /api/system/network-settings" -> merge(ownNetwork, body!!)
             route == "GET /api/telegram/settings" -> json(ownTelegram)
