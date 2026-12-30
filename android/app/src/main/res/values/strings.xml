@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 系统的组件列表里显示。 -->
+    <string name="widget_board">总览</string>
+    <string name="widget_board_note">要处理的事和四个数字</string>
+    <string name="widget_mail">邮件</string>
+    <string name="widget_mail_note">验证码和最近的邮件</string>
+    <string name="widget_servers">服务器</string>
+    <string name="widget_servers_note">在线数和离线的节点</string>
+    <string name="widget_renew">续费</string>
+    <string name="widget_renew_note">最近一笔和 30 天合计</string>
+</resources>

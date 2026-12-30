@@ -37,6 +37,7 @@ import com.norhaven.app.ui.AppScreen
 import com.norhaven.app.ui.ClawTheme
 import com.norhaven.app.ui.SystemState
 import com.norhaven.app.ui.isDark
+import com.norhaven.app.widget.Widgets
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
@@ -122,6 +123,7 @@ class MainActivity : ComponentActivity() {
             // 不等倒数结束：离开后 App 随时可能被系统关掉，删除会落空。
             model.finishUndo()
             Hub.visible = false
+            Widgets.refresh(this)
             MailService.sync(this)
         }
         super.onStop()
@@ -178,6 +180,7 @@ class MainActivity : ComponentActivity() {
     /** 开关都要先验证，防止别人拿到手机后直接关掉。 */
     private fun setFingerprint(on: Boolean, done: () -> Unit) = authenticate(if (on) "开启指纹解锁" else "关闭指纹解锁") {
         model.store.fingerprint = on
+        model.followLock()
         applySecure()
         done()
     }

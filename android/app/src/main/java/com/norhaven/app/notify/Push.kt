@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import com.norhaven.app.widget.Widgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -221,7 +222,10 @@ object Push {
         val app = context.applicationContext
         app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "norhaven:push").acquire(10_000)
         Hub.changes.tryEmit(Unit)
-        return scope.launch { NoticeWatcher.pushed(app, notice) }
+        return scope.launch {
+            NoticeWatcher.pushed(app, notice)
+            Widgets.update(app)
+        }
     }
 
     /** 不是通知时返回 null，例如测试推送。 */

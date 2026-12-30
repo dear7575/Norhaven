@@ -58,6 +58,16 @@ class Store(context: Context) {
     /** 为真时与服务器保持连接（有常驻通知），为假时使用系统推送。 */
     var keepConnected by flag("keepConnected", false)
 
+    /** 桌面组件上次读到的内容，里面有邮件标题和验证码，加密保存；解不开时当作没有。 */
+    var widgets: String?
+        get() = prefs.getString("widgets", null)?.let { runCatching { decrypt(it) }.getOrNull() }
+        set(value) = prefs.edit { putString("widgets", value?.let(::encrypt)) }
+
+    /** 桌面组件不显示邮件和续费的内容；没有选过时，开了指纹解锁就隐藏。 */
+    var widgetPrivate: Boolean
+        get() = prefs.getBoolean("widgetPrivate", fingerprint)
+        set(value) = prefs.edit { putBoolean("widgetPrivate", value) }
+
     /** 点按时震动。 */
     var feel by flag("feel", true)
 
@@ -135,6 +145,7 @@ class Store(context: Context) {
             putString("address", session.baseUrl)
             putString("secret", secret)
             putLong("lastNoticeId", -1)
+            remove("widgets")
             remove("notifiedNotices")
             remove("pushLog")
         }
@@ -145,6 +156,7 @@ class Store(context: Context) {
 
     fun clearSession() = prefs.edit {
         remove("secret")
+        remove("widgets")
         remove("lastNoticeId")
     }
 

@@ -148,7 +148,7 @@ private fun StoreLogin(model: AppModel, old: HubService?, onBack: () -> Unit) = 
 @Composable
 private fun MailpitLogin(model: AppModel, old: HubService?, onBack: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     val ready = model.hub.encryption
-    if (old == null) Card { CardRow("Mailpit", "连接你自己的 Mailpit", { IconTile(Glyph.Tray, Hue.AMBER, 38.dp) }) }
+    if (old == null) Card { CardRow("Mailpit", "连接你自己的 Mailpit", { IconTile(Glyph.Mailbox, Hue.AMBER, 38.dp) }) }
     if (ready == false) EncryptionCard(model)
     var name by rememberSaveable { mutableStateOf(old?.name ?: "Mailpit") }
     var url by rememberSaveable { mutableStateOf(old?.baseUrl.orEmpty()) }

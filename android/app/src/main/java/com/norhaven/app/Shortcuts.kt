@@ -14,6 +14,8 @@ enum class Shortcut(val label: String, @param:DrawableRes val icon: Int) {
     NOTICES("最近通知", R.drawable.ic_shortcut_bell),
     SERVERS("服务器状态", R.drawable.ic_shortcut_server);
 
+    fun intent(context: Context): Intent = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA, name)
+
     companion object {
         private const val EXTRA = "shortcut"
 
@@ -27,7 +29,7 @@ enum class Shortcut(val label: String, @param:DrawableRes val icon: Int) {
                     .setIcon(IconCompat.createWithResource(context, it.icon))
                     .setActivity(icon.component(context))
                     .setRank(it.ordinal)
-                    .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA, it.name))
+                    .setIntent(it.intent(context))
                     .build()
             }
             // 桌面不支持或系统暂时不接受时，只是没有菜单，不影响使用。

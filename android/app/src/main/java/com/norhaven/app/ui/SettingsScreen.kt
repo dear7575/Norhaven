@@ -127,6 +127,7 @@ fun SettingsScreen(
                     Group(note = "还需在手机系统里打开“触感反馈”。") { SwitchRow("按键震动", model.feelOn, Glyph.Touch) { model.setFeel(it) } }
                 }
             }
+            SettingsPage.WIDGETS -> WidgetPage(model, back)
             SettingsPage.LOCK -> PageFrame("安全", back) {
                 block(14.dp) {
                     Group("应用锁定", if (system.canLock) "离开一分钟后再打开需要验证，最近任务里也不显示内容。可以使用指纹、面容或锁屏密码。" else "请先在手机系统里设置锁屏密码。") {
@@ -200,6 +201,8 @@ private fun MainPage(model: AppModel, system: SystemState, theme: String, notify
                 SettingRow("外观", Glyph.Look, value = themeName(theme), go = Go.NEXT) { model.openSettings(SettingsPage.LOOK) }
                 Divider()
                 SettingRow("图标", Glyph.Apps, value = model.icon.label, go = Go.NEXT, trailing = { BrandMark(22.dp) }) { model.openSettings(SettingsPage.ICON) }
+                Divider()
+                SettingRow("桌面组件", Glyph.Widgets, go = Go.NEXT) { model.openSettings(SettingsPage.WIDGETS) }
                 Divider()
                 SettingRow("手感", Glyph.Touch, value = onOff(model.feelOn), go = Go.NEXT) { model.openSettings(SettingsPage.FEEL) }
                 Divider()
