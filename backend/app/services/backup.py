@@ -20,6 +20,7 @@ from app.db.hub_repository import HubRepository, hub_repository
 from app.db.settings_repository import SENSITIVE_SETTING_KEYS, SettingsRepository
 from app.services.clock import due_today, local_zone
 from app.services.hub import hub_monitor, hub_service
+from app.services.links import link_service
 from app.services.notices import NoticeRateError, NoticeService, notice_service
 from app.services.webdav import WebDav, WebDavError
 
@@ -309,7 +310,7 @@ class BackupService:
 def _start_over() -> None:
     """恢复后，之前读到的内容和检查进度都不能再用。"""
 
-    for cache in (hub_service.cache, hub_service.trend_cache, hub_service.statuses, hub_monitor.states):
+    for cache in (hub_service.cache, hub_service.trend_cache, hub_service.statuses, hub_monitor.states, link_service.cache):
         cache.clear()
 
 

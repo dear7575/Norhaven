@@ -120,9 +120,12 @@ def probe(url: str, keyword: str = "", slow_ms: int = 5000, client_factory: Call
     except httpx.TooManyRedirects:
         return Result(error="一直在跳转")
     except httpx.ConnectError as exc:
-        words = str(exc).upper()
-        return Result(error="证书无效或已过期" if "CERTIFICATE" in words else "找不到这个域名" if "GETADDRINFO" in words or "NAME OR SERVICE" in words or "NODENAME" in words
-                      or "NO ADDRESS" in words else "连不上网站的服务器")
+        reason: BaseException | None = exc
+        while reason and not isinstance(reason, (socket.gaierror, ssl.SSLError)):
+            reason = reason.__cause__ or reason.__context__
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            return Result(error="证书无效或已过期")
+        return Result(error="找不到这个域名" if isinstance(reason, socket.gaierror) else "无法建立安全连接" if reason else "连不上网站的服务器")
     except (httpx.HTTPError, httpx.InvalidURL, LookupError, UnicodeError):
         return Result(error="网站没有正常返回内容")
     found = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)

@@ -1,9 +1,21 @@
+import socket
+import ssl
+
 import httpx
 import pytest
 
 from app.services.hub import HubMonitor, HubService
 from app.services.sites import Result, SiteMonitor, SitesClient, SiteStore, probe, tidy_address
 from tests.test_hub import notices  # noqa: F401
+
+
+def caused(reason: Exception) -> httpx.ConnectError:
+    """像 httpx 那样，把真正的原因放在里面。"""
+
+    error = httpx.ConnectError(str(reason))
+    error.__cause__ = httpx.NetworkError("x")
+    error.__cause__.__cause__ = reason
+    return error
 
 
 class Bench:
@@ -157,8 +169,8 @@ def test_address(raw, expected) -> None:
 
 @pytest.mark.parametrize(("reply", "error"), [
     (httpx.Response(200, text="<title> 我的 &amp; 博客 </title>你好"), ""), (httpx.Response(401), ""), (httpx.Response(302, headers={"location": "/home"}), "一直在跳转"),
-    (httpx.Response(502), "返回 502，网站后面的程序没有响应"), (httpx.ConnectError("certificate verify failed"), "证书无效或已过期"),
-    (httpx.ConnectError("[Errno 11001] getaddrinfo failed"), "找不到这个域名"), (httpx.ConnectError("refused"), "连不上网站的服务器"), (httpx.ReadTimeout("x"), "连接超时"),
+    (httpx.Response(502), "返回 502，网站后面的程序没有响应"), (caused(ssl.SSLCertVerificationError("expired")), "证书无效或已过期"),
+    (caused(socket.gaierror("no name")), "找不到这个域名"), (httpx.ConnectError("refused"), "连不上网站的服务器"), (httpx.ReadTimeout("x"), "连接超时"),
 ])
 def test_probe(reply, error) -> None:
     def respond(_request: httpx.Request) -> httpx.Response:
