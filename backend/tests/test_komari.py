@@ -252,6 +252,32 @@ def test_other_requests_are_rejected(api, komari, service, method: str, path: st
     assert len(komari.requests) == before
 
 
+# ---------- 走势 ----------
+
+
+def test_trends_are_read_once_a_minute(hub, api, komari, service) -> None:
+    now = [100.0]
+    hub.clock = lambda: now[0]
+    komari.requests.clear()
+    nodes = api.get(f"{service}/trends").json()["nodes"]
+    assert set(nodes) == set(komari.nodes) and nodes["hk"]["netIn"][-2:].count(2048) == 1
+    read = len(komari.requests)
+    now[0] += 30
+    api.get(f"{service}/trends")
+    assert len(komari.requests) == read
+    now[0] += 40
+    api.get(f"{service}/trends")
+    assert len(komari.requests) == 2 * read
+    assert api.get("/api/hub/services/none/trends").status_code == 404
+
+
+def test_trends_fall_back_to_guest(api, komari, service) -> None:
+    komari.sessions.clear()
+    komari.mfa = True
+    hidden = {key for key, row in komari.nodes.items() if row["hidden"]}
+    assert set(api.get(f"{service}/trends").json()["nodes"]) == set(komari.nodes) - hidden
+
+
 # ---------- 提醒 ----------
 
 

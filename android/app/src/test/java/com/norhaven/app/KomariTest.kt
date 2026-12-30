@@ -11,6 +11,8 @@ import com.norhaven.app.data.installTarget
 import com.norhaven.app.data.isMirror
 import com.norhaven.app.data.logText
 import com.norhaven.app.data.trafficUsed
+import com.norhaven.app.ui.parts
+import com.norhaven.app.ui.pingTop
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -23,6 +25,14 @@ import java.time.LocalDate
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class KomariTest {
+    @Test
+    fun `走势里断得久才分段，平时的延迟不会顶到头`() {
+        assertEquals(listOf(listOf(0, 1, 4), listOf(8)), parts(listOf(1.0, 2.0, null, null, 3.0, null, null, null, 4.0)))
+        assertEquals(300.0, pingTop(listOf(200.0, null, 200.0, 200.0, 210.0)), 0.1)
+        assertEquals("变慢很多时以最慢的为准", 900.0, pingTop(listOf(200.0, 200.0, 900.0)), 0.1)
+        assertEquals(1.0, pingTop(listOf(null)), 0.0)
+    }
+
     @Test
     fun `到期时间只换日期，公元 1 年是没有设置`() {
         assertNull(expiryDay("0001-01-01T00:00:00Z"))

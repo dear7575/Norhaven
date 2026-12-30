@@ -250,6 +250,7 @@ class FakeHub(private val now: Instant) {
                 JSONObject().put("id", "k${services.size + 1}").put("kind", "komari").put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl")).put("hasSecret", body.getString("secret").isNotEmpty()).also { services += it }
             path.startsWith("/api/hub/services/") && method == "PATCH" -> services.first { it.getString("id") == part[4] }.put("enabled", body.getBoolean("enabled"))
             path.endsWith("/history") -> history(query("hours")!!.toInt())
+            path.endsWith("/trends") -> if (old) error("Not Found") else trends()
             path.startsWith("/api/hub/services/") && method == "PUT" -> services.first { it.getString("id") == part[4] }.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))
                 .also { if (body.has("secret") && it.getString("kind") == "komari") it.put("method", if (body.getString("secret").isEmpty()) "guest" else "key").put("account", "") }
             path.startsWith("/api/hub/services/") && method == "DELETE" -> ok.also {
@@ -284,6 +285,23 @@ class FakeHub(private val now: Instant) {
             else -> error("Not Found")
         }
     }
+
+    /** 旧版服务器没有走势接口。 */
+    var old = false
+
+    /** 每个节点最近一小时的走势；联通中途断过一次，IPv6 一直不通。 */
+    private fun trends() = JSONObject().put("nodes", JSONObject().apply {
+        nodes.filter { it.getBoolean("online") }.forEachIndexed { order, node ->
+            fun speed(name: String, step: Double) = JSONArray(List(30) { (node.optDouble(name) * (0.7 + 0.3 * sin(it / step + order))).toLong() })
+            val lines = node.getJSONArray("pings").let { list -> List(list.length()) { list.getJSONObject(it) } }
+            put(node.getString("id"), JSONObject().put("netIn", speed("netIn", 2.2)).put("netOut", speed("netOut", 1.6)).put("pings", JSONArray(lines.mapIndexed { at, line ->
+                val dead = line.isNull("latest")
+                JSONObject().put("id", line.getString("id"))
+                    .put("values", JSONArray(List(12) { if (dead) JSONObject.NULL else (line.getDouble("latest") * (1 + 0.12 * sin(it * 1.7 + at + order))).toInt() }))
+                    .put("lost", JSONArray(List(12) { if (dead) 1 else if (at == 1 && it == 5) 0.4 else 0 }))
+            })))
+        }
+    })
 
     /** 有起伏的曲线，中间空出一段表示当时没有数据。 */
     private fun history(hours: Int): JSONObject {

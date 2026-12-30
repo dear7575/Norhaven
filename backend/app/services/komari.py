@@ -12,6 +12,11 @@ logger = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 12
 # 图表最多返回的点数，手机屏幕放不下更多。
 CHART_POINTS = 120
+# 节点列表里的小图画最近一小时：网速每 2 分钟一个点，延迟每 5 分钟一根柱子。
+TREND_SECONDS = 3600
+NET_STEP = 120
+PING_STEP = 300
+TREND_RECORDS = 12000
 
 
 class KomariError(ServiceError):
@@ -135,6 +140,50 @@ def downsample(records: list[dict[str, Any]], fields: dict[str, str], start: flo
     return points
 
 
+def _slots(records: list[dict[str, Any]], step: int, end: float) -> list[list[dict[str, Any]]]:
+    """把到 [end] 为止最近一小时的记录按时间分成等长的几段。"""
+
+    count = TREND_SECONDS // step
+    slots: list[list[dict[str, Any]]] = [[] for _ in range(count)]
+    for record in records:
+        at = _time(record.get("time"))
+        if at is not None and 0 <= (index := int((at.timestamp() - end + TREND_SECONDS) // step)) < count:
+            slots[index].append(record)
+    return slots
+
+
+def _means(slots: list[list[dict[str, Any]]], field: str) -> list[int | None]:
+    """每段的平均值，没有数据的时段是 None。"""
+
+    found = [[value for record in slot if (value := _answered(record.get(field))) is not None] for slot in slots]
+    return [round(sum(values) / len(values)) if values else None for values in found]
+
+
+def build_trends(load: dict[str, Any], ping: dict[str, Any], now: float) -> dict[str, Any]:
+    """整理全部节点最近一小时的网速和延迟；分段固定在整点上，刷新时图不会左右晃动。"""
+
+    def end(step: int) -> int:
+        return (int(now) // step + 1) * step
+
+    nodes: dict[str, dict[str, Any]] = {}
+    for node_id, records in (load.get("records") or {}).items():
+        slots = _slots(records, NET_STEP, end(NET_STEP))
+        nodes[node_id] = {"netIn": _means(slots, "net_in"), "netOut": _means(slots, "net_out"), "pings": []}
+    lines: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for record in ping.get("records") or []:
+        if record.get("client"):
+            lines.setdefault((record["client"], str(record.get("task_id"))), []).append(record)
+    for (node_id, task_id), records in lines.items():
+        slots = _slots(records, PING_STEP, end(PING_STEP))
+        nodes.setdefault(node_id, {"netIn": [], "netOut": [], "pings": []})["pings"].append({
+            "id": task_id,
+            "values": _means(slots, "value"),
+            # 每段里没有连通的比例。
+            "lost": [round(sum(_answered(record.get("value")) is None for record in slot) / len(slot), 2) if slot else 0 for slot in slots],
+        })
+    return {"nodes": nodes}
+
+
 class KomariClient:
     """通过 Komari 的 JSON-RPC 接口读取节点，只读不写。"""
 
@@ -210,6 +259,16 @@ class KomariClient:
             self._confirm(client)
             found = self._call(client, "common:getRecords", {"type": "ping", "hours": 1, "maxCount": 1}) or {}
         return found.get("tasks") or []
+
+    def trends(self) -> dict[str, Any]:
+        """一次读取全部节点最近一小时的网速和延迟。"""
+
+        query = {"hours": 1, "maxCount": TREND_RECORDS}
+        with self._open() as client:
+            self._confirm(client)
+            load = self._call(client, "common:getRecords", {"type": "load", "load_type": "network", **query}) or {}
+            ping = self._call(client, "common:getRecords", {"type": "ping", **query}) or {}
+        return build_trends(load, ping, datetime.now(timezone.utc).timestamp())
 
     def history(self, node_id: str, hours: int) -> dict[str, Any]:
         """读取节点最近一段时间的负载和延迟。"""

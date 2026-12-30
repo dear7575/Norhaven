@@ -17,7 +17,7 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_light"
         android:label="Norhaven"
         android:supportsRtl="false"
         android:theme="@style/Theme.Norhaven">
@@ -31,7 +31,7 @@
         <!-- 每款桌面图标一个入口，同一时间只启用一个。IconDark 和 IconLight 沿用旧版的名称，升级后桌面图标不会丢。 -->
         <activity-alias
             android:name=".IconDark"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:targetActivity=".MainActivity">
@@ -42,7 +42,7 @@
         </activity-alias>
         <activity-alias
             android:name=".IconLight"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_light"
             android:targetActivity=".MainActivity">

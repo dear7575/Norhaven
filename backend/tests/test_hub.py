@@ -9,7 +9,7 @@ from app.db.credential_migration import prepare_stored_credentials
 from app.db.hub_repository import HubRepository, service_source_id
 from app.db.settings_repository import create_settings_engine
 from app.services.hub import HubMonitor, HubService, duration_text, normalize_url
-from app.services.komari import KomariClient, KomariError, region_code, traffic_used
+from app.services.komari import KomariClient, KomariError, build_trends, region_code, traffic_used
 from app.services.notices import NoticeRateError, NoticeService, looks_like_alert, plain_text, split_message
 
 
@@ -369,6 +369,32 @@ def test_connection_problems_are_explained(options, message) -> None:
 
     with pytest.raises(KomariError, match=message):
         client.check()
+
+
+def test_trends_cover_every_node_and_mark_lost_pings() -> None:
+    now = 1_800_000_010.0
+    at = lambda seconds: datetime.fromtimestamp(now - seconds, timezone.utc).isoformat()  # noqa: E731
+    load = {"records": {"a": [
+        {"time": at(5), "net_in": 100, "net_out": 10}, {"time": at(8), "net_in": 300, "net_out": 30},
+        {"time": at(700), "net_in": 5}, {"time": at(4000), "net_in": 999, "net_out": 999},
+    ], "b": []}}
+    ping = {"records": [
+        {"client": "a", "task_id": 1, "time": at(5), "value": 40}, {"client": "a", "task_id": 1, "time": at(8), "value": -1},
+        {"client": "a", "task_id": 2, "time": at(400), "value": -1}, {"client": "c", "task_id": 1, "time": at(5), "value": 90}, {"task_id": 1, "time": at(5), "value": 1},
+    ]}
+
+    nodes = build_trends(load, ping, now)["nodes"]
+
+    first = nodes["a"]
+    assert len(first["netIn"]) == len(first["netOut"]) == 30
+    assert (first["netIn"][-1], first["netOut"][-1]) == (200, 20)
+    assert [value for value in first["netIn"][:-1] if value is not None] == [5] and set(first["netOut"][:-1]) == {None}
+    one, two = first["pings"]
+    assert (one["id"], len(one["values"]), one["values"][-1], one["lost"][-1]) == ("1", 12, 40, 0.5)
+    # 整段都不通时没有延迟，但要能看出是不通，不是没有数据。
+    assert set(two["values"]) == {None} and sorted(two["lost"])[-2:] == [0, 1]
+    assert nodes["b"] == {"netIn": [None] * 30, "netOut": [None] * 30, "pings": []}
+    assert nodes["c"]["pings"][0]["values"][-1] == 90 and nodes["c"]["netIn"] == []
 
 
 def test_history_is_averaged_and_skips_lost_pings() -> None:

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 只在预览里用；放到桌面后显示选用的图标。 -->
-    <item android:drawable="@drawable/ic_tile_dark" />
-    <item android:drawable="@drawable/ic_mark_h_dark" />
+    <item android:drawable="@drawable/ic_tile_light" />
+    <item android:drawable="@drawable/ic_mark_h_light" />
 </layer-list>

@@ -70,6 +70,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `查看节点、筛选和详情里的曲线`() {
         go("Komari", "7 / 8 在线")
+        waitUntil { model.hub.trends.size == 7 }
         shot("komari")
         tap("离线 1")
         waitUntil { model.hub.shownNodes.size == 1 }
@@ -83,6 +84,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         assertEquals("没登录管理时只有节点和设置", listOf(Tab.KOMARI, Tab.KOMARI_SET), model.dockTabs)
         filter("落地")
         waitFor("4 / 4 在线")
+        find("洛杉矶 01")
         tap("洛杉矶 01")
         waitFor("本月流量")
         waitUntil { rule.onAllNodesWithText("平均", substring = true).fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithContentDescription("平均", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -112,6 +114,45 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         gone("提醒方式")
         back()
         waitUntil { model.hub.openNode == null }
+    }
+
+    @Test
+    fun `节点列表画出最近一小时的延迟和网速`() {
+        go("Komari", "7 / 8 在线")
+        waitUntil { model.hub.trends.size == 7 }
+        settle()
+        find("法兰克福 01")
+        shot("komari-trends")
+        assertTrue(chart("最近 1 小时最低", "毫秒"))
+        assertTrue("断过的线路要说明", chart("1 段有不通"))
+        assertTrue(chart("最近 1 小时都不通"))
+        assertTrue(chart("最近 1 小时平均", "/s"))
+        assertEquals("不会跟着节点一起几秒读一次", 1, fake.requests.count { it.endsWith("k1/trends") })
+    }
+
+    @Test
+    fun `服务器还是旧版时只写数值`() {
+        fake.hub.old = true
+        go("Komari", "7 / 8 在线")
+        waitUntil { "k1" in model.hub.trendless }
+        find("上海电信")
+        assertFalse(chart("最近 1 小时"))
+        find("↓ 下载")
+        shot("komari-old")
+    }
+
+    @Test
+    fun `节点的刷新间隔可以选，下次打开还记得`() {
+        go("Komari", "7 / 8 在线")
+        dock(Tab.KOMARI_SET)
+        find("刷新间隔")
+        rule.onNodeWithText("5 秒").assertExists()
+        tap("刷新间隔")
+        shot("komari-interval")
+        tap("30 秒")
+        waitUntil { model.nodeSeconds == 30 }
+        assertEquals(30, reopen().nodeSeconds)
+        shot("komari-set")
     }
 
     @Test
@@ -732,7 +773,8 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         assertEquals(AppIcon(Logo.H, true), AppIcon.of("A-light"))
         assertEquals(AppIcon(Logo.K, true), AppIcon.of("K-light"))
         val main = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setPackage(app.packageName)
-        assertEquals(listOf("com.norhaven.app.IconDark"), app.packageManager.queryIntentActivities(main, 0).map { it.activityInfo.name })
+        assertEquals("没有选过时是浅色", AppIcon(Logo.H, true), AppIcon.of(com.norhaven.app.data.Store(app).icon))
+        assertEquals(listOf("com.norhaven.app.IconLight"), app.packageManager.queryIntentActivities(main, 0).map { it.activityInfo.name })
         AppIcon.ALL.forEach { icon ->
             icon.apply(app)
             assertEquals(1, app.packageManager.queryIntentActivities(main, 0).size)
