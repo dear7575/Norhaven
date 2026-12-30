@@ -12,8 +12,11 @@ import androidx.lifecycle.viewModelScope
 import com.norhaven.app.data.Api
 import com.norhaven.app.data.ApiException
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.MailApi
 import com.norhaven.app.data.NetworkSettings
 import com.norhaven.app.data.Node
+import com.norhaven.app.data.NoticeLevel
+import com.norhaven.app.data.NoticeSource
 import com.norhaven.app.data.PushDevice
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
@@ -27,11 +30,14 @@ import com.norhaven.app.notify.Hub
 import com.norhaven.app.notify.MailService
 import com.norhaven.app.notify.Notifier
 import com.norhaven.app.notify.Push
-import com.norhaven.app.widget.WidgetKind
-import com.norhaven.app.widget.Widgets
 import com.norhaven.app.notify.copyText
+import com.norhaven.app.widget.Skin
+import com.norhaven.app.widget.WidgetKind
+import com.norhaven.app.widget.WidgetViews
+import com.norhaven.app.widget.Widgets
 import java.io.IOException
 import java.io.OutputStream
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +45,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -134,6 +141,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val menu = MenuModel(this, viewModelScope)
     val panel = PanelModel(this)
     val board = BoardModel(this, viewModelScope)
+    val search = SearchModel(this, viewModelScope)
     val update = UpdateModel(this, viewModelScope)
 
     /** 正在修改提醒方式的来源。 */
@@ -211,6 +219,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         menu.close()
         panel.close()
         board.clear()
+        search.clear()
         update.clear()
         levelOf = null
         tab = Tab.HOME
@@ -276,16 +285,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** 能放到桌面的组件，没有添加的模块不列出。 */
     val widgets: List<WidgetKind>
-        get() = WidgetKind.entries.filter { kind ->
-            when (kind) {
-                WidgetKind.BOARD -> true
-                WidgetKind.MAIL -> mail.on
-                WidgetKind.SERVERS -> hub.services.orEmpty().any { it.isKomari && it.enabled }
-                WidgetKind.RENEW -> hub.services.orEmpty().any { it.kind == "renewlet" && it.enabled }
-            }
+        get() = hub.services.orEmpty().filter { it.enabled }.map { it.kind }.toSet().let { added ->
+            WidgetKind.entries.filter { kind -> kind.needs.isEmpty() || kind.needs.any { it in added || it == HubService.MAIL && mail.on } }
         }
 
-    /** 桌面组件是否隐藏邮件和续费的内容。 */
+    /** 桌面组件的背景。 */
+    var widgetSkin by mutableStateOf(Skin.of(store.widgetSkin))
+        private set
+
+    fun dressWidgets(skin: Skin) {
+        widgetSkin = skin
+        store.widgetSkin = skin.save()
+        Widgets.redraw(getApplication())
+    }
+
+    /** 桌面组件是否隐藏内容。 */
     var widgetPrivate by mutableStateOf(store.widgetPrivate)
         private set
 
@@ -308,7 +322,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val shortcuts: List<Shortcut>
         get() = Shortcut.entries.filter {
             when (it) {
-                Shortcut.CODE, Shortcut.UNREAD -> mail.on
+                Shortcut.CODE -> mail.on || pits.isNotEmpty()
+                Shortcut.UNREAD -> mail.on
                 Shortcut.NOTICES -> true
                 Shortcut.SERVERS -> hub.komari?.isNotEmpty() != false
             }
@@ -326,17 +341,42 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         fromOutside = true
     }
 
+    private val pits get() = hub.services.orEmpty().filter { it.kind == "mailpit" && it.enabled }
+
+    /** 在邮件和全部 Mailpit 里找一小时内最新的验证码；一处读不到时，用其他地方找到的。 */
+    private suspend fun copyLatestCode(): String? = action { api ->
+        val services = hub.services ?: api.hubOverview().services
+        var failed: IOException? = null
+        val found = coroutineScope {
+            services.filter { it.enabled && (it.isMail || it.kind == "mailpit") }.map { service ->
+                async {
+                    try {
+                        parsing {
+                            if (service.isMail) MailModel.buildHome(MailApi(api, service.id).mails(limit = 40).items, 0, Instant.now()).codes.map { it.at to it.code }
+                            else MailpitModel.readHome { path, query -> api.outside(service.id, "GET", path, query = query) }.codes.map { it.at to it.code }
+                        }
+                    } catch (error: IOException) {
+                        failed = error
+                        emptyList()
+                    }
+                }
+            }.awaitAll().flatten()
+        }
+        val code = found.filter { it.first != null }.maxByOrNull { it.first!! }?.second
+        if (code != null) copy(code, "已复制 $code", secret = true) else failed?.let { throw it } ?: show("最近一小时没有收到验证码")
+    }
+
     /** 执行桌面图标菜单里的一项。 */
     fun run(shortcut: Shortcut) {
         closeLayers()
         when (shortcut) {
             // 桌面上可能还留着以前的菜单，没有这个模块时带去添加。
-            Shortcut.CODE, Shortcut.UNREAD -> if (!mail.on) {
+            Shortcut.CODE, Shortcut.UNREAD -> if (!mail.on && (shortcut == Shortcut.UNREAD || hub.services != null && pits.isEmpty())) {
                 tab = Tab.HOME
                 settings = if (mail.service == null) SettingsPage.ADD else SettingsPage.MODULES
             } else if (shortcut == Shortcut.UNREAD) mail.openInbox(MailModel.UNREAD) else {
                 tab = Tab.HOME
-                mail.copyLatestCode()
+                viewModelScope.launch { copyLatestCode()?.let(::show) }
             }
             Shortcut.NOTICES -> tab = Tab.NOTICES
             Shortcut.SERVERS -> if (hub.services != null && hub.komari.isNullOrEmpty()) {
@@ -492,18 +532,40 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 从通知或桌面组件打开新邮件，[mail] 为空时只打开收件页；这时服务列表可能还没读到。续费也从这里打开。 */
+    /** 从桌面组件点“写邮件”，页面准备好后打开。 */
+    var writing by mutableStateOf(false)
+
+    /**
+     * 从通知或桌面组件打开一项，这时服务列表可能还没读到。[mail] 是邮件编号，为空时只打开收件页；
+     * [kind] 是 Komari 时它是节点，是脚本时它是脚本的名称。
+     */
     fun openMail(kind: String, id: String, mail: String) {
+        if (kind == Module.SCRIPT) {
+            val script = hub.scripts.firstOrNull { it.id == id }
+            if (hub.sources != null && script?.enabled != true) return show("这个脚本已停用或移除")
+            closeLayers()
+            return menu.open(script ?: NoticeSource(id, "script", mail, NoticeLevel.RING, telegram = false, nightMute = false, token = null, lastAt = null, menu = true))
+        }
         val known = hub.services?.firstOrNull { it.id == id }
-        if (hub.services != null && known?.enabled != true) return show("${if (kind == HubService.MAIL) "邮件" else if (kind == "renewlet") "续费" else "这个 Mailpit"}已停用或移除")
+        if (hub.services != null && known?.enabled != true) return show("${if (kind == HubService.MAIL) "邮件" else if (kind == "mailpit") "这个 Mailpit" else known?.name ?: "这个模块"}已停用或移除")
         closeLayers()
+        if (kind == Module.KOMARI) {
+            tab = Tab.KOMARI
+            return hub.openWhenRead(mail)
+        }
+        if (kind == HubService.MAIL && mail == WidgetViews.WRITE) {
+            this.mail.recall(id)
+            tab = Tab.INBOX
+            writing = true
+            return
+        }
         if (kind == HubService.MAIL) {
             this.mail.recall(id)
             tab = Tab.INBOX
             mail.toLongOrNull()?.let(this.mail::open)
             return
         }
-        if (kind == "renewlet") return enter(known ?: HubService(id, "renewlet", "Renewlet", "", true))
+        if (kind != "mailpit") return enter(known ?: HubService(id, kind, SERVICE_NAMES[kind].orEmpty(), "", true))
         panel.open(known ?: HubService(id, "mailpit", "Mailpit", "", true), if (mail.isEmpty()) "" else "message/$mail")
         tab = Tab.PIT_INBOX
     }
@@ -735,3 +797,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         reload()
     }
 }
+
+/** 服务列表还没读到时，先用这个名称。 */
+private val SERVICE_NAMES = mapOf("npm" to "反向代理", "substore" to "Sub-Store", "renewlet" to "Renewlet")

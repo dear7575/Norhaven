@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只在预览里用；放到桌面后按实际延迟画 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="142dp"
+    android:height="14dp"
+    android:viewportWidth="142"
+    android:viewportHeight="14">
+    <path android:pathData="M0 5.6h10V14h-10ZM12 4.9h10V14h-10ZM24 5.6h10V14h-10ZM36 3.5h10V14h-10ZM48 4.5h10V14h-10ZM60 5.6h10V14h-10ZM72 2.8h10V14h-10ZM84 4.8h10V14h-10ZM96 5.6h10V14h-10ZM108 4.5h10V14h-10ZM120 3.6h10V14h-10ZM132 4.5h10V14h-10Z" android:fillColor="#FFFFFF" />
+</vector>

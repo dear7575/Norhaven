@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 桌面组件的颜色，跟随手机的深浅。 -->
-    <color name="widget_card">#212124</color>
-    <color name="widget_text">#E9E9EA</color>
-    <color name="widget_text3">#98989B</color>
-    <color name="widget_line">#14FFFFFF</color>
-    <color name="widget_control">#5B9AFF</color>
-    <color name="widget_code">#FB8A55</color>
-    <color name="widget_code_back">#3A271E</color>
-    <color name="widget_warn">#D9B463</color>
-    <color name="widget_bad">#E5605A</color>
-    <color name="widget_good">#2FB26A</color>
+    <!-- 桌面组件的颜色，跟随手机的深浅；背景能透出壁纸，字色比 App 里的更深或更亮。 -->
+    <color name="widget_card">#1A1E24</color>
+    <color name="widget_tint">#1A1E24</color>
+    <color name="widget_text">#F4F5F6</color>
+    <color name="widget_text3">#C3C8CE</color>
+    <color name="widget_line">#26FFFFFF</color>
+    <color name="widget_control">#8DBBFF</color>
+    <color name="widget_code">#FFAE85</color>
+    <color name="widget_code_back">#4A2C1D</color>
+    <color name="widget_warn">#F0C36A</color>
+    <color name="widget_amber">#F0C36A</color>
+    <color name="widget_bad">#FF9790</color>
+    <color name="widget_good">#62D594</color>
+    <color name="widget_edge">#40FFFFFF</color>
+    <color name="widget_sheen">#1FFFFFFF</color>
 </resources>

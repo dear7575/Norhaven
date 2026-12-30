@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.norhaven.app.AppIcon
 import com.norhaven.app.AppModel
+import com.norhaven.app.HubModel
 import com.norhaven.app.Module
 import com.norhaven.app.SettingsPage
 import com.norhaven.app.Tab
@@ -212,6 +213,7 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
 
     fun stopSearch() {
         searchIn = null
+        model.search.clear()
         if (model.mail.keyword.isNotEmpty()) model.mail.search("")
         if (model.mail.duckKeyword.isNotEmpty()) model.mail.searchDuck("")
         if (hub.keyword.isNotEmpty()) hub.search("")
@@ -228,6 +230,28 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
 
     LaunchedEffect(tab) { if (searching && searchIn != tab) stopSearch() }
 
+    /** 从总览的搜索结果进到模块里，接着搜同一个词。 */
+    fun searchInside(module: Module) {
+        val word = model.search.keyword
+        model.search.clear()
+        when (module.kind) {
+            Module.MAIL -> model.mail.run {
+                openInbox()
+                search(word)
+            }
+            Module.NOTICES -> hub.run {
+                choose(HubModel.ALL)
+                model.tab = Tab.NOTICES
+                search(word)
+            }
+            else -> {
+                model.enter(module)
+                model.panel.mailpit.run { show(view.copy(keyword = word)) }
+            }
+        }
+        searchIn = model.tab
+    }
+
     LaunchedEffect(model.fromOutside) {
         if (!model.fromOutside) return@LaunchedEffect
         if (searching) stopSearch()
@@ -235,6 +259,8 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
         managing = false
         switching = false
         model.fromOutside = false
+        if (model.writing) creating = Creating.MAIL
+        model.writing = false
     }
 
     // 先回到这个模块的第一页，再回到总览。
@@ -267,7 +293,7 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
                 val list = lists.getValue(page)
                 CloseRowOnScroll(list)
                 when (page) {
-                    Tab.HOME -> HomeScreen(model, list, top)
+                    Tab.HOME -> if (searchIn == Tab.HOME) SearchResults(model, top, ::searchInside) else HomeScreen(model, list, top)
                     Tab.NOTICES -> NoticeScreen(model, list, top)
                     Tab.INBOX -> InboxScreen(model, list, top)
                     Tab.DUCK -> DuckScreen(model, list, top)
@@ -282,8 +308,6 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
                 BarVeil(list.canScrollBackward || searching, back, fade = !filters && !searching)
                 Column(Modifier.fillMaxWidth().statusBarsPadding().pointerInput(Unit) { detectTapGestures {} }) {
                     if (searching) SearchBar(model, ::stopSearch) { managing = true } else TopBar(model, system, { switching = true }, { managing = true }) {
-                        // 总览里搜的是邮件，没有邮件时搜通知。
-                        if (tab == Tab.HOME) if (model.mail.on) model.mail.openInbox() else model.tab = Tab.NOTICES
                         searchIn = model.tab
                     }
                     if (filters) NoticeFilters(hub)
@@ -450,6 +474,7 @@ private fun SearchBar(model: AppModel, onStop: () -> Unit, onMore: () -> Unit) =
     val panel = model.panel
     val inbox = model.tab == Tab.INBOX
     val (value, change, hint) = when (model.tab) {
+        Tab.HOME -> Triple(model.search.keyword, model.search::search, "搜索全部模块")
         Tab.INBOX -> Triple(model.mail.keyword, model.mail::search, "搜索主题、发件人或内容")
         Tab.DUCK -> Triple(model.mail.duckKeyword, model.mail::searchDuck, "搜索地址或备注")
         Tab.BOXES -> Triple(model.mail.boxKeyword, { text: String -> model.mail.boxKeyword = text }, "搜索邮箱地址")

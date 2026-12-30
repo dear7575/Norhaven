@@ -154,7 +154,7 @@ fun NewSiteSheet(model: AppModel, onDismiss: () -> Unit) = Sheet("新增站点",
     }
 }
 
-private fun siteIcon(kind: SiteKind) = when (kind) {
+internal fun siteIcon(kind: SiteKind) = when (kind) {
     SiteKind.PROXY -> Glyph.Globe
     SiteKind.REDIRECT -> Glyph.Reply
     SiteKind.STREAM -> Glyph.Swap
@@ -297,7 +297,7 @@ private const val WARN_DAYS = 14
 /** 快到期或已过期，需要留意的证书。 */
 val NpmModel.dueCerts get() = certs.filter { (it.daysLeft() ?: 999) <= WARN_DAYS }
 
-private fun leftText(cert: Cert): String {
+internal fun leftText(cert: Cert): String {
     val days = cert.daysLeft() ?: return "时间未知"
     return if (days < 0) "已过期" else if (days == 0L) "今天到期" else "还剩 $days 天"
 }

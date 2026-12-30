@@ -122,7 +122,7 @@ class SubStoreModel(private val model: AppModel, private val panel: PanelModel) 
     val tags: List<String> get() = items.orEmpty().values.flatten().flatMap { it.tags }.distinct()
     fun shown(kind: StoreKind): List<StoreItem> {
         val word = keyword.trim()
-        return of(kind).filter { (tag == null || tag in it.tags) && (word.isEmpty() || it.title.contains(word, true) || it.name.contains(word, true)) }
+        return of(kind).filter { (tag == null || tag in it.tags) && (word.isEmpty() || it.matches(word)) }
     }
 
     fun link(share: Share, client: String): String = shareLink(panel.service?.shareUrl.orEmpty(), share.kind, share.name, share.token, client)

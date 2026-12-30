@@ -9,4 +9,20 @@
     <string name="widget_servers_note">在线数和离线的节点</string>
     <string name="widget_renew">续费</string>
     <string name="widget_renew_note">最近一笔和 30 天合计</string>
+    <string name="widget_notices">通知</string>
+    <string name="widget_notices_note">最近的通知，可以拉大</string>
+    <string name="widget_pit">Mailpit</string>
+    <string name="widget_pit_note">临时邮箱的新邮件和验证码</string>
+    <string name="widget_code">验证码</string>
+    <string name="widget_code_note">最新的一个，点一下复制</string>
+    <string name="widget_trend">节点走势</string>
+    <string name="widget_trend_note">延迟的变化，可以拉大多看几个</string>
+    <string name="widget_node">单个节点</string>
+    <string name="widget_node_note">处理器、内存和硬盘</string>
+    <string name="widget_flow">流量</string>
+    <string name="widget_flow_note">一条订阅还剩多少</string>
+    <string name="widget_sites">站点</string>
+    <string name="widget_sites_note">在用的站点和快到期的证书</string>
+    <string name="widget_actions">快捷操作</string>
+    <string name="widget_actions_note">一排常用按钮，可以放脚本</string>
 </resources>

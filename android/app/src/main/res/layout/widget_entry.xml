@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 列表里的一行：通知或邮件 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/entry"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:layout_weight="1">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/name"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="数据库备份完成"
+            android:textSize="14sp"
+            android:textColor="@color/widget_text"
+            android:includeFontPadding="false"
+            android:fallbackLineSpacing="false"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium" />
+
+        <TextView
+            android:id="@+id/pill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="000"
+            android:textSize="12.5sp"
+            android:textColor="@color/widget_code"
+            android:includeFontPadding="false"
+            android:fallbackLineSpacing="false"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:background="@drawable/widget_pill"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:layout_marginStart="6dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="02:00"
+            android:textSize="12sp"
+            android:textColor="@color/widget_text3"
+            android:includeFontPadding="false"
+            android:fallbackLineSpacing="false"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:layout_marginStart="6dp" />
+
+        <ImageView
+            android:id="@+id/unread"
+            android:layout_width="6dp"
+            android:layout_height="6dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_dot"
+            android:layout_marginStart="5dp"
+            android:visibility="gone"
+            android:tint="@color/widget_control" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="备份脚本"
+        android:textSize="12sp"
+        android:textColor="@color/widget_text3"
+        android:includeFontPadding="false"
+        android:fallbackLineSpacing="false"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:layout_marginTop="1dp" />
+</LinearLayout>

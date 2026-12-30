@@ -27,6 +27,8 @@ class StoreItem(val kind: StoreKind, val raw: JSONObject) {
     /** 组合订阅直接选中的订阅。 */
     val members = raw.strings("subscriptions")
 
+    fun matches(word: String) = title.contains(word, true) || name.contains(word, true)
+
     /** 组合订阅里：直接选中的，加上按标签选中的。 */
     fun uses(sub: StoreItem) = sub.name in members || raw.strings("subscriptionTags").any { it in sub.tags }
     val isLocal get() = raw.text("source") == "local"
