@@ -14,6 +14,9 @@ import java.time.Instant
 /** 找出上次检查之后到达的通知并提醒，新邮件也是其中一种。每次连上服务器都会执行，断线期间的不会漏掉。 */
 object NoticeWatcher {
     private const val MAX_SHOWN = 5
+
+    /** 服务器恢复后发来的通知，原来的“连不上”不用再留着。 */
+    private const val BACK = "Norhaven 已恢复"
     private val mutex = Mutex()
 
     suspend fun check(context: Context, session: Session) {
@@ -27,7 +30,7 @@ object NoticeWatcher {
         mutex.withLock {
             store.lastNoticeId = maxOf(store.lastNoticeId, last, items.maxOfOrNull { it.id } ?: 0)
             // 在网页或别的手机上读过的，这里也一起收起。
-            (shown - waiting).forEach { Notifier.cancelNotice(context, it) }
+            (shown - waiting - WATCH_ID).forEach { Notifier.cancelNotice(context, it) }
             show(context, store, selectNew(items, last, Instant.now()))
         }
     }
@@ -51,9 +54,11 @@ object NoticeWatcher {
     private fun show(context: Context, store: Store, notices: List<Notice>): Boolean {
         if (!store.notify) return false
         val known = store.notifiedNotices
-        val fresh = notices.filter { it.id !in known }
+        // 失联检查的提醒都用同一个编号，每次都显示。
+        val fresh = notices.filter { it.id !in known || it.id == WATCH_ID }
         if (fresh.isEmpty()) return false
-        store.notifiedNotices = known + fresh.map { it.id }
+        store.notifiedNotices = known + fresh.map { it.id }.filter { it != WATCH_ID }
+        if (fresh.any { it.kind == OWN && it.title == BACK }) Notifier.cancelNotice(context, WATCH_ID)
         Notifier.showNotices(context, fresh)
         if (store.autoCopy) fresh.lastOrNull { it.mail?.code != null }?.mail?.code?.let { copyText(context, it, secret = true) }
         return true

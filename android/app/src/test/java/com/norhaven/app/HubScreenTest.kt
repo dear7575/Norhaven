@@ -110,12 +110,13 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         shot("node-ping-one")
         tap("广东移动")
         waitUntil { chart("上海电信 最低", "广东移动 最低") }
-        press("离线提醒")
-        waitFor("手机不提醒")
+        press("提醒方式")
+        waitFor("和其他节点一样")
         shot("level")
         tap("静音")
-        waitUntil { fake.hub.sources.first { it.getString("id") == "svc-k1" }.getString("level") == "silent" }
-        gone("提醒方式")
+        waitUntil { "silent" in fake.own.setup.toString() }
+        waitUntil { rule.onAllNodesWithContentDescription("关闭").fetchSemanticsNodes().isEmpty() }
+        settle()
         back()
         waitUntil { model.hub.openNode == null }
     }

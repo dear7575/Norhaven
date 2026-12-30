@@ -101,6 +101,7 @@ private fun HitRow(model: AppModel, hit: Hit) {
         is Hit.Stored -> hit.item.let { item ->
             CardRow(item.title, item.kind.label.takeIf { item.kind != StoreKind.SUB } ?: if (item.isLocal) "自己的节点" else "远程订阅", { IconTile(storeIcon(item.kind), Hue.TEAL, 34.dp) }, onClick = { model.enter(hit.service, "${item.kind.one}/${item.name}") })
         }
+        is Hit.Watched -> MonitorLine(hit.site) { model.enter(hit.service, "sites/${hit.site.id}") }
         is Hit.Bill -> RenewalRow(hit.home, hit.item) { model.enter(hit.service, "item/${hit.item.id}") }
     }
 }

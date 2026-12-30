@@ -114,7 +114,25 @@ data class Notice(
     val page: MenuPage? = null,
     /** 提醒的是新邮件；这种不出现在通知列表里。 */
     val mail: NoticeMail? = null,
-)
+    /** 说的是哪个节点或网址。 */
+    val about: About? = null,
+    /** 推送里带来的脚本按钮，最多两个；从服务器读到的在 [page] 里。 */
+    val buttons: List<String> = emptyList(),
+) {
+    /** 可以在通知栏里点的脚本按钮。 */
+    val actions get() = buttons.ifEmpty { page?.buttons.orEmpty().flatten().filter { it.data != null }.take(2).map { it.text } }
+}
+
+/** 通知说的对象；[type] 是 node、site 或 brief。 */
+data class About(val type: String, val service: String, val id: String, val name: String) {
+    companion object {
+        const val NODE = "node"
+        const val SITE = "site"
+        const val BRIEF = "brief"
+    }
+}
+
+fun JSONObject.toAbout() = About(text("type").orEmpty(), text("service").orEmpty(), text("id").orEmpty(), text("name").orEmpty())
 
 /** [id] 为空表示一次到了好几封。 */
 data class NoticeMail(val id: String, val serviceId: String, val code: String?)
@@ -229,6 +247,7 @@ fun JSONObject.toNotice() = Notice(
     nightMute = optBoolean("nightMute"),
     page = optJSONObject("page")?.toMenuPage(),
     mail = optJSONObject("mail")?.toNoticeMail(),
+    about = optJSONObject("about")?.toAbout(),
 )
 
 fun JSONObject.toNoticeMail() = NoticeMail(text("id").orEmpty(), text("serviceId").orEmpty(), text("code")?.ifBlank { null })

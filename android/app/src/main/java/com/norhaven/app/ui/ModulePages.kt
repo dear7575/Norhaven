@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,7 +38,9 @@ import com.norhaven.app.HubModel
 import com.norhaven.app.Module
 import com.norhaven.app.SettingsPage
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.LoginForm
 import com.norhaven.app.data.shortTime
+import kotlinx.coroutines.launch
 
 /** 模块的图标和颜色。 */
 val Module.look: Pair<ImageVector, Hue>
@@ -216,15 +219,24 @@ private class Addable(val kind: String, val name: String, val note: String, val 
 private val ADDABLE = SERVICES.map { (kind, look) -> Addable(kind, look.label, look.note, look.icon, look.hue) } +
     Addable(Module.SCRIPT, "脚本", "接收通知，点菜单让脚本干活", Glyph.Code, Hue.GRAY)
 
-private const val ONE_MAIL = "除了邮件，同一种可以加多个。"
+/** 只有一份，加过就不能再加的。 */
+private val SINGLE = setOf(HubService.MAIL, "sites")
+
+private const val ONE_MAIL = "除了邮件和网址监测，同一种可以加多个。"
 
 @Composable
 fun AddModulePage(model: AppModel, onBack: () -> Unit) {
     var naming by rememberSaveable { mutableStateOf(false) }
+    val work = rememberCoroutineScope()
     val modules = model.modules
     val (added, fresh) = ADDABLE.partition { one -> modules.any { (it.service?.kind ?: it.kind) == one.kind } }
     fun add(kind: String) = when (kind) {
         Module.SCRIPT -> naming = true
+        // 不用填地址和密码，直接添加。
+        "sites" -> {
+            work.launch { model.hub.login(null, LoginForm("sites", "网址监测", "")) {}?.let(model::show) }
+            Unit
+        }
         else -> model.editService(HubModel.NEW, kind)
     }
     PageFrame("添加模块", onBack) {
@@ -235,8 +247,7 @@ fun AddModulePage(model: AppModel, onBack: () -> Unit) {
         }
         @Composable
         fun row(one: Addable, action: String) = CardRow(one.name, one.note, { IconTile(one.icon, one.hue, 36.dp) }) {
-            // 邮件只有一份，加过就不能再加。
-            if (action.isEmpty() || one.kind == HubService.MAIL && one in added) Glyph(Glyph.Check, 17.dp, "已添加", palette.good)
+            if (action.isEmpty() || one.kind in SINGLE && one in added) Glyph(Glyph.Check, 17.dp, "已添加", palette.good)
             else AppButton(action, kind = if (one in added) ButtonKind.SUBTLE else ButtonKind.PRIMARY, compact = true, description = "$action${one.name}") { add(one.kind) }
         }
         if (fresh.isNotEmpty()) block(14.dp) {

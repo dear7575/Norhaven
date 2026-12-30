@@ -109,7 +109,8 @@ val Tab.icon
         Tab.SYNC -> Glyph.Sync
         Tab.CALENDAR -> Glyph.Calendar
         Tab.STATS, Tab.PINGS -> Glyph.Chart
-        Tab.MAIL_SET, Tab.PIT_SET, Tab.KOMARI_SET, Tab.NPM_SET, Tab.STORE_SET, Tab.RENEW_SET -> Glyph.Gear
+        Tab.WATCHED -> Glyph.Pulse
+        Tab.MAIL_SET, Tab.PIT_SET, Tab.KOMARI_SET, Tab.NPM_SET, Tab.STORE_SET, Tab.RENEW_SET, Tab.WATCHED_SET -> Glyph.Gear
     }
 
 /** 可以接入的服务；[short] 用在位置窄的地方。 */
@@ -122,6 +123,7 @@ val SERVICES = linkedMapOf(
     "npm" to ServiceKind("Nginx Proxy Manager", "NPM", "管理反向代理、证书和访问控制", Glyph.Globe, Hue.PURPLE),
     "substore" to ServiceKind("Sub-Store", "Sub-Store", "管理订阅、文件和分享链接", Glyph.Feed, Hue.TEAL),
     "renewlet" to ServiceKind("Renewlet", "Renewlet", "管理续费项目，查看日历和花费", Glyph.Pay, Hue.AMBER),
+    "sites" to ServiceKind("网址监测", "网址监测", "定时打开你的网站，打不开时提醒", Glyph.Pulse, Hue.GREEN),
 )
 
 /** 认不出的服务按普通应用显示，例如服务器比 App 新。 */

@@ -7,6 +7,7 @@
 - **服务器**：接入 Komari，查看节点状态和历史曲线，掉线时提醒；登录后还能管理节点、流量和延迟监测。
 - **反向代理**：登录 Nginx Proxy Manager，管理站点、证书和访问控制，证书快到期或站点出错时提醒。
 - **订阅管理**：接入 Sub-Store，管理订阅、组合订阅和文件，流量快用完或快到期时提醒。
+- **网址监测**：由 Norhaven 服务器定时打开你的网站，打不开、太慢或证书快到期时提醒。
 - **续费提醒**：登录 Renewlet，管理各种订阅和续费日期，查看日历和花费统计。
 - **通知和脚本**：接收脚本和其他软件的通知，兼容 Telegram Bot 接口；脚本自带的机器人菜单可以直接在 App 里操作。
 
@@ -51,9 +52,11 @@ App 只接受 `https` 地址，所以前面要有反向代理。把域名转发�
 **安全**：
 
 - 建议域名只在组网内能访问；端口不要直接开放到公网。同一来源 5 分钟内输错 10 次密码会被暂时限制。
-- 密码只能放在请求头里，不能放在网址里。
+- 密码只能放在请求头里，不能放在网址里。App 只在登录时用一次密码，换成这台手机自己的 Token；手机丢了，在“登录的手机”里退出它就行。
 - 只放行 App 用到的接口，其他一律拒绝。在 App 里做过的修改保留 90 天记录，不包含邮件内容、密码和 Token。
 - 密钥不要和数据库备份放在一起。
+
+**备份**：在 App 的“设置 → 备份”里设好备份密码，可以每天自动备份到服务器的数据目录和 WebDAV。备份用你的密码加密，换了服务器或 `CREDENTIAL_ENCRYPTION_KEY` 也能恢复；忘了备份密码就打不开。
 
 更新：
 
@@ -68,8 +71,10 @@ docker compose up -d
 
 `android/` 是原生安卓客户端（Kotlin + Jetpack Compose，支持安卓 10 及以上），填写服务器地址和 `ADMIN_PASSWORD` 登录。
 
-- 服务器地址必须是 `https`；密码用系统密钥库加密后保存在手机上。
-- 功能按模块分开：邮件（ClawEmail）、Mailpit、Komari、Nginx Proxy Manager、Sub-Store、Renewlet 和脚本，用哪个就加哪个。除了邮件，同一种可以加多个。
+- 服务器地址必须是 `https`。登录后手机里只保存自己的 Token，用系统密钥库加密，不保存后台密码。
+- “设置 → 登录的手机”列出每台手机，可以改名和退出；退出后马上失效，其他手机不受影响。
+- 连不上服务器时，总览显示上次的内容并写明时间，只能看不能改。这些内容加密存在手机里，不包括邮件正文和密码，退出登录时删除。
+- 功能按模块分开：邮件（ClawEmail）、Mailpit、Komari、Nginx Proxy Manager、Sub-Store、Renewlet、网址监测和脚本，用哪个就加哪个。除了邮件和网址监测，同一种可以加多个。
   - 在总览底部点“添加模块”，或在“设置 → 模块”里点右上角的加号。
   - 停用：不显示、不读取，也不提醒，登录信息保留。移除：连登录信息一起删掉。两种都不影响服务本身。
   - 模块保存在服务器上，所有手机一致。
@@ -94,7 +99,9 @@ docker compose up -d
   - 可以收发和清理邮件，一键复制验证码，管理 Claw 账号、子邮箱和 Duck 地址，修改收信和 Telegram 设置。
   - 新邮件由服务器即时发现并推送；在网页上读过或删除后，手机上的提醒也会收起。
   - ClawEmail 的管理密码改了以后，会提醒重新填写。
-- 接入 Komari：在“添加模块”里添加，有两种方式，之后可以随时换。节点离线和恢复时都会发通知。设了几条延迟监测，就分开显示几条。节点列表画出最近 1 小时的延迟和网速：延迟每 5 分钟一根柱子，有不通时标成橙色。停在节点页面时每 5 秒刷新一次，可以在 Komari 的设置里改。
+- 接入 Komari：在“添加模块”里添加，有两种方式，之后可以随时换。设了几条延迟监测，就分开显示几条。节点列表画出最近 1 小时的延迟和网速：延迟每 5 分钟一根柱子，有不通时标成橙色。停在节点页面时每 5 秒刷新一次，可以在 Komari 的设置里改。
+  - 告警规则在模块设置里：离线、硬盘、本月流量、内存和 CPU 各设一条，默认是离线 2 分钟、硬盘和流量 85%、内存和 CPU 95% 持续 10 分钟。同一件事只提醒一次，恢复后再发一条。节点页里可以给某一台单独设规则、改提醒方式，或暂停一段时间。
+  - 节点页的“关联”把它和续费、站点、脚本连在一起。名称相近或转发到这台地址的会先选好，确认后才生效。续费项目里会显示到期后受影响的服务器和站点。
   - 只查看：填写域名，站点不公开时再填 API Key。密钥只保存在服务器上，由服务器去读取。
   - 登录管理：填写管理员的用户名和密码，开了两步验证时再输入验证码。可以新增、修改、排序和删除节点，获取接入命令，设置和校准流量，管理延迟监测，修改站点设置和 Komari 自己的通知，查看登录设备和日志。密码加密保存在服务器上，用来到期后自动重新登录；开了两步验证时，大约每 30 天要再输一次验证码。终端、远程执行命令、文件管理、插件和主题仍然在网页上操作。
 - 接入 Nginx Proxy Manager：填写后台地址、邮箱和密码；开了两步验证时接着输验证码，也可以直接粘贴 Token。
@@ -124,6 +131,15 @@ docker compose up -d
   - 新邮件由服务器即时发现并推送，提醒方式在模块设置里改。
   - ClawEmail 同步的是同一个 Mailpit 时，这些邮件在 App 里只由 Mailpit 模块显示和提醒，不会在“邮件”里再出现一次；ClawEmail 的网页版不变。没有添加这个模块时，仍然显示在“邮件”里。
   - 地址列表和验证码筛选只统计最近 500 封邮件。
+- 网址监测：添加模块时不用填任何东西，再把要监测的网址加进去。
+  - 检查由 Norhaven 服务器发出，每 1、5 或 30 分钟一次。填 `IP:端口` 时只检查连不连得上。还可以要求网页里有某几个字，或超过几秒算异常。
+  - 能看到近 24 小时和 30 天的情况、响应时间、断开记录和证书还剩几天。反向代理里的站点可以一次全部加进来。
+- 失联检查：Norhaven 停了或断网时自己发不出提醒，可以让另一台机器每分钟看一次，连续 3 次连不上就直接通知手机。
+  - 在“设置 → 失联检查”里添加，把生成的命令拿到那台机器上运行。那台机器不能和 Norhaven 是同一台，要打得开 Norhaven 的地址，并能访问 `fcm.googleapis.com`。
+  - 那台机器上只有检查用的 Token，看不到任何内容。只有用系统推送的手机能收到。
+- 每日简报：每天早上汇总快到期的续费、证书、离线的节点和打不开的网址，没事时可以不发。默认关闭。
+- 备份：里面有模块、脚本、告警规则、关联和 App 的排列。WebDAV 填 OpenList 平时打开的地址就行，账号要打开 WebDAV 的读取和管理权限。只会删除 Norhaven 自己的旧备份。恢复会替换现在的内容。
+- 问题记录：App 闪退或内容读不出来时记在“设置 → 关于 → 问题记录”里，只存在手机上，地址、密码和 Token 会先去掉。
 - 接收其他通知：在“添加模块”里添加脚本。原来用 Telegram Bot 的脚本，把 `https://api.telegram.org` 换成 `https://<你的域名>/api/tg`，再换掉 Token 即可，Chat ID 不用改。其他软件可以把 JSON 发到 `https://<你的域名>/api/notify/<Token>`，例如 `{"title":"备份完成","message":"1.2 GB"}`，加上 `"alert": true` 按告警处理。
 - 使用脚本的菜单：脚本如果带 Telegram 机器人菜单，并用长轮询（`getUpdates`）收指令，改好上面的接口地址和 Token 后，菜单会作为一个模块出现在 App 左上角的切换列表里，脚本不用另外开端口。打开时 App 发送 `/start`，再把脚本返回的标题、表格和按钮排成原生页面；内容和按钮都由脚本决定，改了脚本不用更新 App。支持 `sendMessage`、`sendRichMessage`、`editMessageText`、`editMessageReplyMarkup` 和 `answerCallbackQuery`，不支持 Webhook 方式的机器人。脚本没有连上时操作不会排队，恢复后也不会补执行。
 - 新邮件通知默认走系统推送（谷歌服务），没有常驻通知。手机需要有谷歌服务，手机和服务器都要能连接 `fcm.googleapis.com`；服务器需要走代理时，在“设置 → 网络代理”填写。内容端到端加密。推送不可用时，设置里会显示原因，并改为每 15 分钟检查一次。“设置 → 推送记录”列出最近收到的推送，可与服务器日志里的通知编号对照。
@@ -153,7 +169,7 @@ cd android
 
 ## 接口
 
-除了 `/health` 和脚本使用的两个地址，都要带请求头 `X-Admin-Password: <ADMIN_PASSWORD>`。
+除了 `/health` 和脚本使用的两个地址，都要带请求头 `X-Device-Token: <手机的 Token>` 或 `X-Admin-Password: <ADMIN_PASSWORD>`。失联检查用的 `/api/watch/` 只认它自己的 Token。
 
 ```http
 GET    /health
@@ -161,6 +177,11 @@ GET    /health/sync
 GET    /api/server                      # 名称和版本，App 用来确认连对了服务器
 GET    /api/app/releases                # App 发布过的版本和更新内容
 GET    /api/app/releases/{版本}/apk     # 转发安装包
+
+GET    /api/devices                     # 登录的手机
+POST   /api/devices                     # 用密码换一个手机 Token
+PATCH  /api/devices/{id}
+DELETE /api/devices/{id}                # current 是正在用的，others 是其他全部
 
 GET    /api/hub/overview                # 已接入的模块和它们的状态
 GET    /api/hub/services
@@ -176,6 +197,10 @@ GET    /api/hub/services/{id}/files/{邮件}/{附件}
 GET    /api/hub/services/{id}/actions   # 在 App 里做过的修改
 GET    /api/hub/services/{id}/nodes/{节点}/history  # Komari 节点的历史曲线
 GET    /api/hub/services/{id}/trends                # Komari 全部节点最近 1 小时的延迟和网速
+GET    /api/hub/services/{id}/alerts                # 告警规则
+PUT    /api/hub/services/{id}/alerts
+PUT    /api/hub/services/{id}/nodes/{节点}/alerts   # 一个节点单独的规则和提醒方式
+POST   /api/hub/services/{id}/nodes/{节点}/pause    # 暂停提醒
 GET    /api/hub/jobs/{编号}              # 较慢操作的结果
 
 GET    /api/notices
@@ -190,6 +215,27 @@ POST   /api/notice-sources/{id}/test
 POST   /api/notice-sources/{id}/menu    # 打开脚本的菜单，或按下按钮
 GET    /api/notice-sources/{id}/menu/{页面}
 GET    /api/events                      # 实时事件，空闲时每 50 秒发送心跳
+
+GET    /api/links                       # 节点和续费、站点、脚本的关联
+PUT    /api/links
+PUT    /api/links/home                  # 反向代理装在哪台服务器上
+GET    /api/watchers                    # 失联检查
+POST   /api/watchers
+POST   /api/watchers/{id}/test
+DELETE /api/watchers/{id}
+GET    /api/brief                       # 每日简报
+PUT    /api/brief
+POST   /api/brief/test
+GET    /api/phone                       # App 的排列，随备份保存
+PUT    /api/phone
+GET    /api/backup                      # 备份
+PUT    /api/backup
+PUT    /api/backup/dav
+DELETE /api/backup/dav
+POST   /api/backup/run
+GET    /api/backup/files
+GET    /api/backup/export
+POST   /api/backup/restore
 
 GET    /api/push                        # 系统推送：公钥和已登记的手机
 POST   /api/push/subscriptions
@@ -218,6 +264,11 @@ backend/app/
     clawemail.py  每个模块一个文件：npm、substore、renewlet、komari、mailpit
     mail_watcher.py、*_watcher.py  新邮件监听
     hub.py        模块的添加、检查和转发
+    alerts.py     节点的告警规则
+    links.py      节点和续费、站点、脚本的关联
+    sites.py      网址监测
+    watchdog.py   失联检查
+    backup.py     备份和恢复
     notices.py    通知
     web_push.py   推送到手机
 android/          安卓 App

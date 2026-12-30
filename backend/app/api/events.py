@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
 from app.services.sse import sse_hub
@@ -14,11 +14,11 @@ HEARTBEAT_SECONDS = 50
 
 
 @router.get("/api/events")
-async def stream_events() -> StreamingResponse:
+async def stream_events(request: Request) -> StreamingResponse:
     """建立 SSE 连接，有新通知时告诉 App。"""
 
     logger.info("API 建立 SSE 事件流")
-    queue = sse_hub.add()
+    queue = sse_hub.add(getattr(request.state, "device", ""))
 
     async def event_generator():
         """持续从队列读取 SSE 消息，连接结束时自动注销客户端。"""

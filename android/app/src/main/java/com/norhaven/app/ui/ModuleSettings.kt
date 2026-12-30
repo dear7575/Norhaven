@@ -48,6 +48,7 @@ fun ModuleHead(model: AppModel, module: Module) = Card {
         module.kind == Module.MAIL && service?.issues.orEmpty().isNotEmpty() -> "有账号已断开" to palette.danger
         source != null && !source.menu -> (source.lastAt?.let { "上次通知 ${shortTime(it)}" } ?: "还没有收到通知") to palette.text3
         source != null && !source.online -> "脚本没有连上" to palette.danger
+        service?.kind == "sites" -> "正在监测" to palette.good
         else -> "已连接" to palette.good
     }
     Row(Modifier.padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -75,8 +76,12 @@ private fun InAppGroup(model: AppModel, module: Module, more: @Composable () -> 
 }
 
 @Composable
-private fun LinkGroup(model: AppModel, service: HubService) = Group("连接") {
-    SettingRow("名称、地址和密码", Glyph.Edit, go = Go.NEXT) { model.editService(service.id) }
+private fun LinkGroup(model: AppModel, service: HubService) = Group(if (service.kind == "sites") "其他" else "连接") {
+    if (service.kind == "sites") {
+        var naming by remember { mutableStateOf(false) }
+        SettingRow("名称", Glyph.Edit, value = service.name, go = Go.NEXT) { naming = true }
+        if (naming) NameSheet("改名称", service.name, "保存", { naming = false }, "例如 我的网站") { model.hub.rename(service, it) }
+    } else SettingRow("名称、地址和密码", Glyph.Edit, go = Go.NEXT) { model.editService(service.id) }
     // 内网地址手机上打不开。
     if (service.isMail && service.baseUrl.startsWith("https://")) {
         Divider()
@@ -103,7 +108,7 @@ private fun RemoveButton(module: Module, note: String, onRemove: suspend () -> S
 
 /** 服务共用的几组：在 App 里、连接和移除。 */
 private val HubService.removeNote
-    get() = if (isMail) "移除只会删掉这里的登录信息，ClawEmail 和里面的邮件不受影响。" else if (kind == "mailpit") "只是从 App 里移除并删掉登录信息，Mailpit 和里面的邮件不受影响。" else "只是从 App 里移除并删掉登录信息，不影响 ${look.label} 本身。已收到的通知会保留。"
+    get() = if (isMail) "移除只会删掉这里的登录信息，ClawEmail 和里面的邮件不受影响。" else if (kind == "mailpit") "只是从 App 里移除并删掉登录信息，Mailpit 和里面的邮件不受影响。" else if (kind == "sites") "添加的网址和检查记录会一起删除，不能恢复。已收到的通知会保留。" else "只是从 App 里移除并删掉登录信息，不影响 ${look.label} 本身。已收到的通知会保留。"
 
 fun LazyListScope.serviceGroups(model: AppModel, module: Module, more: @Composable () -> Unit = {}) {
     val service = module.service ?: return
@@ -273,6 +278,8 @@ fun KomariSettings(root: Root) {
             Group(note = "用管理员账号登录后，可以管理节点、延迟监测和站点设置。") { SettingRow("登录后管理", Glyph.Key, go = Go.NEXT) { model.editService(service.id) } }
         }
         serviceGroups(model, module) {
+            Divider()
+            SettingRow("告警规则", Glyph.Alert, value = hub.alerts.count { it.service == service.id }.let { if (it > 0) "$it 项正在告警" else null }, valueColor = palette.danger, go = Go.NEXT) { model.alerts.open(service.id) }
             Divider()
             ChooseRow("刷新间隔", NODE_SECONDS.map { "$it" to "$it 秒" }, "${model.nodeSeconds}", Glyph.Sync) { model.refreshNodesEvery(it.toInt()) }
         }

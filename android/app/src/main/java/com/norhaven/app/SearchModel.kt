@@ -7,6 +7,7 @@ import com.norhaven.app.data.Api
 import com.norhaven.app.data.Cert
 import com.norhaven.app.data.HubService
 import com.norhaven.app.data.MailApi
+import com.norhaven.app.data.Monitored
 import com.norhaven.app.data.Node
 import com.norhaven.app.data.Notice
 import com.norhaven.app.data.Renewal
@@ -17,6 +18,7 @@ import com.norhaven.app.data.StoreItem
 import com.norhaven.app.data.StoreKind
 import com.norhaven.app.data.objects
 import com.norhaven.app.data.parsing
+import com.norhaven.app.data.toMonitorHome
 import com.norhaven.app.data.toPitMail
 import java.io.IOException
 import java.time.Instant
@@ -34,6 +36,7 @@ import org.json.JSONObject
 sealed interface Hit {
     /** 名称对得上的模块或脚本。 */
     class Entrance(val module: Module) : Hit
+    class Watched(val service: HubService, val site: Monitored) : Hit
 
     /** 一封邮件；[service] 是它所在的邮件或 Mailpit。 */
     class Letter(val service: HubService, val id: String, val sender: String, val subject: String, val at: Instant?, val unread: Boolean, val code: String?) : Hit
@@ -136,6 +139,7 @@ class SearchModel(private val model: AppModel, private val scope: CoroutineScope
             }
             "substore" -> StoreKind.entries.map { kind -> async { BoardModel.rows(kind.path, get).map { StoreItem(kind, it) } } }.awaitAll().flatten().map { Hit.Stored(service, it) to it::matches }
             "renewlet" -> RenewletHome(get("home") as? JSONObject ?: JSONObject()).let { home -> home.items.map { Hit.Bill(service, home, it) to it::matches } }
+            "sites" -> (get("sites") as? JSONObject ?: JSONObject()).toMonitorHome().items.map { Hit.Watched(service, it) to it::matches }
             else -> emptyList()
         }
     }

@@ -6,6 +6,7 @@ import pytest
 import app.services.hub as hub_module
 from app.db.hub_repository import HubRepository
 from app.db.settings_repository import create_settings_engine
+from app.services.alerts import AlertService
 from app.services.hub import HubMonitor, HubService
 from app.services.komari import KomariClient
 from app.services.komari_admin import KomariAdmin
@@ -282,7 +283,9 @@ def test_trends_fall_back_to_guest(api, komari, service) -> None:
 
 
 def test_monitor_reports_lost_login_once(hub, api, komari, service) -> None:
-    monitor = HubMonitor(hub, NoticeService(hub.repository, Quiet(), Quiet(), Quiet()))
+    notices = NoticeService(hub.repository, Quiet(), Quiet(), Quiet())
+    now = [1_800_000_000]
+    monitor = HubMonitor(hub, notices, alerts=AlertService(hub.repository, notices, lambda: now[0]))
     monitor.check_once()
     komari.sessions.clear()
     komari.mfa = True
@@ -290,6 +293,7 @@ def test_monitor_reports_lost_login_once(hub, api, komari, service) -> None:
     monitor.check_once()
     komari.online.discard("hk")
     monitor.check_once()
+    now[0] += 120
     monitor.check_once()
     titles = [row["title"] for row in hub.repository.notices(20)[0]]
     assert titles == ["香港 离线", "Komari 需要重新登录"]

@@ -600,6 +600,24 @@ class RenewletClient(Outside):
         # 登录到期后靠只读 Token 仍能提醒续费，但要告诉用户去重新登录。
         return {**shown, "state": "login", "error": found["note"], "partial": True} if found["reason"] == "login" else shown
 
+    def linkables(self) -> list[dict[str, Any]]:
+        """使用中的续费项目，以及几天后到期。"""
+
+        found = self._load()
+        today, shown = self._today(found["settings"]), []
+        for item in found["items"]:
+            if status_of(item, today) not in {"active", "trial"}:
+                continue
+            due, automatic = parse_day(item.get("nextBillingDate")), bool(item.get("autoRenew"))
+            left = None if is_buyout(item) or not due else (due - today).days
+            price = money(number(item.get("price")), str(item.get("currency") or ""))
+            shown.append({
+                "kind": "renew", "target": str(item.get("id")), "name": str(item.get("name") or ""), "note": f"{price}，{'自动续费' if automatic else '需要手动续费'}",
+                "value": "" if left is None else f"已过期 {-left} 天" if left < 0 else f"{when(left)}{'续费' if automatic else '到期'}",
+                "state": "ok" if left is None or left > 7 else "bad" if left < 0 else "warn", "host": "",
+            })
+        return shown
+
     @staticmethod
     def _reminder(item: dict[str, Any], today: date, default_days: int) -> dict[str, Any] | None:
         """按 Renewlet 里设置的提前天数提醒；-1 表示跟随总设置，-2 表示不提醒。"""

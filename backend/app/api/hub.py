@@ -31,7 +31,7 @@ class ServiceBody(BaseModel):
 
     kind: Literal["komari"] = "komari"
     name: str = Field(min_length=1, max_length=40)
-    baseUrl: str = Field(min_length=1, max_length=500)
+    baseUrl: str = Field(default="", max_length=500)
     secret: str | None = Field(default=None, max_length=500)
 
 
@@ -39,9 +39,10 @@ class ServiceLogin(BaseModel):
     """用账号或密钥登录服务的请求；带 id 表示重新登录已有的服务。"""
 
     id: str | None = Field(default=None, max_length=40)
-    kind: Literal["clawemail", "npm", "substore", "renewlet", "mailpit", "komari"]
+    kind: Literal["clawemail", "npm", "substore", "renewlet", "mailpit", "komari", "sites"]
     name: str = Field(min_length=1, max_length=40)
-    baseUrl: str = Field(min_length=1, max_length=500)
+    # 网址监测没有自己的地址。
+    baseUrl: str = Field(default="", max_length=500)
     account: str = Field(default="", max_length=254)
     password: str = Field(default="", max_length=200)
     token: str = Field(default="", max_length=4000)
@@ -91,7 +92,7 @@ def _run(action) -> Any:
 def get_overview(fresh: bool = False) -> dict[str, Any]:
     """读取全部服务及其状态；encryption 表示能否保存账号登录信息。"""
 
-    return {"items": hub_service.overview(fresh), "encryption": encryption_enabled()}
+    return {"items": hub_service.overview(fresh), "encryption": encryption_enabled(), "alerts": hub_service.alerts.firing()}
 
 
 @router.get("/services")
@@ -182,6 +183,55 @@ def list_actions(service_id: str) -> dict[str, Any]:
         {"id": row["id"], "action": row["action"], "target": row["target"], "error": row["error"], "createdAt": row["created_at"]}
         for row in hub_service.repository.actions(service_id)
     ]}
+
+
+class AlertRules(BaseModel):
+    """整个模块的告警规则。"""
+
+    rules: dict[str, dict[str, Any]]
+    recover: bool = True
+
+
+class NodeRules(BaseModel):
+    """单个节点的告警规则，只包含和模块不同的。"""
+
+    rules: dict[str, dict[str, Any]] = {}
+    level: str = ""
+
+
+class NodePause(BaseModel):
+    """暂停提醒多少秒；0 为恢复提醒，-1 为到这次恢复前。"""
+
+    seconds: int = Field(ge=-1, le=31 * 86400)
+
+
+@router.get("/services/{service_id}/alerts")
+def get_alerts(service_id: str) -> dict[str, Any]:
+    """读取告警规则和正在发生的告警。"""
+
+    return hub_service.alerts.describe(service_id)
+
+
+@router.put("/services/{service_id}/alerts")
+def save_alerts(service_id: str, body: AlertRules) -> dict[str, Any]:
+    """修改整个模块的规则。"""
+
+    return _run(lambda: hub_service.alerts.save(service_id, body.rules, body.recover))
+
+
+@router.put("/services/{service_id}/nodes/{node_id}/alerts")
+def save_node_alerts(service_id: str, node_id: str, body: NodeRules) -> dict[str, Any]:
+    """修改单个节点的规则和提醒方式。"""
+
+    return _run(lambda: hub_service.alerts.save_node(service_id, node_id, body.rules, body.level))
+
+
+@router.post("/services/{service_id}/nodes/{node_id}/pause")
+def pause_node(service_id: str, node_id: str, body: NodePause) -> dict[str, Any]:
+    """暂停或恢复一个节点的提醒。"""
+
+    until = int(hub_service.alerts.clock()) + body.seconds if body.seconds > 0 else body.seconds
+    return _run(lambda: hub_service.alerts.pause(service_id, node_id, until))
 
 
 def _hosts(request: Request) -> set[str]:

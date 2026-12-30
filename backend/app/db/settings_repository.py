@@ -1,5 +1,7 @@
+import json
 from pathlib import Path
 from sqlite3 import Connection
+from typing import Any
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
@@ -8,7 +10,7 @@ from app.core.config import get_settings
 from app.core.credentials import decrypt_credential, encrypt_credential
 
 
-SENSITIVE_SETTING_KEYS = frozenset({"push.vapidPrivateKey", "telegram.botToken"})
+SENSITIVE_SETTING_KEYS = frozenset({"push.vapidPrivateKey", "telegram.botToken", "backup.password", "backup.dav"})
 
 
 def _sqlite_path(database_url: str) -> Path | None:
@@ -103,6 +105,23 @@ class SettingsRepository:
                 """),
                 {"key": key, "value": value}
             )
+
+    def load(self, key: str) -> Any:
+        """读取以 JSON 保存的配置，没有时返回 None。"""
+
+        value = self.get(key)
+        return json.loads(value) if value else None
+
+    def store(self, key: str, value: Any) -> None:
+        """以 JSON 保存配置。"""
+
+        self.set(key, json.dumps(value, ensure_ascii=False))
+
+    def remove(self, key: str) -> None:
+        """删除配置。"""
+
+        with self.engine.begin() as connection:
+            connection.execute(text("DELETE FROM app_settings WHERE key = :key"), {"key": key})
 
 
 settings_repository = SettingsRepository()

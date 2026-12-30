@@ -10,8 +10,10 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** 本机设置。密码用系统密钥库里的密钥加密，密钥无法导出，也不参与备份。 */
+/** 本机设置。登录信息用系统密钥库里的密钥加密，密钥无法导出，也不参与备份。 */
 class Store(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("norhaven", Context.MODE_PRIVATE)
 
@@ -58,10 +60,34 @@ class Store(context: Context) {
     /** 为真时与服务器保持连接（有常驻通知），为假时使用系统推送。 */
     var keepConnected by flag("keepConnected", false)
 
+    /** 模块的顺序、总览的卡片这类设置，放到服务器上一起备份。 */
+    fun layout(): JSONObject = JSONObject().put("modules", modules).put("board", board).put("boardCounts", boardCounts).put("ignored", JSONArray(ignored.toList()))
+        .put("start", start).put("nodeSeconds", nodeSeconds).put("widgetSkin", widgetSkin)
+
+    /** 用上备份里的设置，没有的不动。 */
+    fun applyLayout(value: JSONObject) {
+        value.text("modules")?.let { modules = it }
+        value.text("board")?.let { board = it }
+        value.text("boardCounts")?.let { boardCounts = it }
+        value.optJSONArray("ignored")?.let { list -> ignored = List(list.length()) { list.getString(it) }.toSet() }
+        value.text("start")?.let { start = it }
+        value.optInt("nodeSeconds").takeIf { it > 0 }?.let { nodeSeconds = it }
+        value.text("widgetSkin")?.let { widgetSkin = it }
+    }
+
+    /** 还没有调整过模块和总览。 */
+    val plainLayout get() = !prefs.contains("modules") && !prefs.contains("board")
+
     /** 桌面组件上次读到的内容，里面有邮件标题和验证码，加密保存；解不开时当作没有。 */
     var widgets: String?
         get() = prefs.getString("widgets", null)?.let { runCatching { decrypt(it) }.getOrNull() }
         set(value) = prefs.edit { putString("widgets", value?.let(::encrypt)) }
+
+    /** App 闪退和读取失败的记录，新的在前，格式见 Problems。 */
+    var problems: String
+        get() = prefs.getString("problems", null).orEmpty()
+        // 闪退时马上就要退出，等它写完。
+        set(value) = prefs.edit(commit = true) { putString("problems", value) }
 
     /** 桌面组件不显示邮件、通知、验证码和续费的内容；没有选过时，开了指纹解锁就隐藏。 */
     var widgetPrivate: Boolean
@@ -144,12 +170,26 @@ class Store(context: Context) {
         set(value) = prefs.edit { putString("theme", value) }
 
     /** 读取已保存的登录信息；密钥失效时返回 null，需要重新登录。 */
-    fun session(): Session? = session("address", "secret")
+    fun session(): Session? {
+        val url = prefs.getString("address", null) ?: return null
+        val token = prefs.getString("token", null) ?: return session("address", "secret")
+        return runCatching { Session(url, "", decrypt(token)) }.getOrNull()
+    }
 
+    /** 4.0 以前存的是后台密码。 */
     private fun session(server: String, password: String): Session? {
         val url = prefs.getString(server, null) ?: return null
         val secret = prefs.getString(password, null) ?: return null
         return runCatching { Session(url, decrypt(secret)) }.getOrNull()
+    }
+
+    /** 换成这台手机自己的 Token，后台密码随即删掉。 */
+    fun saveToken(token: String) {
+        val secret = encrypt(token)
+        prefs.edit {
+            putString("token", secret)
+            remove("secret")
+        }
     }
 
     /** 3.0 以前登录的是邮件服务器，不能接着用；取出一次后就删掉，用来通知它别再给这台手机推送。 */
@@ -161,12 +201,13 @@ class Store(context: Context) {
     }
 
     fun saveSession(session: Session) {
-        val secret = encrypt(session.password)
+        val secret = encrypt(session.token.ifEmpty { session.password })
         prefs.edit {
             // 换了服务器，记下的邮件模块也不对了。
             if (session.baseUrl != lastServer()) remove("mailService")
             putString("address", session.baseUrl)
-            putString("secret", secret)
+            putString(if (session.token.isEmpty()) "secret" else "token", secret)
+            remove(if (session.token.isEmpty()) "token" else "secret")
             putLong("lastNoticeId", -1)
             remove("widgets")
             remove("notifiedNotices")
@@ -179,16 +220,17 @@ class Store(context: Context) {
 
     fun clearSession() = prefs.edit {
         remove("secret")
+        remove("token")
         remove("widgets")
         remove("lastNoticeId")
     }
 
-    private fun encrypt(value: String): String {
+    internal fun encrypt(value: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
         return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray()), Base64.NO_WRAP)
     }
 
-    private fun decrypt(value: String): String {
+    internal fun decrypt(value: String): String {
         val bytes = Base64.decode(value, Base64.NO_WRAP)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_LENGTH))

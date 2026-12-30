@@ -9,7 +9,7 @@ import java.time.ZoneOffset
 data class Issue(val key: String, val title: String, val note: String, val target: String, val bad: Boolean)
 
 /** 全部服务的状态；[encryption] 表示服务器能否保存账号登录信息。 */
-data class Overview(val services: List<HubService>, val encryption: Boolean)
+data class Overview(val services: List<HubService>, val encryption: Boolean, val alerts: List<Firing> = emptyList())
 
 /** 登录服务的结果：登录成功时有 [service]，还需要验证码时有 [ticket]。 */
 data class LoginReply(val service: HubService?, val ticket: String?, val recovery: Boolean)

@@ -172,11 +172,12 @@ data class Snapshot(
         /** 读取最新内容，只读桌面上放了的 [kinds] 用得到的；[trends] 是每个“节点走势”里选了哪些。 */
         suspend fun read(api: Api, old: Snapshot?, kinds: Set<WidgetKind>, trends: List<List<Pick>> = emptyList()): Snapshot = coroutineScope {
             val last = old ?: Snapshot()
-            val services = try {
-                api.hubOverview().services.filter { it.enabled }
+            val overview = try {
+                api.hubOverview()
             } catch (error: IOException) {
                 return@coroutineScope last.copy(problem = if ((error as? ApiException)?.code == 401) "需要重新登录" else "连不上服务器")
             }
+            val services = overview.services.filter { it.enabled }
             val stale = java.util.Collections.synchronizedSet(HashSet<WidgetKind>())
             fun need(vararg users: WidgetKind) = users.any { it in kinds }
 
@@ -231,7 +232,7 @@ data class Snapshot(
             Snapshot(
                 Instant.now(), null, notices = notices.await().first, recent = notices.await().second, mail = mail.await(), pit = pit.await(), renew = renew.await(), flows = flows.await(), sites = sites.await(),
                 nodes = lined ?: last.nodes.takeIf { services.any { it.isKomari } }, added = services.asReversed().associate { it.kind to it.id },
-                pending = Trouble.of(services).map(::line), stale = stale.toSet(),
+                pending = Trouble.of(services, overview.alerts).map(::line), stale = stale.toSet(),
             )
         }
 
@@ -268,6 +269,7 @@ data class Snapshot(
             is Trouble.Down -> PendingLine(trouble.key, trouble.title, "", !trouble.service.needsLogin, null)
             is Trouble.Attention -> PendingLine(trouble.key, trouble.title, trouble.issue.note.lines().first(), trouble.issue.bad, null)
             is Trouble.Offline -> PendingLine(trouble.key, trouble.title, "", true, trouble.node.lastSeen)
+            is Trouble.Alarm -> PendingLine(trouble.key, trouble.title, "", true, null)
         }
 
         /** 几个 Komari 的合在一起；一个都没有读到时为空。 */

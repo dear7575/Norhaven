@@ -16,4 +16,17 @@
     <color name="widget_edge">#D9FFFFFF</color>
     <color name="widget_sheen">#59FFFFFF</color>
     <dimen name="widget_radius">22dp</dimen>
+    <!-- 通知里的按钮。 -->
+    <color name="notice_button">#14000000</color>
+    <style name="NoticeButton">
+        <item name="android:background">@drawable/notice_button</item>
+        <item name="android:gravity">center</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:textColor">@color/widget_control</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
 </resources>

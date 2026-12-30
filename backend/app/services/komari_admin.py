@@ -252,6 +252,12 @@ class KomariAdmin(Outside):
             self._again()
         return action(KomariClient(self.base_url, client_factory=self.client_factory, session=self.secret["session"]))
 
+    def addresses(self) -> list[dict[str, Any]]:
+        """各节点的公网地址，用来判断站点转发到哪一台。"""
+
+        self._ensure_session()
+        return [pick(row, ("uuid", "ipv4", "ipv6")) for row in self._call("GET", "client/list") or []]
+
     def guest(self) -> KomariClient:
         """登录失效时按访客身份读取。"""
 

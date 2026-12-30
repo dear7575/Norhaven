@@ -13,15 +13,20 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.norhaven.app.MainActivity
 import com.norhaven.app.AppIcon
+import com.norhaven.app.R
+import com.norhaven.app.data.About
 import com.norhaven.app.data.Notice
 import com.norhaven.app.data.NoticeMail
 import com.norhaven.app.data.Store
 import com.norhaven.app.data.isNight
 import com.norhaven.app.data.prettyCode
+import com.norhaven.app.data.splitMark
 import java.time.Instant
 import java.time.LocalTime
 
@@ -32,6 +37,12 @@ const val EXTRA_NOTICE = "notice"
 const val EXTRA_KIND = "kind"
 const val EXTRA_SERVICE = "service"
 const val EXTRA_MAIL = "mail"
+
+/** 从通知上点了脚本的哪个按钮；打开 App 后再执行。 */
+const val EXTRA_BUTTON = "button"
+
+/** 打开总览。 */
+const val EXTRA_HOME = "home"
 
 /** 复制到剪贴板；[secret] 为真时系统预览里不显示内容。 */
 fun copyText(context: Context, text: String, secret: Boolean = false) {
@@ -192,6 +203,7 @@ object Notifier {
             .setContentTitle(notice.title)
             .setContentText(notice.body.ifEmpty { notice.source })
             .setStyle(NotificationCompat.BigTextStyle().bigText(notice.body.ifEmpty { notice.source }))
+            .run { expanded(context, notice)?.let { setStyle(NotificationCompat.DecoratedCustomViewStyle()).setCustomBigContentView(it) } ?: this }
             .setSubText(notice.source.takeIf { it != notice.title })
             .setWhen(notice.at?.toEpochMilli() ?: System.currentTimeMillis())
             .setShowWhen(true)
@@ -199,9 +211,37 @@ object Notifier {
             .setGroup(NOTICE)
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(if (notice.mail != null) openMail(context, notice) else open(context, notice.id))
+            .setContentIntent(if (notice.mail != null) openMail(context, notice) else open(context, notice.id.takeIf { it != WATCH_ID }))
             .build()
     }
+
+    /** 展开后的样子，两个按钮平分一整行；没有能做的事时返回空，用系统的样式。 */
+    internal fun expanded(context: Context, notice: Notice): RemoteViews? {
+        val known = "知道了" to NoticeReceiver.known(context, notice)
+        val about = notice.about
+        val buttons = when {
+            notice.actions.isNotEmpty() -> notice.actions.mapIndexed { index, text -> splitMark(text).second.ifEmpty { text } to press(context, notice, index, text) }.let { if (it.size > 1) it else it + known }
+            about?.type == About.NODE && notice.alert -> listOf("1 小时内别提醒" to NoticeReceiver.mute(context, notice, about), known)
+            about?.type == About.SITE && notice.alert -> listOf("查看网址" to openPlace(context, notice, "sites", about.service, about.id), known)
+            about?.type == About.BRIEF -> listOf(known, "打开总览" to openHome(context))
+            else -> return null
+        }
+        return RemoteViews(context.packageName, R.layout.notice_big).apply {
+            // 标题里的数字已经放在右边，不重复。
+            val value = if (about?.type == About.NODE && notice.alert) VALUE.find(notice.title) else null
+            setTextViewText(R.id.notice_title, if (value == null) notice.title else notice.title.removeRange(value.range).trim())
+            setTextViewText(R.id.notice_value, value?.value.orEmpty().trim())
+            setViewVisibility(R.id.notice_value, if (value == null) View.GONE else View.VISIBLE)
+            setTextViewText(R.id.notice_body, notice.body)
+            setViewVisibility(R.id.notice_body, if (notice.body.isBlank()) View.GONE else View.VISIBLE)
+            listOf(R.id.notice_first, R.id.notice_second).zip(buttons).forEach { (id, button) ->
+                setTextViewText(id, button.first)
+                setOnClickPendingIntent(id, button.second)
+            }
+        }
+    }
+
+    private val VALUE = Regex(" ?\\d+%$")
 
     /** 通知栏图标，与选用的桌面图标是同一款。 */
     private fun icon(context: Context) = AppIcon.of(Store(context).icon).logo.notify
@@ -238,7 +278,7 @@ object Notifier {
             NotificationCompat.Builder(context, MAIL)
                 .setSmallIcon(icon(context))
                 .setContentTitle("需要重新登录")
-                .setContentText("服务器密码已更改，登录后才能继续收到通知")
+                .setContentText("登录已失效，重新登录后才能继续收到通知")
                 .setAutoCancel(true)
                 .setContentIntent(open(context, null))
                 .build()
@@ -267,16 +307,25 @@ object Notifier {
 
     fun cancelAll(context: Context) = NotificationManagerCompat.from(context).cancelAll()
 
-    private fun openMail(context: Context, notice: Notice): PendingIntent {
-        if (notice.id == SAMPLE) return open(context, null)
-        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setData(Uri.parse("norhaven:mail/${notice.id}"))
-            .putExtra(EXTRA_KIND, notice.kind).putExtra(EXTRA_SERVICE, notice.mail?.serviceId).putExtra(EXTRA_MAIL, notice.mail?.id)
-        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private fun openMail(context: Context, notice: Notice): PendingIntent =
+        if (notice.id == SAMPLE) open(context, null) else openPlace(context, notice, notice.kind, notice.mail?.serviceId, notice.mail?.id)
+
+    /** 打开服务里的一项；[id] 是它的编号。 */
+    private fun openPlace(context: Context, notice: Notice, kind: String, service: String?, id: String?) = activity(context) {
+        setData(Uri.parse("norhaven:mail/${notice.id}")).putExtra(EXTRA_KIND, kind).putExtra(EXTRA_SERVICE, service).putExtra(EXTRA_MAIL, id)
     }
 
-    private fun open(context: Context, noticeId: Long?): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (noticeId != null) intent.setData(Uri.parse("norhaven:notice/$noticeId")).putExtra(EXTRA_NOTICE, noticeId)
+    /** 脚本的按钮不在通知栏里直接执行，打开 App 后再确认。 */
+    private fun press(context: Context, notice: Notice, index: Int, text: String) = activity(context) {
+        setData(Uri.parse("norhaven:press/${notice.id}/$index")).putExtra(EXTRA_NOTICE, notice.id).putExtra(EXTRA_BUTTON, text)
+    }
+
+    private fun openHome(context: Context) = activity(context) { setData(Uri.parse("norhaven:home")).putExtra(EXTRA_HOME, true) }
+
+    private fun open(context: Context, noticeId: Long?) = activity(context) { if (noticeId != null) setData(Uri.parse("norhaven:notice/$noticeId")).putExtra(EXTRA_NOTICE, noticeId) }
+
+    private fun activity(context: Context, fill: Intent.() -> Unit): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply(fill)
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

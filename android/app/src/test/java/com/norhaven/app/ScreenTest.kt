@@ -70,7 +70,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         fake.password = "wrongx"
         tap("登录")
         waitFor("个新验证码")
-        assertEquals(Session(fake.url, "wrongx"), Store(app).session())
+        assertEquals(Session(fake.url, "", "token-d13"), Store(app).session())
     }
 
     @Test
@@ -625,7 +625,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     @Test
-    fun `设置 Telegram 和移除通知设备`() {
+    fun `设置 Telegram 和移除旧版设备`() {
         openPage(SettingsPage.TELEGRAM, "转发通知")
         shot("telegram-own")
         assertTrue("命令和公网地址只属于邮件", rule.onAllNodesWithText("公网地址", substring = true).fetchSemanticsNodes().isEmpty())
@@ -651,9 +651,8 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         submit("发送", "已发送到 Telegram")
         assertEquals("你好", fake.bodies["POST /api/telegram/send"]!!.getString("text"))
 
-        rule.runOnIdle { model.settings = SettingsPage.DEVICES }
-        waitFor("Windows · Chrome")
-        shot("devices")
+        rule.runOnIdle { model.settings = SettingsPage.PHONES }
+        find("Windows · Chrome")
         tap("Windows · Chrome")
         submit("移除", "已移除 Windows · Chrome")
         assertTrue(fake.devices.isEmpty())

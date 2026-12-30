@@ -20,6 +20,10 @@ import kotlin.random.Random
  */
 class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
     val hub = FakeHub(now)
+    val own = FakeOwn(now, hub)
+
+    /** 服务器连不上，由反向代理回应。 */
+    var down = false
     val requests = CopyOnWriteArrayList<String>()
     val mails = CopyOnWriteArrayList<JSONObject>()
     val duck = CopyOnWriteArrayList<JSONObject>()
@@ -84,7 +88,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         connections += JSONObject("""{"id":"claw-2","connected":false,"hasDashboardCookie":false,"status":"disconnected","label":null,"userEmail":"old@163.com","rootPrefix":"old","domain":"mail.example"}""")
         accounts += JSONObject("""{"id":"main","label":"主账号","status":"active","token_prefix":"abcd","token_suffix":"wxyz","last_error":null}""")
         accounts += JSONObject("""{"id":"spare","label":"备用账号","status":"active","token_prefix":"efgh","token_suffix":"stuv","last_error":"Token 已失效"}""")
-        devices += JSONObject().put("id", "old-chrome").put("label", "Windows · Chrome").put("createdAt", now.toString()).put("lastSentAt", now.toString())
+        devices += JSONObject().put("id", "old-chrome").put("name", "Windows · Chrome").put("createdAt", now.toString()).put("lastSentAt", now.toString())
         add("云杉笔记 <no-reply@spruce.example>", "登录验证码", 0, code = "640271")
         add("Sandbox ID <id@sandbox.example>", "Your verification code", 6, code = "8830")
         add("GitHub <noreply@github.example>", "PR 已合并：新增系统通知", 29)
@@ -262,22 +266,28 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
     /** 请求会同时从几个线程过来，一次只处理一个，免得读到改了一半的内容。 */
     @Synchronized
     private fun reply(request: RecordedRequest): MockResponse {
+        if (down) return MockResponse.Builder().code(502).body("<html>Bad Gateway</html>").build()
         garbage?.let { return MockResponse.Builder().body(it).build() }
         val inner = MAIL_ROUTE.matchEntire(request.url.encodedPath)
         val path = if (inner != null) "/api/${inner.groupValues[1]}" else request.url.encodedPath
         val route = "${request.method} $path"
         requests += "${request.method} $path${request.url.query?.let { "?$it" }.orEmpty()}"
-        if (request.headers["x-admin-password"] != password) return json(JSONObject().put("error", "unauthorized"), 401)
+        val token = request.headers["x-device-token"]
+        val phone = own.phoneOf(token)
+        if (token != null && phone == null) return json(JSONObject().put("error", "这台手机已退出，请重新登录"), 401)
+        if (token == null && request.headers["x-admin-password"] != password) return json(JSONObject().put("error", "unauthorized"), 401)
         fun query(name: String) = request.url.queryParameter(name)
         val raw = request.body?.utf8().orEmpty()
         val body = raw.takeIf { it.startsWith("{") }?.let(::JSONObject)
         if (body != null) bodies[route] = body
         failures[if (inner != null) route else "own $route"]?.let { return json(it, if (it.has("detail")) 422 else 400) }
         if (inner != null) return if (hub.mailLost) json(JSONObject().put("error", FakeHub.MAIL_LOST), 409) else mail(request.method, path, body ?: JSONObject(), ::query)
+        own.answer(route, phone.orEmpty(), body ?: JSONObject(), devices)?.let { return json(it, it.optInt("status", 200)) }
         hub.answer(route, body ?: JSONObject(), raw, ::query)?.let { return json(it, it.optInt("status", 200)) }
         return when {
             route == "GET /api/server" && product != null -> json(JSONObject().put("name", product).put("version", "3.0.0"))
             route == "GET /api/app/releases" && releases != null -> json(JSONObject().put("server", serverVersion).put("items", JSONArray(releases)).put("error", releaseError ?: JSONObject.NULL))
+            route == "GET /api/backup/export" -> MockResponse.Builder().body("NHB1-encrypted").build()
             path.startsWith("/api/app/releases/") -> MockResponse.Builder().addHeader("content-type", "application/vnd.android.package-archive").body(Buffer().write(apk)).apply { if (slowApk) throttleBody(60_000, 700, TimeUnit.MILLISECONDS) }.build()
             route == "GET /api/system/network-settings" -> json(ownNetwork)
             route == "PUT /api/system/network-settings" -> merge(ownNetwork, body!!)

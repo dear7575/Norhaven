@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from app.core.credentials import encryption_enabled
 from app.db.hub_repository import HubRepository, hub_repository, service_source_id
+from app.services.alerts import AlertService
 from app.services.bot_menu import BotMenus, bot_menus
 from app.services.clawemail import ClawEmailClient
 from app.services.komari import KomariClient
@@ -116,6 +117,7 @@ class HubService:
         self.statuses: dict[str, tuple[float, dict[str, Any]]] = {}
         self.tickets: dict[str, dict[str, Any]] = {}
         self.jobs = Jobs()
+        self.alerts = AlertService(repository, notices)
 
     def _client(self, service: dict[str, Any]) -> KomariClient:
         return self.client(service["base_url"], service["secret"])
@@ -162,7 +164,7 @@ class HubService:
 
     def _rename(self, current: dict[str, Any], name: str, base_url: str, secret: str | None) -> dict[str, Any]:
         # 用账号接入的服务换地址或账号时要重新登录，这里只改名称。
-        if secret or normalize_url(base_url) != current["base_url"]:
+        if current["base_url"] and (secret or normalize_url(base_url) != current["base_url"]):
             raise ValueError("更换地址或账号需要重新登录")
         self.repository.update_service(current["id"], name.strip(), current["base_url"], current["secret"])
         return self.public(self.repository.service(current["id"]) or {})
@@ -193,6 +195,8 @@ class HubService:
             ServiceError: 连接或登录失败。
         """
 
+        if kind == "sites":
+            return {"service": self._add_plain(service_id, kind, name)}
         if not encryption_enabled():
             raise ValueError("请先在服务器上设置 CREDENTIAL_ENCRYPTION_KEY，再用账号接入服务")
         current = self.repository.service(service_id) if service_id else None
@@ -220,6 +224,16 @@ class HubService:
         except LoginRequired as exc:
             raise ServiceError("登录没有成功，请检查填写的内容") from exc
         return {"service": self._store(target)}
+
+    def _add_plain(self, service_id: str | None, kind: str, name: str) -> dict[str, Any]:
+        """添加不需要地址和账号的模块，只能有一个。"""
+
+        if service_id:
+            raise LookupError("这个模块不需要登录")
+        if any(one["kind"] == kind for one in self.repository.services()):
+            raise ValueError("已经添加过了")
+        service_id = self.repository.add_service(kind, name.strip(), "", "")
+        return self.public(self.repository.service(service_id) or {})
 
     def enter_code(self, ticket: str, code: str) -> dict[str, Any]:
         """提交两步验证码完成登录。"""
@@ -250,10 +264,13 @@ class HubService:
     def outside(self, service: dict[str, Any]) -> Outside:
         """建立带登录信息的客户端，登录信息更新时自动保存。"""
 
-        return self.kinds[service["kind"]](
+        client = self.kinds[service["kind"]](
             service["base_url"], account_of(service) or {},
             lambda secret: self.repository.update_secret(service["id"], json.dumps(secret, ensure_ascii=False)),
         )
+        client.service_id = service["id"]
+        client.others = lambda: self._others(service["id"])
+        return client
 
     def status(self, service: dict[str, Any], fresh: bool = False) -> dict[str, Any]:
         """读取用账号接入的服务的概况；一分钟内重复读取时使用刚才的结果。"""
@@ -461,26 +478,13 @@ class HubService:
             return action(self.outside(service).guest())
 
 
-def duration_text(seconds: float) -> str:
-    """把时长写成“12 分钟”这样的文字。"""
-
-    minutes = max(1, round(seconds / 60))
-    if minutes < 60:
-        return f"{minutes} 分钟"
-    if minutes < 48 * 60:
-        hours, rest = divmod(minutes, 60)
-        return f"{hours} 小时 {rest} 分钟" if rest else f"{hours} 小时"
-    return f"{minutes // (24 * 60)} 天"
-
-
 class HubMonitor:
     """定时检查接入的服务，节点掉线、证书到期等情况发出通知。"""
 
     INTERVAL_SECONDS = 60
     # 连续几次异常才算数，避免网络抖动误报。
-    NODE_MISSES = 2
     SERVICE_MISSES = 3
-    # 同时变化的节点超过这个数时合并成一条。
+    # 同时出现的事项超过这个数时合并成一条。
     MERGE_ABOVE = 3
     # 用账号接入的服务隔几分钟检查一次。
     STATUS_INTERVAL = 300
@@ -493,8 +497,13 @@ class HubMonitor:
         notices: NoticeService = notice_service,
         clock: Callable[[], float] = time.monotonic,
         menus: BotMenus = bot_menus,
+        alerts: AlertService | None = None,
     ) -> None:
         """初始化检查任务。"""
+
+        self.alerts = alerts or AlertService(hub.repository, notices)
+        # 每轮检查时顺便做的事，例如每日简报。
+        self.steps: list[Callable[[], Any]] = []
 
         self.hub = hub
         self.notices = notices
@@ -522,7 +531,7 @@ class HubMonitor:
     def _run(self) -> None:
         while not self.stop_event.is_set():
             # 各做各的，一项出错不影响其他。
-            for step in (self.check_once, self.check_menus, self.hub.repository.delete_expired):
+            for step in (self.check_once, self.check_menus, self.hub.repository.delete_expired, *self.steps):
                 try:
                     step()
                 except Exception as exc:
@@ -532,18 +541,25 @@ class HubMonitor:
     def check_once(self) -> None:
         """检查一遍全部服务。"""
 
-        # 停用的服务不检查；重新启用后从头记录，不会补发停用期间的变化。
-        services = [service for service in self.hub.repository.services() if service["enabled"]]
-        for service_id in set(self.states) - {service["id"] for service in services}:
+        services = self.hub.repository.services()
+        progress = self.alerts.repository
+        for service_id in set(self.states) - {service["id"] for service in services if service["enabled"]}:
             del self.states[service_id]
         for service in services:
             if self.stop_event.is_set():
                 return
-            # 换了地址后重新开始记录，不拿旧站点的节点来比较。
-            key = service["base_url"]
-            state = self.states.get(service["id"])
-            if state is None or state["url"] != key:
-                state = self.states[service["id"]] = {"url": key, "misses": 0, "down": False, "nodes": None, "next": None}
+            if not service["enabled"]:
+                # 停用的服务不检查；重新启用后从头记录，不会补发停用期间的变化。
+                if progress.watch(service["id"]):
+                    progress.forget(service["id"])
+                continue
+            # 换了地址后重新开始记录，不拿旧站点的节点来比较；重启后接着上次的进度。
+            watch = progress.watch(service["id"])
+            if not watch or watch["url"] != service["base_url"]:
+                progress.start_watch(service["id"], service["base_url"])
+                watch = {"down": False}
+                self.states.pop(service["id"], None)
+            state = self.states.setdefault(service["id"], {"misses": 0, "down": watch["down"], "next": None})
             if service["kind"] != "komari":
                 self._check_status(service, state)
                 continue
@@ -555,9 +571,7 @@ class HubMonitor:
             if found["state"] == "down":
                 self._service_failed(service, state, found["error"])
                 continue
-            if state["down"]:
-                self._notify(service, f"{service['name']} 已恢复连接", "", False)
-            state["misses"], state["down"] = 0, False
+            self._service_back(service, state)
             if found["state"] == "login":
                 self._login_lost(service, found["error"])
                 # 访客看不到节点时先不比较，恢复登录后接着原来的记录。
@@ -565,7 +579,13 @@ class HubMonitor:
                     continue
             else:
                 self.hub.repository.sync_alerts(service["id"], [])
-            self._compare(service, state, found["nodes"])
+            self.alerts.check(service, found["nodes"], partial=found["state"] == "login")
+
+    def _service_back(self, service: dict[str, Any], state: dict[str, Any]) -> None:
+        if state["down"]:
+            self.alerts.repository.set_down(service["id"], False)
+            self._notify(service, f"{service['name']} 已恢复连接", "", False)
+        state["misses"], state["down"] = 0, False
 
     def _check_status(self, service: dict[str, Any], state: dict[str, Any]) -> None:
         # 连不上时每次都检查，尽快确认是不是真的断了。
@@ -576,9 +596,7 @@ class HubMonitor:
         if status["state"] == "down":
             self._service_failed(service, state, status["error"])
             return
-        if state["down"]:
-            self._notify(service, f"{service['name']} 已恢复连接", "", False)
-        state["misses"], state["down"] = 0, False
+        self._service_back(service, state)
         if status["state"] == "login":
             # 登录失效时读不到其他内容，之前的事项先保留，避免恢复后重复提醒。
             self._login_lost(service, status["error"])
@@ -587,7 +605,8 @@ class HubMonitor:
         issues = status["issues"]
         keys = [item["key"] for item in issues] + (["login"] if status["state"] == "login" else [])
         fresh_keys = self.hub.repository.sync_alerts(service["id"], keys)
-        fresh = [item for item in issues if item["key"] in fresh_keys]
+        # 网址打不开由监测自己马上提醒，这里只记下来。
+        fresh = [item for item in issues if item["key"] in fresh_keys and not item.get("told")]
         if len(fresh) > self.MERGE_ABOVE:
             self._notify(service, f"{service['name']} 有 {len(fresh)} 项需要留意", "\n".join(item["title"] for item in fresh), any(item["bad"] for item in fresh))
         else:
@@ -619,40 +638,8 @@ class HubMonitor:
         state["misses"] += 1
         if state["misses"] >= self.SERVICE_MISSES and not state["down"]:
             state["down"] = True
+            self.alerts.repository.set_down(service["id"], True)
             self._notify(service, f"{service['name']} 连不上", error, True)
-
-    def _compare(self, service: dict[str, Any], state: dict[str, Any], nodes: list[dict[str, Any]]) -> None:
-        now, previous = self.clock(), state["nodes"]
-        current: dict[str, dict[str, Any]] = {}
-        offline: list[str] = []
-        recovered: list[tuple[str, float | None]] = []
-        for node in nodes:
-            before = (previous or {}).get(node["id"])
-            if node["online"]:
-                if before and before["down"]:
-                    recovered.append((node["name"], now - before["since"] if before["since"] is not None else None))
-                current[node["id"]] = {"misses": 0, "down": False, "since": None}
-            elif before is None:
-                # 刚开始检查时就离线的节点不提醒，恢复时再说。
-                current[node["id"]] = {"misses": 0, "down": True, "since": None}
-            else:
-                misses = before["misses"] + 1
-                since = before["since"] if before["misses"] or before["down"] else now
-                down = before["down"] or misses >= self.NODE_MISSES
-                if down and not before["down"]:
-                    offline.append(node["name"])
-                current[node["id"]] = {"misses": misses, "down": down, "since": since}
-        state["nodes"] = current
-        if len(offline) > self.MERGE_ABOVE:
-            self._notify(service, f"{len(offline)} 台节点离线", "、".join(offline), True)
-        else:
-            for name in offline:
-                self._notify(service, f"{name} 离线", "连续两次检查都不在线", True)
-        if len(recovered) > self.MERGE_ABOVE:
-            self._notify(service, f"{len(recovered)} 台节点恢复在线", "、".join(name for name, _ in recovered), False)
-        else:
-            for name, seconds in recovered:
-                self._notify(service, f"{name} 恢复在线", f"离线了 {duration_text(seconds)}" if seconds is not None else "", False)
 
     def _notify(self, service: dict[str, Any], title: str, body: str, alert: bool) -> None:
         source = self.hub.repository.ensure_source(service_source_id(service["id"]), service["kind"], service["name"])

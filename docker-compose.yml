@@ -1,6 +1,6 @@
 services:
   norhaven:
-    # 3.x 的服务器只发布到这个标签；latest 停在带网页版的 2.7.1。
+    # 3.0 以后的服务器（包括 4.x）都发布到这个标签；latest 停在带网页版的 2.7.1。
     image: ghcr.io/dear7575/norhaven:3
     pull_policy: always
     container_name: norhaven-server

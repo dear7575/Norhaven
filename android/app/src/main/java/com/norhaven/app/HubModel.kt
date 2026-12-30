@@ -5,7 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.norhaven.app.data.ApiException
+import com.norhaven.app.data.Firing
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.MenuButton
 import com.norhaven.app.data.LoginForm
 import com.norhaven.app.data.LoginReply
 import com.norhaven.app.data.Node
@@ -66,6 +68,10 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     /** 正在查看的节点，为空时没有打开。 */
     var openNode by mutableStateOf<Node?>(null)
 
+    /** 正在发生的告警。 */
+    var alerts by mutableStateOf<List<Firing>>(emptyList())
+        private set
+
     private var wanted = ""
 
     /** 从桌面组件打开节点 [key]；节点还没读到时，读到了再打开。 */
@@ -106,6 +112,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     fun clear() {
         listOf(servicesJob, recentJob, noticesJob).forEach { it?.cancel() }
         services = null
+        alerts = emptyList()
         servicesError = null
         encryption = null
         trends = emptyMap()
@@ -149,11 +156,12 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
                 val overview = api.hubOverview()
                 val first = services == null
                 services = overview.services
+                alerts = overview.alerts
                 if (first && model.tab == Tab.HOME) model.board.load()
                 encryption = overview.encryption
                 servicesError = null
                 model.followService(overview.services)
-                model.followTroubles(overview.services)
+                if (model.lostAt == null) model.followTroubles(overview)
                 if (!recentLoaded) loadRecent()
                 openNode = openNode?.let { old -> nodes.firstOrNull { it.key == old.key } ?: old } ?: nodes.firstOrNull { it.key == wanted }?.takeIf { model.tab == Tab.KOMARI }
                 wanted = ""
@@ -416,17 +424,34 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         markRead(notice)
     }
 
-    /** 从系统通知打开。 */
-    fun open(id: Long) {
+    /** 在通知栏里点了脚本的按钮，等用户确认的那一个。 */
+    var pressing by mutableStateOf<Pair<Notice, MenuButton>?>(null)
+
+    /** 从系统通知打开；[button] 是点的脚本按钮，会改变东西的先确认，其余的直接打开它的页面。 */
+    fun open(id: Long, button: String? = null) {
         model.closeLayers()
         model.tab = Tab.NOTICES
+        fun follow(notice: Notice) {
+            val chosen = notice.page?.buttons?.flatten()?.firstOrNull { it.data != null && it.text.startsWith(button ?: return@firstOrNull false) }
+            when {
+                chosen == null -> this.open(notice)
+                chosen.isRisky || chosen.isAction -> {
+                    markRead(notice)
+                    pressing = notice to chosen
+                }
+                else -> {
+                    markRead(notice)
+                    model.menu.open(notice, chosen)
+                }
+            }
+        }
         val known = (allNotices.items + allRecent).firstOrNull { it.id == id }
-        if (known != null) return open(known)
+        if (known != null) return follow(known)
         val api = model.api() ?: return
         scope.launch {
             try {
                 // 只取它和更新的通知，最后一条就是它。
-                api.notices(limit = 200, after = id - 1).items.firstOrNull { it.id == id }?.let(::open) ?: model.show("这条通知已被删除")
+                api.notices(limit = 200, after = id - 1).items.firstOrNull { it.id == id }?.let(::follow) ?: model.show("这条通知已被删除")
             } catch (error: IOException) {
                 model.show(model.failure(error))
             }
