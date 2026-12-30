@@ -47,6 +47,10 @@ class MainActivity : ComponentActivity() {
     private var leftAt = 0L
     private var prompting = false
 
+    /** 刚回到屏幕上；[toItem] 表示是从通知、桌面组件或图标菜单来看某一项的。 */
+    private var opening = false
+    private var toItem = false
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         refreshSystem()
         if (granted) MailService.sync(this)
@@ -110,6 +114,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        opening = true
         val away = SystemClock.elapsedRealtime() - leftAt
         if (leftAt > 0 && away > LOCK_AFTER_MS && model.session != null && model.store.fingerprint) model.locked = true
         refreshSystem()
@@ -119,6 +124,14 @@ class MainActivity : ComponentActivity() {
         MailService.sync(this)
         Push.sync(this)
         if (model.locked) unlock()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 要看的内容可能在 onStart 之后才送来，到这里才知道。
+        if (opening) model.update.opened(plain = !toItem)
+        opening = false
+        toItem = false
     }
 
     override fun onStop() {
@@ -137,6 +150,7 @@ class MainActivity : ComponentActivity() {
         // 从最近任务回来时系统会带上原来的内容，不重复打开。
         if (model.session == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
+        toItem = notice > 0 || intent.hasExtra(EXTRA_SERVICE) || Shortcut.of(intent) != null
         if (notice > 0) model.hub.open(notice)
         intent.getStringExtra(EXTRA_SERVICE)?.let { model.openMail(intent.getStringExtra(EXTRA_KIND).orEmpty(), it, intent.getStringExtra(EXTRA_MAIL).orEmpty()) }
         Shortcut.of(intent)?.let { shortcut = it }

@@ -274,7 +274,7 @@ fun KomariSettings(root: Root) {
         }
         serviceGroups(model, module) {
             Divider()
-            ChooseRow("刷新间隔", NODE_SECONDS.map { "$it" to "$it 秒" }, "${model.nodeSeconds}") { model.refreshNodesEvery(it.toInt()) }
+            ChooseRow("刷新间隔", NODE_SECONDS.map { "$it" to "$it 秒" }, "${model.nodeSeconds}", Glyph.Sync) { model.refreshNodesEvery(it.toInt()) }
         }
     }
 }

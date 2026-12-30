@@ -73,6 +73,14 @@ class Store(context: Context) {
         get() = prefs.getInt("nodeSeconds", 5)
         set(value) = prefs.edit { putInt("nodeSeconds", value) }
 
+    /** 有新版本时，打开 App 提醒。 */
+    var updateRemind by flag("updateRemind", true)
+
+    /** 选了“以后再说”的版本，不再提醒。 */
+    var skippedUpdate: String?
+        get() = prefs.getString("skippedUpdate", null)
+        set(value) = prefs.edit { putString("skippedUpdate", value) }
+
     /** 点按时震动。 */
     var feel by flag("feel", true)
 

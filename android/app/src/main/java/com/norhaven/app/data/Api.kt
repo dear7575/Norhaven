@@ -15,9 +15,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 
@@ -51,6 +53,33 @@ class Api(private val session: Session) {
             false
         }
         if (!fine) throw ApiException(0, NOT_NORHAVEN)
+    }
+
+    suspend fun serverVersion(): String? = call("GET", "/api/server") { it.text("version") }
+
+    /** App 发布过的版本；[fresh] 让服务器重新去查一次。 */
+    suspend fun releases(fresh: Boolean): ReleaseList = call("GET", "/api/app/releases", mapOf("fresh" to if (fresh) "true" else null)) { it.toReleaseList() }
+
+    /** 下载安装包到 [target]，[onProgress] 得到已下载的字节数；大小或校验码不对时抛出异常。 */
+    suspend fun downloadRelease(release: AppRelease, target: File, onProgress: (Long) -> Unit) = onIo {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var done = 0L
+        execute(slow.newCall(request("GET", url("/api/app/releases/${segment(release.version)}/apk")))).use { response ->
+            val source = response.body.byteStream()
+            val buffer = ByteArray(64 * 1024)
+            target.outputStream().use { out ->
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    done += count
+                    if (done > release.size) break
+                    digest.update(buffer, 0, count)
+                    out.write(buffer, 0, count)
+                    onProgress(done)
+                }
+            }
+        }
+        if (done != release.size || digest.digest().joinToString("") { "%02x".format(it) } != release.sha256) throw ApiException(0, "安装包不完整，请重新下载")
     }
 
     // ---------- 服务器设置 ----------
