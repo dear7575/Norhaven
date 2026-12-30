@@ -41,6 +41,12 @@ fun nearText(day: LocalDate?, today: LocalDate): String {
     }
 }
 
+/** 一周以内写“明天”“周五”，再远的写还有几天。 */
+fun leftText(day: LocalDate?, today: LocalDate): String {
+    val left = ChronoUnit.DAYS.between(today, day ?: return "")
+    return if (left < 7) nearText(day, today) else if (left <= 366) "还有 $left 天" else dayText(day, today)
+}
+
 /** 往后推 [count] 个周期；月底没有这一天时用当月最后一天。 */
 fun addTerm(day: LocalDate, count: Long, unit: String): LocalDate = when (unit) {
     "day" -> day.plusDays(count)
@@ -111,6 +117,17 @@ class Renewal(val raw: JSONObject) {
         }
     /** 例如“$8 / 月”。 */
     val priceText get() = if (once) "$cost，$cycleText" else "$cost / ${cycleText.removePrefix("每").trim()}"
+
+    /** 换算成同一种货币的价格，用来排序；没有汇率时按原来的数字。 */
+    val worth: Double = raw.optDouble("worth", price)
+
+    /** 这个周期还剩多少，0 到 1；没有周期或已经停用的为空。 */
+    fun remaining(today: LocalDate): Double? {
+        val end = due?.takeIf { running || status == "expired" } ?: return null
+        val (count, unit) = (if (once) raw.optInt("oneTimeTermCount").takeIf { it > 0 }?.let { it.toLong() to (raw.text("oneTimeTermUnit") ?: "month") } else period(cycle, raw.optInt("customDays"), raw.text("customCycleUnit") ?: "day")) ?: return null
+        val whole = ChronoUnit.DAYS.between(addTerm(end, -count, unit), end)
+        return if (whole <= 0) null else (ChronoUnit.DAYS.between(today, end).toDouble() / whole).coerceIn(0.0, 1.0)
+    }
 
     /** 怎么续费。 */
     val way: String

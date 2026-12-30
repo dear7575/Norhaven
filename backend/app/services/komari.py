@@ -60,6 +60,22 @@ def _ping(stats: dict[str, Any] | None) -> tuple[int | None, float | None]:
     return (round(sum(latest) / len(latest)) if latest else None), (round(sum(loss) / len(loss), 1) if loss else None)
 
 
+def _answered(value: Any) -> int | float | None:
+    """延迟的数值；Komari 用 -1 表示没有连通。"""
+
+    return value if isinstance(value, (int, float)) and value >= 0 else None
+
+
+def _pings(stats: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """每项监测各自的最新延迟和丢包。"""
+
+    ordered = sorted((stats or {}).items(), key=lambda item: (len(item[0]), item[0]))
+    return [
+        {"id": key, "name": item.get("name") or f"监测 {key}", "latest": _answered(item.get("latest")), "loss": round(item.get("loss") or 0, 1)}
+        for key, item in ordered
+    ]
+
+
 def build_node(info: dict[str, Any], status: dict[str, Any] | None) -> dict[str, Any]:
     """合并节点信息和最新状态；没有状态时各项数值为 None。"""
 
@@ -90,6 +106,7 @@ def build_node(info: dict[str, Any], status: dict[str, Any] | None) -> dict[str,
         "connections": status.get("connections"),
         "ping": latency,
         "loss": loss,
+        "pings": _pings(status.get("ping")),
         "trafficUp": up,
         "trafficDown": down,
         "trafficUsed": traffic_used(info.get("traffic_limit_type"), up, down),
@@ -205,11 +222,29 @@ class KomariClient:
         start = datetime.now(timezone.utc).timestamp() - seconds
         records = (load.get("records") or {}).get(node_id) or []
         answered = [record for record in ping.get("records") or [] if (record.get("value") or 0) >= 0]
+        by_task: dict[str, list[dict[str, Any]]] = {}
+        for record in answered:
+            by_task.setdefault(str(record.get("task_id")), []).append(record)
+        pings = []
+        for task in ping.get("tasks") or []:
+            key = str(task["id"])
+            found = by_task.get(key, [])
+            pings.append({
+                "id": key,
+                "name": task.get("name") or f"监测 {key}",
+                "latest": _answered(task.get("latest")),
+                # 全部没有连通时 Komari 给出的平均值是 0。
+                "average": _answered(task.get("avg")) if found else None,
+                "loss": round(task.get("loss") or 0, 1) if task.get("total") else None,
+                "points": downsample(found, {"value": "value"}, start, seconds),
+            })
         return {
             "start": round(start),
             "end": round(start + seconds),
             "load": downsample(records, {
                 "cpu": "cpu", "ram": "ram", "disk": "disk", "netIn": "net_in", "netOut": "net_out",
             }, start, seconds),
+            # 全部监测的平均值，留给 3.3 以前的 App。
             "ping": downsample(answered, {"value": "value"}, start, seconds),
+            "pings": pings,
         }

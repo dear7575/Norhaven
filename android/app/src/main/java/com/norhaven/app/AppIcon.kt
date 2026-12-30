@@ -5,24 +5,18 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.annotation.DrawableRes
 
-/** 可选的图标，[dark] 和 [light] 是两种底色上的图形，[notify] 用于通知栏；[chinese] 是按中文意象设计的那一组。 */
+/** 可选的图标，[dark] 和 [light] 是两种底色上的图形，[notify] 用于通知栏。 */
 enum class Logo(
     val label: String,
     @param:DrawableRes val dark: Int,
     @param:DrawableRes val light: Int,
     @param:DrawableRes val notify: Int,
-    val chinese: Boolean = false,
 ) {
     H("N 指北", R.drawable.ic_mark_h_dark, R.drawable.ic_mark_h_light, R.drawable.ic_notify_h),
     F("N 港灯", R.drawable.ic_mark_f_dark, R.drawable.ic_mark_f_light, R.drawable.ic_notify_f),
     G("n 港湾", R.drawable.ic_mark_g_dark, R.drawable.ic_mark_g_light, R.drawable.ic_notify_g),
     J("N 海浪", R.drawable.ic_mark_j_dark, R.drawable.ic_mark_j_light, R.drawable.ic_notify_j),
     K("N+H 合字", R.drawable.ic_mark_k_dark, R.drawable.ic_mark_k_light, R.drawable.ic_notify_k),
-    P("北字港", R.drawable.ic_mark_p_dark, R.drawable.ic_mark_p_light, R.drawable.ic_notify_p, chinese = true),
-    B("低日", R.drawable.ic_mark_b_dark, R.drawable.ic_mark_b_light, R.drawable.ic_notify_b, chinese = true),
-    C("灯塔", R.drawable.ic_mark_c_dark, R.drawable.ic_mark_c_light, R.drawable.ic_notify_c, chinese = true),
-    D("港湾", R.drawable.ic_mark_d_dark, R.drawable.ic_mark_d_light, R.drawable.ic_notify_d, chinese = true),
-    E("冰海", R.drawable.ic_mark_e_dark, R.drawable.ic_mark_e_light, R.drawable.ic_notify_e, chinese = true),
 }
 
 /** 选用的图标：哪一款，深色还是浅色。 */
@@ -42,12 +36,20 @@ data class AppIcon(val logo: Logo = Logo.H, val light: Boolean = false) {
         fun set(icon: AppIcon, state: Int) = context.packageManager.setComponentEnabledSetting(icon.component(context), state, PackageManager.DONT_KILL_APP)
         set(this, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
         ALL.filter { it != this }.forEach { set(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED) }
+        RETIRED.forEach { context.packageManager.setComponentEnabledSetting(ComponentName(context, it), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP) }
     }
 
     companion object {
         val ALL = Logo.entries.flatMap { listOf(AppIcon(it), AppIcon(it, true)) }
 
-        /** 旧版默认的 A 款占用的桌面入口现在是新图标，因此按原来的深浅换成默认款。 */
+        // 3.3 去掉的几款；清单里还留着它们的入口，否则正在用的人升级后桌面上会找不到 App。
+        private const val GONE = "BCDEP"
+        private val RETIRED = GONE.flatMap { listOf("com.norhaven.app.Icon${it}Dark", "com.norhaven.app.Icon${it}Light") }
+
+        /** [id] 是已经去掉的一款，要换成默认款。 */
+        fun retired(id: String) = id.first() in GONE
+
+        /** 去掉的和更早的款式，按原来的深浅换成默认款。 */
         fun of(id: String) = ALL.firstOrNull { it.id == id } ?: AppIcon(light = id.endsWith("-light"))
     }
 }

@@ -1,10 +1,10 @@
 package com.norhaven.app.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -30,9 +30,11 @@ import androidx.compose.ui.unit.sp
 import com.norhaven.app.AppModel
 import com.norhaven.app.HubModel
 import com.norhaven.app.Module
+import com.norhaven.app.NodeSort
 import com.norhaven.app.data.LoadPoint
 import com.norhaven.app.data.Node
 import com.norhaven.app.data.NodeHistory
+import com.norhaven.app.data.Ping
 import com.norhaven.app.data.byteText
 import com.norhaven.app.data.readable
 import com.norhaven.app.data.spanText
@@ -65,7 +67,7 @@ fun NodeTile(node: Node, size: Dp = 38.dp) =
     LetterTile(node.region.uppercase().ifEmpty { node.name.firstOrNull(Char::isLetterOrDigit)?.uppercase() ?: "?" }, node.region.ifEmpty { node.name }, size, if (node.online) palette.good else palette.danger)
 
 @Composable
-fun KomariScreen(model: AppModel, list: LazyListState, top: Dp, onPick: () -> Unit) {
+fun KomariScreen(model: AppModel, list: LazyListState, top: Dp) {
     val hub = model.hub
     val services = hub.komari
     val down = services.orEmpty().filter { it.error != null }
@@ -99,7 +101,7 @@ fun KomariScreen(model: AppModel, list: LazyListState, top: Dp, onPick: () -> Un
                         }
                     }
                 }
-                if (hub.nodes.size > 1) item(key = "chips") { NodeChips(hub, onPick) }
+                if (hub.nodes.size > 1) item(key = "chips") { NodeFilters(hub) }
                 cardItems(hub.shownNodes, { it.key }, 64.dp) { NodeRow(it) { hub.openNode = it } }
                 if (hub.shownNodes.isEmpty() && down.isEmpty()) item { EmptyState(if (hub.nodes.isEmpty()) "Komari 里还没有节点" else "没有找到节点") }
             }
@@ -145,15 +147,19 @@ private fun NodeHead(nodes: List<Node>) = Headline("${nodes.count { it.online }}
 }
 
 @Composable
-private fun NodeChips(hub: HubModel, onPick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
+private fun NodeFilters(hub: HubModel) {
     val offline = hub.groupNodes.count { !it.online }
-    if (hub.nodeGroups.size > 1) PickChip(hub.group ?: "全部节点", onPick)
-    Chip("全部", hub.area == null && !hub.onlyOffline, fill = palette.card) { hub.showArea(null) }
-    if (offline > 0) Chip("离线", hub.onlyOffline, offline, palette.card) { hub.showOffline() }
-    if (hub.areas.size > 1) hub.areas.forEach { (area, count) -> Chip(area, hub.area == area, count, palette.card) { hub.showArea(area) } }
+    val areas = hub.areas
+    FilterBar(
+        "全部节点",
+        listOf(
+            FilterGroup("地区", listOf(FilterOption("", "全部", hub.groupNodes.size)) + areas.map { (area, count) -> FilterOption(area, area, count) }.takeIf { areas.size > 1 }.orEmpty(), hub.area.orEmpty()) { hub.showArea(it.ifEmpty { null }) },
+            FilterGroup("分组", listOf(FilterOption("", "全部", hub.nodes.size)) + hub.nodeGroups.takeIf { it.size > 1 }.orEmpty().map { (name, count) -> FilterOption(name, name, count) }, hub.group.orEmpty(), icon = Glyph.Server) { hub.group = it.ifEmpty { null } },
+            FilterGroup("排序", listOf(FilterOption("", "默认")) + NodeSort.entries.map { FilterOption(it.name, it.label) }, hub.sort?.name.orEmpty(), sort = true) { picked -> hub.sort = NodeSort.entries.firstOrNull { it.name == picked } },
+        ),
+        if (areas.size > 1) "全部地区" else "全部",
+        quick = if (offline > 0 || hub.onlyOffline) QuickFilter("离线", offline, hub.onlyOffline) { if (it) hub.showOffline() else hub.showArea(null) } else null,
+    )
 }
 
 @Composable
@@ -179,7 +185,12 @@ private fun NodeRow(node: Node, onClick: () -> Unit) = Row(
             Usage("硬盘", node.diskShare, Modifier.weight(1f))
         }
         val net = "↓ ${speedText((node.netIn ?: 0).toDouble())} · ↑ ${speedText((node.netOut ?: 0).toDouble())}"
-        Label(listOfNotNull(net, node.ping?.let { "${it.roundToInt()} ms" }).joinToString(" · "), Type.facts.digits, Modifier.padding(top = 2.dp), palette.text3)
+        val several = node.pings.size > 1
+        Label(listOfNotNull(net, node.ping?.takeIf { !several }?.let { "${it.roundToInt()} ms" }).joinToString(" · "), Type.facts.digits, Modifier.padding(top = 2.dp), palette.text3)
+        // 每条线路是一整块，放不下时整块换到下一行。
+        if (several) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), maxLines = 2) {
+            node.pings.forEach { Label("${it.name} ${pingText(it.latest)}", Type.facts.digits, color = if (it.latest == null) palette.warning else palette.text3) }
+        }
     }
 }
 
@@ -193,6 +204,8 @@ private fun Usage(name: String, share: Double?, modifier: Modifier) = Column(mod
 }
 
 // ---------- 节点详情 ----------
+
+private fun pingText(value: Double?) = if (value == null) "不通" else "${value.roundToInt()} ms"
 
 /** 可以画成图的几项。 */
 private enum class Metric(val label: String) { CPU("CPU"), RAM("内存"), DISK("硬盘"), NET("网络"), PING("延迟") }
@@ -305,16 +318,23 @@ private fun valueOf(node: Node, metric: Metric): Pair<String, androidx.compose.u
         Metric.RAM -> (node.ram?.let { usageText(it, node.ramTotal) } ?: "—") to (shade(node.ramShare)?.let { usageColor(it) } ?: normal)
         Metric.DISK -> (node.disk?.let { usageText(it, node.diskTotal) } ?: "—") to (shade(node.diskShare)?.let { usageColor(it) } ?: normal)
         Metric.NET -> "↓ ${speedText((node.netIn ?: 0).toDouble())} · ↑ ${speedText((node.netOut ?: 0).toDouble())}" to normal
-        Metric.PING -> (listOfNotNull(node.ping?.let { "${it.roundToInt()} ms" }, node.loss?.let { "丢包 ${it.roundToInt()}%" }).joinToString("，").ifEmpty { "没有数据" }) to normal
+        Metric.PING -> (listOfNotNull(node.ping?.let { "${if (node.pings.size > 1) "平均 " else ""}${it.roundToInt()} ms" }, node.loss?.let { "丢包 ${it.roundToInt()}%" }).joinToString("，").ifEmpty { "没有数据" }) to normal
     }
 }
 
-/** 一项指标的曲线；手指停在图上时，标题右侧换成那一刻的数值。 */
+/** 一项指标的曲线；手指停在图上时，标题右侧换成那一刻的数值。有几项延迟监测时每项一条线，图下逐项列出。 */
 @Composable
 private fun MetricChart(node: Node, metric: Metric, history: NodeHistory?, hours: Int, error: String?, onRetry: () -> Unit) {
     var picked by remember(metric, history) { mutableStateOf<Instant?>(null) }
-    val names = if (metric == Metric.NET) listOf("下载", "上传") else listOf(metric.label)
-    val colors = listOf(palette.switchOn, palette.line2)
+    val pings = history?.pings.orEmpty().takeIf { metric == Metric.PING && it.size > 1 }.orEmpty()
+    // 只看其中一项监测。
+    var only by remember(node.key, metric) { mutableStateOf<String?>(null) }
+    val shown = pings.filter { it.id == only }.ifEmpty { pings }
+    val hues = listOf(palette.switchOn, palette.line2) + palette.moreLines
+    val spare = palette.faint
+    fun hue(ping: Ping) = hues.getOrElse(pings.indexOf(ping)) { spare }
+    val names = if (metric == Metric.NET) listOf("下载", "上传") else shown.map { it.name }.ifEmpty { listOf(metric.label) }
+    val colors = shown.map(::hue).ifEmpty { hues }
     val series: List<List<Pair<Instant, Double>>> = history?.let { data ->
         fun pick(value: (com.norhaven.app.data.LoadPoint) -> Double?) = data.load.mapNotNull { point -> value(point)?.let { point.at to it } }
         when (metric) {
@@ -322,7 +342,7 @@ private fun MetricChart(node: Node, metric: Metric, history: NodeHistory?, hours
             Metric.RAM -> listOf(pick { it.ram })
             Metric.DISK -> listOf(pick { it.disk })
             Metric.NET -> listOf(pick { it.netIn }, pick { it.netOut })
-            Metric.PING -> listOf(data.ping)
+            Metric.PING -> if (pings.isEmpty()) listOf(data.ping) else shown.map { it.points }
         }
     }.orEmpty()
     fun text(value: Double) = when (metric) {
@@ -338,7 +358,7 @@ private fun MetricChart(node: Node, metric: Metric, history: NodeHistory?, hours
     Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Label(metric.label, Type.row, Modifier.weight(1f))
         if (spot != null) Label(spot.atZone(ZoneId.systemDefault()).format(if (hours > 24) dayClock else clock), Type.facts.digits, color = palette.text3)
-        if (metric != Metric.NET) {
+        if (metric != Metric.NET && pings.isEmpty()) {
             val value = if (spot != null) series[0].let { nearest(it, spot, span) }?.let { text(it.second) } else valueOf(node, metric).first
             Label(value ?: "—", Type.row.digits)
         }
@@ -380,4 +400,25 @@ private fun MetricChart(node: Node, metric: Metric, history: NodeHistory?, hours
             ) { picked = it }
         }
     }
+    if (pings.isNotEmpty()) Column(Modifier.padding(top = 8.dp)) {
+        pings.forEach { ping ->
+            val faded = only != null && ping.id != only
+            Row(
+                Modifier.fillMaxWidth().tap { only = if (only == ping.id) null else ping.id }.padding(vertical = 7.dp).alpha(if (faded) 0.45f else 1f),
+                Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+            ) {
+                Dot(hue(ping), 9.dp)
+                Column(Modifier.weight(1f)) {
+                    Label(ping.name, Type.value)
+                    val facts = listOfNotNull(ping.average?.let { "平均 ${text(it)}" }, ping.loss?.let { "丢包 ${lossText(it)}" })
+                    Label(facts.joinToString(" · ").ifEmpty { "没有数据" }, Type.facts.digits, color = if ((ping.loss ?: 0.0) >= 5) palette.warning else palette.text3)
+                }
+                val value = if (spot != null) nearest(ping.points, spot, span)?.second?.let(::text) ?: "—" else if (ping.loss == null) "—" else pingText(ping.latest)
+                Label(value, Type.row.digits)
+            }
+        }
+    }
 }
+
+/** 丢了一点但不到 1% 时保留一位小数，不写成 0。 */
+private fun lossText(value: Double) = if (value > 0 && value < 1) "${"%.1f".format(value)}%" else "${value.roundToInt()}%"

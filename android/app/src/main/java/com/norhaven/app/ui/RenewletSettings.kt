@@ -193,7 +193,7 @@ fun ReminderHistory(model: AppModel, home: RenewletHome, onBack: () -> Unit) {
         Triple(filter, jobs.distinctBy { it.text("id") }, more)
     }
     PageFrame("提醒记录", onBack) {
-        chips(listOf("all" to "全部", "sent" to "已发送", "failed" to "失败", "skipped" to "没有内容"), filter, 14) { filter = it }
+        block(14.dp) { Segments(listOf("all" to "全部", "sent" to "已发送", "failed" to "失败", "skipped" to "没有内容"), filter) { filter = it } }
         if (load.data?.first != filter && load.error == null) {
             item { Loading() }
             return@PageFrame

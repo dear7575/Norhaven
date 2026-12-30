@@ -6,10 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -153,16 +153,17 @@ private fun CopyField(title: String, text: String, onCopy: () -> Unit) = FieldGr
 /** 每款图标有深浅两种；桌面、通知栏和 App 内一起换。 */
 @Composable
 fun IconPage(current: AppIcon, onPick: (AppIcon) -> Unit, onBack: () -> Unit) = PageFrame("图标", onBack) {
-    listOf(false, true).forEach { chinese ->
-        block(14.dp) {
-            Group(if (chinese) "更多图标" else "Norhaven", if (chinese) "桌面、通知栏和 App 里的标志会一起更换。桌面可能要几秒才更新，有的手机会把图标移到末尾。" else null) {
-                Logo.entries.filter { it.chinese == chinese }.forEachIndexed { index, logo ->
-                    if (index > 0) Divider(14.dp)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        Label(logo.label, Type.row, Modifier.weight(1f))
-                        listOf(false, true).forEach { light ->
-                            val icon = AppIcon(logo, light)
-                            Pick(if (light) "浅色" else "深色", icon == current, Modifier.width(86.dp), { if (icon != current) onPick(icon) }, icon.label) { BrandMark(58.dp, Modifier.padding(2.dp), icon) }
+    listOf(false, true).forEach { light ->
+        block(if (light) 20.dp else 14.dp) {
+            Group(if (light) "浅色" else "深色", note = if (light) "桌面可能要几秒才更新，有的手机会把图标移到末尾。" else null) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 18.dp), Arrangement.spacedBy(18.dp)) {
+                    Logo.entries.chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { logo ->
+                                val icon = AppIcon(logo, light)
+                                Pick(logo.label, icon == current, Modifier.weight(1f), { if (icon != current) onPick(icon) }, icon.label) { BrandMark(70.dp, Modifier.padding(2.dp), icon) }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }

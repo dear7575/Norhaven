@@ -57,6 +57,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Notifier.createChannels(this)
         theme = model.store.theme
+        if (AppIcon.retired(model.store.icon)) {
+            model.chooseIcon(model.icon)
+            model.icon.apply(this)
+        }
         if (savedInstanceState == null) openFrom(intent)
         applySecure()
         setContent {

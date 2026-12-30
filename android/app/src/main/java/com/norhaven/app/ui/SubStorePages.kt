@@ -2,7 +2,6 @@ package com.norhaven.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -90,15 +88,9 @@ fun storeIcon(kind: StoreKind) = when (kind) {
 
 // ---------- 底栏页面 ----------
 
-/** 按标签筛选；没有用到标签时不显示。 */
-private fun LazyListScope.tagChips(store: SubStoreModel) {
-    val tags = store.tags
-    if (tags.isNotEmpty()) item(key = "tags") {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
-            Chip("全部", store.tag == null, fill = palette.card) { store.tag = null }
-            tags.forEach { tag -> Chip(tag, store.tag == tag, fill = palette.card) { store.tag = tag } }
-        }
-    }
+/** 列表的标题，用到标签时右边可以按标签筛选。 */
+private fun LazyListScope.tagFilter(store: SubStoreModel, title: String) = item(key = "tags") {
+    FilterBar(title, listOf(FilterGroup("标签", listOf(FilterOption("", "全部标签")) + store.tags.map { FilterOption(it, it) }, store.tag.orEmpty(), icon = Glyph.Tag) { store.tag = it.ifEmpty { null } }), "全部标签")
 }
 
 private fun LazyListScope.itemRows(panel: PanelModel, store: SubStoreModel, kind: StoreKind, title: String?, top: Int, trailing: (@Composable (StoreItem) -> Unit)? = null) {
@@ -130,17 +122,17 @@ fun SubsPage(root: Root, store: SubStoreModel) {
                 InCard { Figures(Figure("${store.of(StoreKind.SUB).size}", "订阅"), Figure("${store.of(StoreKind.COLLECTION).size}", "组合订阅"), Figure(if (updated != null) shortTime(updated) else if (store.flowBusy) "…" else "—", "上次更新")) }
             }
         }
-        tagChips(store)
         val subs = store.shown(StoreKind.SUB)
-        if (subs.isNotEmpty()) block(if (store.tags.isEmpty()) 8.dp else 16.dp) {
-            Group("订阅") {
+        tagFilter(store, if (subs.isEmpty()) StoreKind.COLLECTION.label else "订阅")
+        if (subs.isNotEmpty()) block(0.dp) {
+            Group {
                 subs.forEachIndexed { index, sub ->
                     if (index > 0) Divider(14.dp)
                     SubRow(sub, store.flows[sub.name], store.flowBusy) { panel.go("sub", sub.name) }
                 }
             }
         }
-        itemRows(panel, store, StoreKind.COLLECTION, StoreKind.COLLECTION.label, if (subs.isEmpty()) 14 else 20) { item ->
+        itemRows(panel, store, StoreKind.COLLECTION, StoreKind.COLLECTION.label.takeIf { subs.isNotEmpty() }, if (subs.isEmpty()) 0 else 20) { item ->
             AppButton("复制链接", compact = true, feel = Feel.DONE, description = "复制 ${item.title} 的链接") {
                 // 已经分享过的直接复制，没有的先选有效期和客户端。
                 val link = store.shares.firstOrNull { it.kind == item.kind && it.name == item.name && it.lasting }
@@ -175,8 +167,8 @@ fun FilesPage(root: Root, store: SubStoreModel) = RootPage(root) {
         item { EmptyState("还没有文件", "可以放客户端配置、规则等文本，用链接直接引用。", "新增文件") { root.model.panel.go("edit", "file/") } }
         return@RootPage
     }
-    tagChips(store)
-    itemRows(root.model.panel, store, StoreKind.FILE, null, 14)
+    tagFilter(store, StoreKind.FILE.label)
+    itemRows(root.model.panel, store, StoreKind.FILE, null, 0)
     if (store.shown(StoreKind.FILE).isEmpty()) item { EmptyState("没有找到文件") }
 }
 

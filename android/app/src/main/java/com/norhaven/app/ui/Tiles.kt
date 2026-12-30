@@ -105,7 +105,8 @@ val Tab.icon
         Tab.SUBS -> Glyph.Feed
         Tab.FILES -> Glyph.File
         Tab.SHARES -> Glyph.Link
-        Tab.RENEWALS, Tab.SYNC -> Glyph.Sync
+        Tab.RENEWALS -> Glyph.Pay
+        Tab.SYNC -> Glyph.Sync
         Tab.CALENDAR -> Glyph.Calendar
         Tab.STATS, Tab.PINGS -> Glyph.Chart
         Tab.MAIL_SET, Tab.PIT_SET, Tab.KOMARI_SET, Tab.NPM_SET, Tab.STORE_SET, Tab.RENEW_SET -> Glyph.Gear
@@ -120,7 +121,7 @@ val SERVICES = linkedMapOf(
     "komari" to ServiceKind("Komari", "Komari", "查看服务器状态，管理节点", Glyph.Server, Hue.GREEN),
     "npm" to ServiceKind("Nginx Proxy Manager", "NPM", "管理反向代理、证书和访问控制", Glyph.Globe, Hue.PURPLE),
     "substore" to ServiceKind("Sub-Store", "Sub-Store", "管理订阅、文件和分享链接", Glyph.Feed, Hue.TEAL),
-    "renewlet" to ServiceKind("Renewlet", "Renewlet", "管理续费项目，查看日历和花费", Glyph.Calendar, Hue.AMBER),
+    "renewlet" to ServiceKind("Renewlet", "Renewlet", "管理续费项目，查看日历和花费", Glyph.Pay, Hue.AMBER),
 )
 
 /** 认不出的服务按普通应用显示，例如服务器比 App 新。 */
@@ -162,12 +163,12 @@ fun FactRow(title: String, note: String, time: String = "", titleColor: Color = 
     Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         lead()
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label(title, if (unread) Type.row.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else Type.row, Modifier.weight(1f), titleColor)
+                Stamp(time, unread)
             }
             if (note.isNotEmpty()) Label(note, Type.facts, color = if (unread) palette.text2 else palette.text3)
         }
-        Stamp(time, unread)
     }
 
 /** 列表右侧的时间，未读时后面有圆点。 */

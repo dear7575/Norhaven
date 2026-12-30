@@ -18,13 +18,7 @@ import org.json.JSONObject
 import java.io.IOException
 
 /** 站点列表的筛选。 */
-sealed interface SiteFilter {
-    data object All : SiteFilter
-    data object Running : SiteFilter
-    data object Stopped : SiteFilter
-    data object Failed : SiteFilter
-    data class Kind(val kind: SiteKind) : SiteFilter
-}
+enum class SiteFilter(val label: String) { ALL("全部"), RUNNING("运行中"), STOPPED("已停用"), FAILED("出错") }
 
 /** Nginx Proxy Manager 的站点、证书和访问控制。 */
 class NpmModel(private val model: AppModel, private val panel: PanelModel) {
@@ -38,7 +32,9 @@ class NpmModel(private val model: AppModel, private val panel: PanelModel) {
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    var filter by mutableStateOf<SiteFilter>(SiteFilter.All)
+    var filter by mutableStateOf(SiteFilter.ALL)
+    /** 只看这一种站点。 */
+    var kind by mutableStateOf<SiteKind?>(null)
     var keyword by mutableStateOf("")
 
     fun clear() {
@@ -46,7 +42,8 @@ class NpmModel(private val model: AppModel, private val panel: PanelModel) {
         certs = emptyList()
         lists = emptyList()
         error = null
-        filter = SiteFilter.All
+        filter = SiteFilter.ALL
+        kind = null
         keyword = ""
     }
 
@@ -90,18 +87,17 @@ class NpmModel(private val model: AppModel, private val panel: PanelModel) {
     fun usedBy(cert: Cert): List<Site> = sites.orEmpty().filter { it.certificateId == cert.id }
 
     fun matches(site: Site, by: SiteFilter): Boolean = when (by) {
-        SiteFilter.All -> true
-        SiteFilter.Running -> site.running
-        SiteFilter.Stopped -> !site.enabled
-        SiteFilter.Failed -> site.failure != null
-        is SiteFilter.Kind -> site.kind == by.kind
+        SiteFilter.ALL -> true
+        SiteFilter.RUNNING -> site.running
+        SiteFilter.STOPPED -> !site.enabled
+        SiteFilter.FAILED -> site.failure != null
     }
 
     val shown: List<Site>
         get() {
             val word = keyword.trim()
             return sites.orEmpty().filter { site ->
-                matches(site, filter) && (word.isEmpty() || site.target.contains(word, true) || site.title.contains(word, true) || site.domains.any { it.contains(word, true) })
+                matches(site, filter) && (kind == null || site.kind == kind) && (word.isEmpty() || site.target.contains(word, true) || site.title.contains(word, true) || site.domains.any { it.contains(word, true) })
             }
         }
 

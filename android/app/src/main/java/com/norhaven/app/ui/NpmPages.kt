@@ -1,13 +1,10 @@
 package com.norhaven.app.ui
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -115,12 +112,12 @@ fun SitesPage(root: Root, npm: NpmModel) {
                 }
             }
         }
-        item(key = "chips") { SiteChips(npm, sites) }
+        item(key = "chips") { SiteFilters(npm, sites) }
         val shown = npm.shown
         if (shown.isEmpty()) item { EmptyState("没有找到站点") }
         val kinds = shown.groupBy { it.kind }
         kinds.entries.forEachIndexed { index, (kind, list) ->
-            block(if (index == 0) 12.dp else 20.dp) {
+            block(if (index == 0) 0.dp else 20.dp) {
                 Group(if (kinds.size > 1) kind.label else null) {
                     list.forEachIndexed { at, site ->
                         if (at > 0) Divider(14.dp)
@@ -178,19 +175,17 @@ private fun siteState(site: Site) = when {
 }
 
 @Composable
-private fun SiteChips(npm: NpmModel, sites: List<Site>) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp),
-) {
-    @Composable
-    fun chip(text: String, filter: SiteFilter, always: Boolean = false) {
-        val count = sites.count { npm.matches(it, filter) }
-        if (always || count > 0) Chip(text, npm.filter == filter, count, palette.card) { npm.filter = filter }
-    }
-    chip("全部", SiteFilter.All, always = true)
-    chip("运行中", SiteFilter.Running)
-    chip("已停用", SiteFilter.Stopped)
-    chip("出错", SiteFilter.Failed)
-    if (sites.map { it.kind }.distinct().size > 1) SiteKind.entries.forEach { chip(it.short, SiteFilter.Kind(it)) }
+private fun SiteFilters(npm: NpmModel, sites: List<Site>) {
+    val states = SiteFilter.entries.map { FilterOption(it.name, it.label, sites.count { site -> npm.matches(site, it) }) }.filter { it.id == SiteFilter.ALL.name || it.id == npm.filter.name || it.count != 0 }
+    val kinds = SiteKind.entries.map { FilterOption(it.name, it.short, sites.count { site -> site.kind == it }) }.filter { it.count != 0 || it.id == npm.kind?.name }
+    FilterBar(
+        "全部站点",
+        listOf(
+            FilterGroup("状态", states, npm.filter.name) { npm.filter = SiteFilter.valueOf(it) },
+            FilterGroup("类型", listOf(FilterOption("", "全部", sites.size)) + kinds.takeIf { it.size > 1 }.orEmpty(), npm.kind?.name.orEmpty()) { picked -> npm.kind = SiteKind.entries.firstOrNull { it.name == picked } },
+        ),
+        count = sites.size,
+    )
 }
 
 // ---------- 站点 ----------

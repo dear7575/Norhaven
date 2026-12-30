@@ -1,7 +1,6 @@
 package com.norhaven.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,13 +28,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.norhaven.app.AppModel
+import com.norhaven.app.RenewalFilter
+import com.norhaven.app.RenewalSort
+import com.norhaven.app.RenewletModel
 import com.norhaven.app.Spot
 import com.norhaven.app.data.INTERVALS
 import com.norhaven.app.data.Renewal
@@ -47,6 +49,7 @@ import com.norhaven.app.data.WINDOWS
 import com.norhaven.app.data.day
 import com.norhaven.app.data.dayText
 import com.norhaven.app.data.labelOf
+import com.norhaven.app.data.leftText
 import com.norhaven.app.data.money
 import com.norhaven.app.data.monthDates
 import com.norhaven.app.data.nearText
@@ -74,7 +77,6 @@ fun RenewletPage(model: AppModel, spot: Spot) {
     when (spot.page) {
         "item" -> RenewalPage(model, home, id, back)
         "edit" -> RenewalForm(model, home, id, back)
-        "list" -> RenewalList(model, home, id, back)
         "lists" -> ListsPage(model, home, back)
         "settings" -> RenewletSettings(model, home, back)
         "channel" -> ChannelPage(model, id, back)
@@ -89,11 +91,6 @@ fun RenewletPage(model: AppModel, spot: Spot) {
 
 private const val MONTH = 30L
 
-/** 列表的筛选：编号、名称和包含哪些状态。 */
-private val FILTERS = listOf(
-    Triple("active", "使用中", setOf("active")), Triple("trial", "试用中", setOf("trial")), Triple("expired", "已到期", setOf("expired")), Triple("stopped", "已暂停或取消", setOf("paused", "cancelled")),
-)
-
 @Composable
 fun RenewalsPage(root: Root) {
     val model = root.model
@@ -107,17 +104,121 @@ fun RenewalsPage(root: Root) {
             item { EmptyState("还没有续费项目", if (home.editable) "点右下角的加号，添加域名、服务器或会员。" else null) }
             return@RootPage
         }
-        item(key = "head") { DueHead(home) }
-        val expired = home.items.count { it.status == "expired" }
-        item(key = "figures") {
-            InCard { Figures(Figure("${home.items.count { it.status == "active" }}", "使用中"), Figure("${home.items.count { it.status == "trial" }}", "试用中"), Figure("$expired", "已过期", color = palette.danger.takeIf { expired > 0 })) }
+        // 搜索时只留结果。
+        if (renewlet.keyword.isBlank()) {
+            block(8.dp) { PayCard(home) }
+            val coming = comingRenewals(home)
+            if (coming.isNotEmpty()) block(18.dp) { SoonCards(home, coming) { panel.go("item", it.id) } }
         }
-        val coming = comingRenewals(home)
-        val (urgent, later) = coming.partition { needsCare(it, home.today) }
-        listOf("需要处理" to urgent, "之后" to later).forEach { (title, list) -> if (list.isNotEmpty()) rows(model, home, title, list) }
-        if (coming.isEmpty()) block(8.dp) { Label("未来 30 天没有要续费的。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3) }
-        block { Group { SettingRow("全部项目", value = "${home.items.size}", go = Go.NEXT) { panel.go("list") } } }
+        item(key = "filter") { RenewalFilters(renewlet, home) }
+        val shown = renewlet.shown
+        cardItems(shown, { it.id }, 62.dp) { item -> RenewalLine(home, item) { panel.go("item", item.id) } }
+        if (shown.isEmpty()) item { EmptyState("没有找到") }
     }
+}
+
+/** 最上面的一张：未来 30 天要付多少，每月平均多少，有没有超出预算。 */
+@Composable
+private fun PayCard(home: RenewletHome) = Card {
+    val stats = home.stats.optJSONObject("total") ?: JSONObject()
+    fun cost(name: String) = money(stats.optDouble(name, 0.0), home.currency)
+    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 12.dp), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
+        val due = dueText(home)
+        val sums = dueSums(home)
+        val next = home.items.filter { it.running && it.due?.isBefore(home.today) == false }.minByOrNull { it.due!! }
+        Label("未来 30 天要付", Type.facts, color = palette.text3)
+        Label(due ?: "不用付款", Type.hello.copy(fontSize = 30.sp, lineHeight = 38.sp).digits, Modifier.semantics { heading() })
+        val note = when {
+            due == null -> next?.let { "下一笔：${dayText(it.due, home.today)} ${it.cost}" }
+            sums.size > 1 && home.due.opt("total") !is Number -> "暂时读不到汇率，没有换算"
+            sums.size > 1 -> sums.joinToString(" ＋ ")
+            else -> null
+        }
+        if (note != null) Label(note, Type.facts.digits, color = palette.text2)
+        val monthly = stats.optDouble("monthly", 0.0)
+        val budget = stats.optDouble("budget", 0.0)
+        val over = budget > 0 && monthly > budget
+        if (budget > 0) Box(Modifier.padding(top = 10.dp, bottom = 3.dp)) { ShareBar(monthly / budget, if (over) palette.danger else palette.switchOn, 5.dp) }
+        if (monthly > 0) Label(
+            "平均每月 ${cost("monthly")}" + if (over) "，超出预算 ${money(monthly - budget, home.currency)}" else if (budget > 0) "，预算 ${money(budget, home.currency)}" else "",
+            Type.facts.digits, color = if (over) palette.danger else palette.text3,
+        )
+    }
+    Divider(14.dp)
+    fun count(filter: RenewalFilter) = home.items.count(filter::has)
+    val trial = count(RenewalFilter.TRIAL)
+    val expired = count(RenewalFilter.EXPIRED)
+    val active = Figure("${count(RenewalFilter.ACTIVE)}", "使用中")
+    if (trial + expired > 0) Figures(active, Figure("$trial", "试用中"), Figure("$expired", "已到期", color = palette.danger.takeIf { expired > 0 }), top = 11.dp)
+    else Figures(active, Figure(cost("daily"), "平均每天"), Figure(cost("yearly"), "平均每年"), top = 11.dp)
+}
+
+/** 最近要付的三项，点开就能续费。 */
+@Composable
+private fun SoonCards(home: RenewletHome, coming: List<Renewal>, onOpen: (Renewal) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label("快到期", Type.group, Modifier.weight(1f).semantics { heading() }, palette.text2)
+        Label("30 天内 ${coming.size} 项", Type.facts.digits, color = palette.text3)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        coming.take(3).forEach { item ->
+            val color = item.due?.let { dueColor(item, it, home.today) }
+            Card(Modifier.weight(1f)) {
+                Column(Modifier.fillMaxWidth().tap(role = null) { onOpen(item) }.padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 11.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
+                    RenewalTile(item, 34)
+                    Label(item.name, Type.facts, Modifier.padding(top = 6.dp), palette.text2)
+                    Label(item.cost, Type.row.digits)
+                    Label(
+                        nearText(item.due, home.today), Type.pill.digits,
+                        Modifier.padding(top = 4.dp).clip(CircleShape).background(when (color) { palette.danger -> palette.dangerSoft; palette.warning -> palette.warningSoft; else -> palette.field }).padding(horizontal = 9.dp, vertical = 3.dp),
+                        color ?: palette.text2,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenewalFilters(renewlet: RenewletModel, home: RenewletHome) {
+    val items = home.items
+    val states = RenewalFilter.entries.map { FilterOption(it.name, it.label, items.count(it::has)) }.filter { it.count != 0 || it.id == renewlet.filter.name || it.id == RenewalFilter.ALL.name }
+    val used = home.categories.map { (id, text) -> FilterOption(id, text, items.count { it.category == id }) }.filter { it.count != 0 || it.id == renewlet.category }
+    FilterBar(
+        "全部项目",
+        listOf(
+            FilterGroup("状态", states, renewlet.filter.name) { renewlet.filter = RenewalFilter.valueOf(it) },
+            FilterGroup("分类", listOf(FilterOption("", "全部", items.size)) + used.takeIf { it.size > 1 }.orEmpty(), renewlet.category, icon = Glyph.Tag) { renewlet.category = it },
+            FilterGroup("排序", RenewalSort.entries.map { FilterOption(it.name, it.label) }, renewlet.sort.name, sort = true) { renewlet.sort = RenewalSort.valueOf(it) },
+        ),
+        count = items.size, top = 14.dp,
+    )
+}
+
+/** 首页的一项；下面的细条是这个周期还剩多少时间，过期后变成整条红色。 */
+@Composable
+private fun RenewalLine(home: RenewletHome, item: Renewal, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().tap(role = null, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    val color = item.due?.let { dueColor(item, it, home.today) }
+    RenewalTile(item, 36)
+    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Label(item.name, Type.row, Modifier.weight(1f))
+            Label(item.cost, Type.row.digits)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Label(listOf(item.cycleText, item.way.removePrefix("需要")).distinct().joinToString(" · "), Type.facts, Modifier.weight(1f), palette.text3)
+            Label(leftText(item.due, home.today), Type.facts.digits, color = color ?: palette.text3)
+        }
+        item.remaining(home.today)?.let { left -> Box(Modifier.padding(top = 5.dp)) { ShareBar(if (color == palette.danger) 1.0 else left, color ?: palette.switchOn) } }
+    }
+}
+
+/** 一根细条，颜色由调用的地方决定。 */
+@Composable
+private fun ShareBar(share: Double, color: Color, height: Dp = 4.dp) = Box(Modifier.fillMaxWidth().height(height).clip(CircleShape).background(if (palette.dark) palette.track else palette.field)) {
+    Box(Modifier.fillMaxWidth(share.coerceIn(0.02, 1.0).toFloat()).fillMaxHeight().clip(CircleShape).background(color))
 }
 
 /** 日历和统计都要先读到项目。 */
@@ -166,28 +267,6 @@ private fun dueSums(home: RenewletHome) = home.due.objects("sums").map { money(i
 fun comingRenewals(home: RenewletHome): List<Renewal> =
     home.items.filter { it.due != null && (it.running || it.status == "expired") && ChronoUnit.DAYS.between(home.today, it.due) <= MONTH }.sortedBy { it.due }
 
-/** 已经过期，或三天内要自己去续费的。 */
-fun needsCare(item: Renewal, today: LocalDate): Boolean = item.due?.let { it.isBefore(today) || !item.automatic && ChronoUnit.DAYS.between(today, it) <= 3 } == true
-
-@Composable
-private fun DueHead(home: RenewletHome) = Headline(dueText(home) ?: "暂时不用付款") {
-    val sums = dueSums(home)
-    val unknown = sums.size > 1 && home.due.opt("total") !is Number
-    Label(
-        listOfNotNull("未来 30 天要付".takeIf { sums.isNotEmpty() } ?: "未来 30 天没有要付的", sums.joinToString(" ＋ ").takeIf { sums.size > 1 && !unknown }, "暂时读不到汇率，没有换算".takeIf { unknown }).joinToString(" · "),
-        Type.facts.digits, color = palette.text2, lines = 2,
-    )
-}
-
-private fun LazyListScope.rows(model: AppModel, home: RenewletHome, title: String, items: List<Renewal>) = block(18.dp) {
-    Group(title) {
-        items.forEachIndexed { index, item ->
-            if (index > 0) Divider(60.dp)
-            RenewalRow(home, item) { model.panel.go("item", item.id) }
-        }
-    }
-}
-
 @Composable
 fun RenewalRow(home: RenewletHome, item: Renewal, date: LocalDate? = item.due, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().tap(role = null, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
@@ -213,39 +292,6 @@ private fun dueColor(item: Renewal, date: LocalDate, today: LocalDate) = when {
     date.isBefore(today) -> palette.danger
     !item.automatic && ChronoUnit.DAYS.between(today, date) <= 3 -> palette.warning
     else -> null
-}
-
-// ---------- 全部项目 ----------
-
-@Composable
-private fun RenewalList(model: AppModel, home: RenewletHome, start: String, onBack: () -> Unit) {
-    var filter by rememberSaveable { mutableStateOf(start) }
-    var category by rememberSaveable { mutableStateOf("") }
-    var word by rememberSaveable { mutableStateOf("") }
-    val states = FILTERS.firstOrNull { it.first == filter }?.third
-    val base = home.items.filter { (states == null || it.status in states) && it.matches(word) }
-    val used = home.categories.filter { (id, _) -> base.any { it.category == id } }
-    val shown = base.filter { category.isEmpty() || it.category == category }.sortedWith(compareByDescending<Renewal> { it.pinned }.thenBy { it.due ?: LocalDate.MAX })
-    PageFrame("全部项目", onBack) {
-        block(14.dp) { Field(word, { word = it }, "搜索名称、备注或标签", leading = Glyph.Search, clearable = true) }
-        chips(listOf("" to "全部") + FILTERS.map { it.first to it.second }, filter) { filter = it; category = "" }
-        if (used.size > 1) chips(listOf("" to "全部分类") + used, category, 8) { category = it }
-        if (shown.isEmpty()) item { EmptyState("没有找到") } else block(14.dp) {
-            Group {
-                shown.forEachIndexed { index, item ->
-                    if (index > 0) Divider(60.dp)
-                    RenewalRow(home, item) { model.panel.go("item", item.id) }
-                }
-            }
-        }
-    }
-}
-
-/** 可以左右滑动的一排筛选。 */
-fun LazyListScope.chips(options: List<Pair<String, String>>, picked: String, top: Int = 12, onPick: (String) -> Unit) = item {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = top.dp), Arrangement.spacedBy(8.dp)) {
-        options.forEach { (id, text) -> Chip(text, picked == id, fill = palette.card) { onPick(id) } }
-    }
 }
 
 // ---------- 详情 ----------
@@ -497,9 +543,7 @@ private fun RenewalStats(root: Root, home: RenewletHome) {
                                 Label(percent(share), Type.facts.digits, color = palette.text3)
                                 Label(money(row.optDouble("amount"), home.currency), Type.value.digits, color = palette.text)
                             }
-                            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(if (palette.dark) palette.track else palette.field)) {
-                                Box(Modifier.fillMaxWidth(share.coerceIn(0.02, 1.0).toFloat()).fillMaxHeight().clip(CircleShape).background(palette.switchOn))
-                            }
+                            ShareBar(share, palette.switchOn)
                         }
                     }
                 }

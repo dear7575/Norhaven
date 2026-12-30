@@ -515,6 +515,7 @@ class RenewletClient(Outside):
             renewed = renew_date(item, today)
             shown.append({
                 **item, "effective": status_of(item, today), "buyout": is_buyout(item), "monthly": round(monthly(item, full(item)), 2),
+                "worth": convert(full(item), str(item.get("currency") or "")),
                 "share": share(item), "renewTo": renewed and renewed.isoformat(),
                 "dates": [day.isoformat() for day in pay_dates(item, today, until)],
             })

@@ -1,7 +1,6 @@
 package com.norhaven.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -37,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.norhaven.app.AppModel
+import com.norhaven.app.Filter
 import com.norhaven.app.FilterKind
 import com.norhaven.app.MailModel
 import com.norhaven.app.SettingsPage
@@ -50,7 +49,7 @@ import kotlinx.coroutines.flow.filter
 
 /** 邮件的首页：未读和今天的情况、最近七天、新验证码，下面是邮件列表。 */
 @Composable
-fun InboxScreen(model: AppModel, list: LazyListState, top: Dp, onPick: () -> Unit) {
+fun InboxScreen(model: AppModel, list: LazyListState, top: Dp) {
     val mail = model.mail
     val state = mail.inbox
     val days = remember(state.items) { state.items.groupBy { dayLabel(it.at) } }
@@ -65,7 +64,7 @@ fun InboxScreen(model: AppModel, list: LazyListState, top: Dp, onPick: () -> Uni
                 if (mail.home.codes.isNotEmpty()) item(key = "codes") { InCard { CodesCard(model, mail.home.codes) } }
             }
         }
-        item(key = "chips") { FilterChips(model, onPick) }
+        item(key = "chips") { InboxFilters(mail) }
         if (state.error != null) item { EmptyState("没能读取邮件", state.error, "重试") { mail.loadInbox(reset = state.items.isEmpty()) } }
         days.entries.forEachIndexed { index, (day, mails) ->
             // 最上面一般就是今天的，不用再写一遍。
@@ -146,16 +145,20 @@ private fun CodesCard(model: AppModel, codes: List<Mail>) {
     }
 }
 
-/** 列表上方的筛选。 */
 @Composable
-private fun FilterChips(model: AppModel, onPick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
-    PickChip(model.mail.scope?.email ?: "全部邮箱", onPick)
-    model.mail.filters.forEach { filter ->
-        Chip(filter.label, filter == model.mail.filter, if (filter.kind == FilterKind.UNREAD) model.mail.scopeUnread.takeIf { it > 0 } else null, palette.card) { model.mail.chooseFilter(filter) }
-    }
+private fun InboxFilters(mail: MailModel) {
+    val filters = mail.filters.filter { it.kind != FilterKind.UNREAD }
+    fun id(filter: Filter) = filter.connectionId ?: filter.kind.name
+    val unread = mail.filter.kind == FilterKind.UNREAD
+    FilterBar(
+        "收件箱",
+        listOf(
+            FilterGroup("内容", filters.map { FilterOption(id(it), it.label) }, id(if (unread) MailModel.ALL else mail.filter)) { picked -> mail.chooseFilter(filters.first { id(it) == picked }) },
+            FilterGroup("邮箱", listOf(FilterOption("", "全部邮箱")) + mail.mailboxes.map { FilterOption(it.key, it.email) }, mail.scope?.key.orEmpty(), icon = Glyph.Inbox) { picked -> mail.chooseScope(mail.mailboxes.firstOrNull { it.key == picked }) },
+        ),
+        "全部邮箱",
+        quick = QuickFilter("未读", mail.scopeUnread.takeIf { it > 0 }, unread) { mail.chooseFilter(if (it) MailModel.UNREAD else MailModel.ALL) },
+    )
 }
 
 /** 有验证码的邮件可以右滑复制。 */
