@@ -264,14 +264,14 @@ fun Choose(title: String, options: List<Pair<String, String>>, value: String, on
 @Composable
 fun WhichService(services: List<HubService>, picked: String, onPick: (String) -> Unit) {
     if (services.size <= 3) return Segments(services.map { it.id to it.name }, picked, onPick)
-    Card { ChooseRow("正在查看", services.map { it.id to it.name }, picked, onPick) }
+    Card { ChooseRow("正在查看", services.map { it.id to it.name }, picked, onPick = onPick) }
 }
 
 /** 设置行里的单选，右侧显示当前值。 */
 @Composable
-fun ChooseRow(title: String, options: List<Pair<String, String>>, value: String, onPick: (String) -> Unit) {
+fun ChooseRow(title: String, options: List<Pair<String, String>>, value: String, icon: ImageVector? = null, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    SettingRow(title, value = options.firstOrNull { it.first == value }?.second ?: value.ifEmpty { "未设置" }, go = Go.NEXT) { open = true }
+    SettingRow(title, icon, value = options.firstOrNull { it.first == value }?.second ?: value.ifEmpty { "未设置" }, go = Go.NEXT) { open = true }
     if (open) ChoiceSheet(title, null, options.map { (id, text) -> Choice(id, text, null) }, value, { open = false }) { picked ->
         picked?.let(onPick)
         open = false
