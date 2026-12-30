@@ -32,18 +32,25 @@ class PushRepository:
                   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """))
+            known = {row["name"] for row in connection.execute(text("PRAGMA table_info(push_subscriptions)")).mappings()}
+            if "device" not in known:
+                # 属于哪台登录的手机；旧版 App 登记的为空。
+                connection.execute(text("ALTER TABLE push_subscriptions ADD COLUMN device TEXT NOT NULL DEFAULT ''"))
 
-    def save(self, endpoint: str, p256dh: str, auth: str, label: str) -> str:
-        """登记设备；同一推送地址重复登记时更新密钥和名称。"""
+    def save(self, endpoint: str, p256dh: str, auth: str, label: str, device: str = "") -> str:
+        """登记设备；同一推送地址重复登记时更新密钥和名称，一台手机只保留最新的地址。"""
 
         device_id = subscription_id(endpoint)
         with self.engine.begin() as connection:
             connection.execute(text("""
-                INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, label)
-                VALUES (:id, :endpoint, :p256dh, :auth, :label)
+                INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, label, device)
+                VALUES (:id, :endpoint, :p256dh, :auth, :label, :device)
                 ON CONFLICT(id) DO UPDATE SET
-                  p256dh = excluded.p256dh, auth = excluded.auth, label = excluded.label
-            """), {"id": device_id, "endpoint": endpoint, "p256dh": p256dh, "auth": auth, "label": label})
+                  p256dh = excluded.p256dh, auth = excluded.auth, label = excluded.label,
+                  device = CASE WHEN excluded.device = '' THEN device ELSE excluded.device END
+            """), {"id": device_id, "endpoint": endpoint, "p256dh": p256dh, "auth": auth, "label": label, "device": device})
+            if device:
+                connection.execute(text("DELETE FROM push_subscriptions WHERE device = :device AND id != :id"), {"id": device_id, "device": device})
         return device_id
 
     def list(self) -> list[dict[str, Any]]:
@@ -71,6 +78,18 @@ class PushRepository:
             connection.execute(text(
                 "UPDATE push_subscriptions SET last_sent_at = CURRENT_TIMESTAMP WHERE id = :id"
             ), {"id": device_id})
+
+    def link(self, device_id: str, device: str) -> None:
+        """把旧版 App 登记的推送归到登录的手机名下。"""
+
+        with self.engine.begin() as connection:
+            connection.execute(text("UPDATE push_subscriptions SET device = :device WHERE id = :id"), {"id": device_id, "device": device})
+
+    def delete_of(self, device: str) -> None:
+        """手机退出登录后不再向它推送。"""
+
+        with self.engine.begin() as connection:
+            connection.execute(text("DELETE FROM push_subscriptions WHERE device = :device"), {"device": device})
 
     def delete(self, device_id: str) -> None:
         """移除设备。"""

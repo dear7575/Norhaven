@@ -28,7 +28,7 @@ IGNORED_METHODS = {
 }
 SEND_METHODS = {"sendmessage", "sendrichmessage"}
 EDIT_METHODS = {"editmessagetext", "editmessagereplymarkup"}
-INBOUND_PATH = re.compile(r"^/api/(?:tg/bot|notify/)[^/]+(?=/|$)")
+INBOUND_PATH = re.compile(r"^/api/(?:(?:tg/bot|notify/)[^/]+(?=/|$)|watch/(?:install|pack)$)")
 
 
 def is_inbound(path: str) -> bool:
@@ -96,11 +96,12 @@ def _notice(row: dict[str, Any]) -> dict[str, Any]:
         "unread": row["read_at"] is None,
         "createdAt": row["created_at"],
         # 手机没收到推送、改为定时查询时，按这几项决定怎么提醒。
-        "remind": (row.get("source_level") or "list") != "list",
-        "silent": bool(row["silent"]) or row.get("source_level") == "silent",
+        "remind": (row.get("level") or row.get("source_level") or "list") != "list",
+        "silent": bool(row["silent"]) or (row.get("level") or row.get("source_level")) == "silent",
         "nightMute": bool(row.get("night_mute")),
         "page": {**json.loads(row["page"]), "messageId": row["id"]} if row.get("page") else None,
         "mail": json.loads(row["mail"]) if row.get("mail") else None,
+        "about": json.loads(row["about"]) if row.get("about") else None,
     }
 
 

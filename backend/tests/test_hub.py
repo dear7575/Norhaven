@@ -8,7 +8,8 @@ from sqlalchemy import text
 from app.db.credential_migration import prepare_stored_credentials
 from app.db.hub_repository import HubRepository, service_source_id
 from app.db.settings_repository import create_settings_engine
-from app.services.hub import HubMonitor, HubService, duration_text, normalize_url
+from app.services.alerts import AlertService, duration_text
+from app.services.hub import HubMonitor, HubService, normalize_url
 from app.services.komari import KomariClient, KomariError, build_trends, region_code, traffic_used
 from app.services.notices import NoticeRateError, NoticeService, looks_like_alert, plain_text, split_message
 
@@ -511,8 +512,9 @@ def test_services_are_managed_without_exposing_secret(test_client, hub, monkeypa
 
 
 def make_monitor(hub, notices):
-    clock = {"now": 0.0}
-    monitor = HubMonitor(hub, notices, clock=lambda: clock["now"])
+    clock = {"now": 1_800_000_000.0}
+    alerts = AlertService(hub.repository, notices, lambda: clock["now"])
+    monitor = HubMonitor(hub, notices, clock=lambda: clock["now"], alerts=alerts)
     hub.repository.add_service("komari", "Komari", "https://status.example.com", "")
 
     def check(result) -> list[str]:
@@ -533,11 +535,12 @@ def test_offline_and_recovery_are_reported_once(hub, notices) -> None:
 
     assert check([("东京 02", True)]) == []
     assert check([("东京 02", False)]) == []
+    assert check([("东京 02", False)]) == []
     assert check([("东京 02", False)]) == ["东京 02 离线"]
     assert check([("东京 02", False)]) == []
     assert check([("东京 02", True)]) == ["东京 02 恢复在线"]
     rows, _total = notices.repository.notices(2)
-    assert (rows[0]["body"], rows[0]["alert"], rows[1]["alert"]) == ("离线了 3 分钟", 0, 1)
+    assert (rows[0]["body"], rows[0]["alert"], rows[1]["alert"]) == ("离线了 4 分钟", 0, 1)
 
 
 def test_short_drop_and_initial_offline_do_not_alert(hub, notices) -> None:
@@ -554,6 +557,7 @@ def test_many_nodes_are_merged_and_removed_nodes_ignored(hub, notices) -> None:
     names = ["a", "b", "c", "d", "gone"]
     check([(name, True) for name in names])
 
+    check([(name, False) for name in names[:4]])
     check([(name, False) for name in names[:4]])
     assert check([(name, False) for name in names[:4]]) == ["4 台节点离线"]
     assert check([(name, True) for name in names[:4]]) == ["4 台节点恢复在线"]

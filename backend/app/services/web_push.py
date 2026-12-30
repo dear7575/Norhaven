@@ -87,13 +87,13 @@ def encrypt_payload(
     return header + encrypted
 
 
-def vapid_authorization(endpoint: str, key: ec.EllipticCurvePrivateKey, now: float | None = None) -> str:
+def vapid_authorization(endpoint: str, key: ec.EllipticCurvePrivateKey, now: float | None = None, lifetime: int = VAPID_LIFETIME_SECONDS) -> str:
     """生成证明推送来自本服务的 VAPID 请求头。"""
 
     target = urlsplit(endpoint)
     claims = {
         "aud": f"{target.scheme}://{target.netloc}",
-        "exp": int(now if now is not None else time.time()) + VAPID_LIFETIME_SECONDS,
+        "exp": int(now if now is not None else time.time()) + lifetime,
         "sub": VAPID_SUBJECT,
     }
     unsigned = ".".join(
@@ -158,6 +158,12 @@ class WebPushService:
         """返回手机申请推送地址时使用的公钥。"""
 
         return b64url_encode(_public_bytes(self._private_key()))
+
+    def prepare(self, device: dict[str, Any], payload: dict[str, Any], lifetime: int) -> tuple[str, str, bytes]:
+        """提前加密并签名一条推送，返回地址、签名和内容；拿到它的机器看不到内容，也发不了别的内容。"""
+
+        body = encrypt_payload(json.dumps(payload, ensure_ascii=False).encode(), device["p256dh"], device["auth"])
+        return device["endpoint"], vapid_authorization(device["endpoint"], self._private_key(), lifetime=lifetime), body
 
     def devices(self) -> list[dict[str, Any]]:
         """列出已开启推送的设备，不包含推送地址和密钥。"""

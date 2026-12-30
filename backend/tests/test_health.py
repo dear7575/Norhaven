@@ -1,6 +1,8 @@
 import asyncio
 import inspect
 
+from starlette.requests import Request
+
 import app.api.events as events_api
 from app.main import app
 from app.api.health import health, sync_health
@@ -54,7 +56,7 @@ def test_sse_sends_heartbeat_when_idle(monkeypatch) -> None:
     monkeypatch.setattr(events_api, "HEARTBEAT_SECONDS", 0.05)
 
     async def read_stream() -> list[str]:
-        response = await stream_events()
+        response = await stream_events(Request({"type": "http", "headers": []}))
         chunks = [await anext(response.body_iterator) for _ in range(2)]
         sse_hub.broadcast("mail", {"id": 1})
         while not chunks[-1].startswith("event:"):

@@ -8,22 +8,13 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from app.core.credentials import decrypt_fields, encrypt_credential
+from app.db.hub_schema import OWNED, prepare
 from app.db.settings_repository import create_settings_engine
 
 
 NOTICE_KEEP_DAYS = 30
 ACTION_KEEP_DAYS = 90
 SOURCE_FIELDS = {"name", "level", "forward_telegram", "night_mute", "chat_id", "menu", "enabled"}
-# 后来增加的列，旧数据库启动时补上。
-ADDED_COLUMNS = {
-    # seen 只用于邮件类模块，记下提醒到了哪里：Mailpit 是时间，ClawEmail 是邮件编号。
-    "hub_services": {"enabled": "INTEGER NOT NULL DEFAULT 1", "seen": "TEXT NOT NULL DEFAULT ''"},
-    "notice_sources": {
-        "chat_id": "TEXT NOT NULL DEFAULT ''", "menu": "INTEGER NOT NULL DEFAULT 0", "enabled": "INTEGER NOT NULL DEFAULT 1",
-    },
-    # mail 不为空的是新邮件，只用来提醒，不显示在通知列表里。
-    "notices": {"page": "TEXT", "mail": "TEXT"},
-}
 
 
 def new_token() -> str:
@@ -52,67 +43,7 @@ class HubRepository:
 
         self.engine = engine or create_settings_engine()
         with self.engine.begin() as connection:
-            connection.execute(text("""
-                CREATE TABLE IF NOT EXISTS hub_services (
-                  id TEXT PRIMARY KEY,
-                  kind TEXT NOT NULL,
-                  name TEXT NOT NULL,
-                  base_url TEXT NOT NULL,
-                  secret TEXT NOT NULL DEFAULT '',
-                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )
-            """))
-            connection.execute(text("""
-                CREATE TABLE IF NOT EXISTS notice_sources (
-                  id TEXT PRIMARY KEY,
-                  kind TEXT NOT NULL,
-                  name TEXT NOT NULL,
-                  level TEXT NOT NULL DEFAULT 'ring',
-                  forward_telegram INTEGER NOT NULL DEFAULT 0,
-                  night_mute INTEGER NOT NULL DEFAULT 0,
-                  token TEXT NOT NULL DEFAULT '',
-                  token_digest TEXT UNIQUE,
-                  last_at TEXT,
-                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )
-            """))
-            connection.execute(text("""
-                CREATE TABLE IF NOT EXISTS notices (
-                  id INTEGER PRIMARY KEY AUTOINCREMENT,
-                  source_id TEXT NOT NULL,
-                  source_name TEXT NOT NULL,
-                  title TEXT NOT NULL,
-                  body TEXT NOT NULL DEFAULT '',
-                  alert INTEGER NOT NULL DEFAULT 0,
-                  silent INTEGER NOT NULL DEFAULT 0,
-                  read_at TEXT,
-                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )
-            """))
-            connection.execute(text("""
-                CREATE TABLE IF NOT EXISTS hub_actions (
-                  id INTEGER PRIMARY KEY AUTOINCREMENT,
-                  service_id TEXT NOT NULL,
-                  action TEXT NOT NULL,
-                  target TEXT NOT NULL DEFAULT '',
-                  error TEXT NOT NULL DEFAULT '',
-                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )
-            """))
-            connection.execute(text("""
-                CREATE TABLE IF NOT EXISTS hub_alerts (
-                  service_id TEXT NOT NULL,
-                  key TEXT NOT NULL,
-                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                  PRIMARY KEY (service_id, key)
-                )
-            """))
-            for table, columns in ADDED_COLUMNS.items():
-                known = {row["name"] for row in connection.execute(text(f"PRAGMA table_info({table})")).mappings()}
-                for name, kind in columns.items():
-                    if name not in known:
-                        connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {kind}"))
-            connection.execute(text("CREATE INDEX IF NOT EXISTS idx_notices_created ON notices (created_at)"))
+            prepare(connection)
 
     # ---------- 服务 ----------
 
@@ -175,8 +106,8 @@ class HubRepository:
         """删除服务及其通知来源，已收到的通知和操作记录保留。"""
 
         with self.engine.begin() as connection:
-            connection.execute(text("DELETE FROM hub_alerts WHERE service_id = :id"), {"id": service_id})
-            connection.execute(text("DELETE FROM hub_services WHERE id = :id"), {"id": service_id})
+            for statement in OWNED:
+                connection.execute(text(statement), {"id": service_id})
             connection.execute(text("DELETE FROM notice_sources WHERE id = :id"), {"id": service_source_id(service_id)})
 
     def add_action(self, service_id: str, action: str, target: str, error: str = "") -> None:
@@ -277,15 +208,16 @@ class HubRepository:
 
     def add_notice(
         self, source: dict[str, Any], title: str, body: str, alert: bool, silent: bool, page: dict[str, Any] | None = None,
-        mail: dict[str, Any] | None = None,
+        mail: dict[str, Any] | None = None, about: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """保存一条通知并返回完整记录；[page] 为带表格或按钮的原始排版，[mail] 说明提醒的是哪封邮件。"""
+        """保存一条通知并返回完整记录；[page] 为带表格或按钮的原始排版，[mail] 说明提醒的是哪封邮件，[about] 说明是哪个节点或网址。"""
 
         with self.engine.begin() as connection:
             notice_id = connection.execute(text("""
-                INSERT INTO notices (source_id, source_name, title, body, alert, silent, page, mail)
-                VALUES (:source_id, :source_name, :title, :body, :alert, :silent, :page, :mail)
-            """), {"source_id": source["id"], "source_name": source["name"], "title": title, "body": body,
+                INSERT INTO notices (source_id, source_name, title, body, alert, silent, page, mail, about, level)
+                VALUES (:source_id, :source_name, :title, :body, :alert, :silent, :page, :mail, :about, :level)
+            """), {"level": source.get("own_level") or "", "about": json.dumps(about, ensure_ascii=False) if about else None,
+                   "source_id": source["id"], "source_name": source["name"], "title": title, "body": body,
                    "alert": int(alert), "silent": int(silent),
                    "page": json.dumps(page, ensure_ascii=False) if page else None,
                    "mail": json.dumps(mail, ensure_ascii=False) if mail else None}).lastrowid

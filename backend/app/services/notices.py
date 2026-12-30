@@ -133,9 +133,9 @@ class NoticeService:
 
     def receive(
         self, source: dict[str, Any], title: str, body: str = "", alert: bool | None = None, silent: bool = False,
-        page: dict[str, Any] | None = None, mail: dict[str, Any] | None = None,
+        page: dict[str, Any] | None = None, mail: dict[str, Any] | None = None, about: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """保存通知并提醒用户；[mail] 说明提醒的是哪封邮件，这种不显示在通知列表里。
+        """保存通知并提醒用户；[mail] 说明提醒的是哪封邮件，这种不显示在通知列表里；[about] 说明是哪个节点或网址。
 
         异常:
             ValueError: 没有内容。
@@ -155,7 +155,7 @@ class NoticeService:
         self._check_rate(source["id"])
         if alert is None:
             alert = looks_like_alert(title)
-        notice = self.repository.add_notice(source, _clip(title, TITLE_LIMIT), _clip(body, BODY_LIMIT), alert, silent, page, mail)
+        notice = self.repository.add_notice(source, _clip(title, TITLE_LIMIT), _clip(body, BODY_LIMIT), alert, silent, page, mail, about)
         logger.info("收到通知：id=%s source=%s alert=%s", notice["id"], source["id"], alert)
         self.events.broadcast("notice", {"type": "notice", "data": {"id": notice["id"]}})
         self._remind(source, notice)
@@ -212,6 +212,7 @@ def push_payload(source: dict[str, Any], notice: dict[str, Any]) -> dict[str, An
     """生成推送到手机的内容；夜间是否静音由手机按当地时间判断。"""
 
     mail = json.loads(notice["mail"]) if notice.get("mail") else None
+    page = json.loads(notice["page"]) if notice.get("page") else {}
     return {
         "title": notice["title"],
         "body": _clip(notice["body"], PUSH_BODY_LIMIT) or source["name"],
@@ -223,6 +224,9 @@ def push_payload(source: dict[str, Any], notice: dict[str, Any]) -> dict[str, An
         "alert": bool(notice["alert"]),
         "silent": source["level"] == "silent" or bool(notice["silent"]),
         "nightMute": bool(source["night_mute"]),
+        "about": json.loads(notice["about"]) if notice.get("about") else None,
+        # 通知栏里放得下的按钮，只有文字；按下后仍然到 App 里确认。
+        "buttons": [button["text"][:20] for row in page.get("buttons") or [] for button in row if button.get("data")][:2],
     }
 
 

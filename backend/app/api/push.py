@@ -2,7 +2,7 @@ import logging
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, field_validator
 
 from app.services.web_push import b64url_decode, load_device_key, web_push_service
@@ -62,10 +62,10 @@ def get_push_state() -> dict[str, Any]:
 
 
 @router.post("/subscriptions")
-def save_push_subscription(body: PushSubscriptionBody) -> dict[str, str]:
+def save_push_subscription(body: PushSubscriptionBody, request: Request) -> dict[str, str]:
     """登记开启系统推送的设备。"""
 
-    device_id = web_push_service.repository.save(body.endpoint, body.keys.p256dh, body.keys.auth, body.label)
+    device_id = web_push_service.repository.save(body.endpoint, body.keys.p256dh, body.keys.auth, body.label, getattr(request.state, "device", ""))
     logger.info("设备已开启系统推送：device=%s", device_id)
     return {"id": device_id}
 

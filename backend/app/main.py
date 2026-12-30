@@ -11,25 +11,36 @@ if __package__ in {None, ""}:
         sys.path.insert(0, str(backend_root))
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app import __version__
+from app.api.backup import router as backup_router
+from app.api.devices import router as devices_router
 from app.api.events import router as events_router
 from app.api.health import router as health_router
 from app.api.hub import router as hub_router
+from app.api.links import router as links_router
 from app.api.notices import is_inbound, router as notices_router, safe_path
 from app.api.push import router as push_router
 from app.api.system import router as system_router
+from app.api.phone import router as phone_router
 from app.api.telegram import router as telegram_router
+from app.api.watch import router as watch_router
 from app.core.auth_guard import LoginRateLimiter, password_matches, require_secure_admin_password
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.credential_migration import prepare_stored_credentials
+from app.db.device_repository import device_repository
 from app.db.settings_repository import settings_repository
+from app.services.backup import backup_service
+from app.services.brief import brief_service
 from app.services.hub import hub_monitor
 from app.services.mail_monitor import mail_monitor
 from app.services.notices import notice_service
+from app.services.sites import site_monitor
+from app.services.watchdog import watchdog
 from app.services.web_push import web_push_service
 
 
@@ -50,12 +61,15 @@ async def lifespan(_app: FastAPI):
         raise
     web_push_service.start()
     notice_service.start()
+    hub_monitor.steps = [watchdog.check_quiet, brief_service.run_due, backup_service.run_due]
     hub_monitor.start()
+    site_monitor.start()
     mail_monitor.start()
     try:
         yield
     finally:
         mail_monitor.shutdown()
+        site_monitor.shutdown()
         hub_monitor.shutdown()
         notice_service.shutdown()
         web_push_service.shutdown()
@@ -75,12 +89,24 @@ def create_app() -> FastAPI:
     app.include_router(hub_router)
     app.include_router(notices_router)
     app.include_router(events_router)
+    app.include_router(devices_router)
+    app.include_router(watch_router)
+    app.include_router(phone_router)
+    app.include_router(links_router)
+    app.include_router(backup_router)
 
     @app.middleware("http")
     async def admin_authentication(request: Request, call_next):
-        """对 /api/ 路径执行后台密码校验。"""
+        """/api/ 路径需要手机自己的 Token，或者后台密码。"""
 
-        if request.url.path.startswith("/api/") and not is_inbound(request.url.path):
+        token = request.headers.get("x-device-token")
+        if token and request.url.path.startswith("/api/") and not is_inbound(request.url.path):
+            # Token 是足够长的随机值，不需要限制次数；被退出的手机反复重试也不会连累别人。
+            device = await run_in_threadpool(device_repository.find, token)
+            if not device:
+                return JSONResponse(status_code=401, content={"error": "这台手机已被退出，请重新登录"})
+            request.state.device = device
+        elif request.url.path.startswith("/api/") and not is_inbound(request.url.path):
             password = request.headers.get("x-admin-password")
             # 经反向代理转发时来源取自 X-Forwarded-For；该头可伪造，由限流器的全局上限兜底。
             forwarded_for = request.headers.get("x-forwarded-for", "").split(",")[0].strip()[:64]

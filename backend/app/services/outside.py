@@ -112,6 +112,9 @@ class Outside:
         self.client_factory = client_factory
         # 重新登录时原来的登录信息和地址。
         self.previous: dict[str, Any] = {}
+        # 其他模块和它们是否启用，需要时才去读。
+        self.service_id = ""
+        self.others: Callable[[], list[tuple[bool, Outside]]] = lambda: []
 
     # ---------- 各服务实现 ----------
 
@@ -155,6 +158,11 @@ class Outside:
 
     def expected(self, rule: "Rule", segments: list[str]) -> list[str]:
         """这次操作会引起的事项；是用户自己做的，不用再提醒。"""
+
+        return []
+
+    def linkables(self) -> list[dict[str, Any]]:
+        """可以关联到服务器的内容，例如站点和续费项目。"""
 
         return []
 
