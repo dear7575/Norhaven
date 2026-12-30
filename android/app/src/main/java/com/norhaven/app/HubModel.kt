@@ -66,6 +66,14 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     /** 正在查看的节点，为空时没有打开。 */
     var openNode by mutableStateOf<Node?>(null)
 
+    private var wanted = ""
+
+    /** 从桌面组件打开节点 [key]；节点还没读到时，读到了再打开。 */
+    fun openWhenRead(key: String) {
+        openNode = nodes.firstOrNull { it.key == key }
+        wanted = if (openNode == null) key else ""
+    }
+
     /** 刚删除的通知。 */
     private val removed = Removed<Long, Notice>()
     private var allNotices by mutableStateOf(ListState<Notice>())
@@ -147,7 +155,8 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
                 model.followService(overview.services)
                 model.followTroubles(overview.services)
                 if (!recentLoaded) loadRecent()
-                openNode = openNode?.let { old -> nodes.firstOrNull { it.key == old.key } ?: old }
+                openNode = openNode?.let { old -> nodes.firstOrNull { it.key == old.key } ?: old } ?: nodes.firstOrNull { it.key == wanted }?.takeIf { model.tab == Tab.KOMARI }
+                wanted = ""
                 if (group != null && nodes.none { it.group == group }) group = null
                 if (area != null && nodes.none { it.area == area }) area = null
                 if (nodes.all { it.online }) onlyOffline = false
@@ -209,7 +218,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
             val word = nodeKeyword.trim()
             val picked = groupNodes.filter {
                 (!onlyOffline || !it.online) && (area == null || it.area == area) &&
-                    (word.isEmpty() || it.name.contains(word, true) || it.region.equals(word, true) || it.group.contains(word, true))
+                    (word.isEmpty() || it.matches(word))
             }
             val sorted = when (sort) {
                 null -> picked

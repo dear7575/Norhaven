@@ -1,33 +1,56 @@
 package com.norhaven.app
 
+import android.app.Activity
 import android.app.Application
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import com.norhaven.app.data.HubService
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
 import com.norhaven.app.notify.CopyReceiver
 import com.norhaven.app.notify.EXTRA_KIND
+import com.norhaven.app.notify.EXTRA_MAIL
 import com.norhaven.app.notify.EXTRA_SERVICE
+import com.norhaven.app.widget.CertLine
+import com.norhaven.app.widget.FlowLine
+import com.norhaven.app.widget.LineState
 import com.norhaven.app.widget.MailLine
 import com.norhaven.app.widget.MailPart
 import com.norhaven.app.widget.NodePart
+import com.norhaven.app.widget.NodeState
+import com.norhaven.app.widget.NoticeLine
 import com.norhaven.app.widget.PendingLine
+import com.norhaven.app.widget.Pick
 import com.norhaven.app.widget.RenewPart
+import com.norhaven.app.widget.SetupActivity
+import com.norhaven.app.widget.SitePart
+import com.norhaven.app.widget.Skin
 import com.norhaven.app.widget.Snapshot
+import com.norhaven.app.widget.Tone
 import com.norhaven.app.widget.WidgetKind
 import com.norhaven.app.widget.WidgetViews
 import com.norhaven.app.widget.Widgets
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -36,16 +59,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.json.JSONObject
-import java.io.File
-import java.time.Duration
-import java.time.Instant
-import java.time.LocalDate
 
 /** 桌面组件：读取、显示、点按和截图。 */
 @RunWith(RobolectricTestRunner::class)
@@ -85,8 +104,17 @@ class WidgetTest {
         else -> emptyList()
     }
 
-    private fun apply(shot: Snapshot?, kind: WidgetKind, short: Boolean = false, hidden: Boolean = false, ignored: Set<String> = emptySet(), signedIn: Boolean = true, busy: Boolean = false): View =
-        WidgetViews(app, shot, signedIn, ignored, hidden, busy, now).of(kind, short).apply(app, FrameLayout(app))
+    private fun apply(shot: Snapshot?, kind: WidgetKind, short: Boolean = false, hidden: Boolean = false, ignored: Set<String> = emptySet(), signedIn: Boolean = true, busy: Boolean = false, level: Int = if (short) 0 else 1, wide: Boolean = false, picks: List<Pick> = emptyList(), skin: Skin = Skin()): View =
+        WidgetViews(app, shot, signedIn, ignored, hidden, skin, busy, now).of(kind, level, wide, picks).apply(app, FrameLayout(app))
+
+    private fun node(key: String, name: String, online: Boolean, base: Double?) = NodeState(
+        "k1/$key", name, online, 42, 18.0, 0.61, 0.9, 1_258_291, 3_984_588,
+        listOf("1" to "电信", "2" to "联通").map { (id, line) ->
+            LineState(id, line, base?.plus(id.toInt()), List(12) { if (base == null || key == "n4" && it == 5) null else base * (1 + it * 7 % 5 / 10.0) }, List(12) { if (key == "n4" && it == 5) 1.0 else 0.0 })
+        },
+    )
+
+    private val nodes = listOf(node("n1", "hk-1", true, 40.0), node("n4", "us-1", true, 161.0), node("n3", "sg-1", true, 65.0), node("n2", "tokyo-2", false, null))
 
     private val sample = Snapshot(
         now, null, emptySet(),
@@ -96,11 +124,29 @@ class WidgetTest {
         ),
         2,
         MailPart("m1", 6, listOf(
-            MailLine(1, "示例云", "十二月账单已出", true, now - Duration.ofMinutes(2), null),
-            MailLine(2, "GitHub", "登录验证码", true, now - Duration.ofMinutes(5), "640271"),
+            MailLine("1", "示例云", "十二月账单已出", true, now - Duration.ofMinutes(2), null),
+            MailLine("2", "GitHub", "登录验证码", true, now - Duration.ofMinutes(5), "640271", "m1"),
         )),
-        NodePart(7, 8, listOf("tokyo-2"), 1_258_291, 3_984_588),
+        NodePart(7, 8, listOf("tokyo-2"), 1_258_291, 3_984_588, nodes),
         RenewPart("r1", "示例云主机", "$8", LocalDate.now().plusDays(2), 3, "¥312"),
+        MailPart("p1", 2, listOf(
+            MailLine("a", "示例商店", "订单已发货", true, now - Duration.ofMinutes(1), null, "p1", "shop@example.com"),
+            MailLine("b", "云杉笔记", "登录提醒", true, now - Duration.ofMinutes(3), "582936", "p1", "note@example.com"),
+            MailLine("c", "周报", "运行情况汇总", false, now - Duration.ofDays(1), null, "p1", "ops@example.com"),
+            MailLine("d", "示例云", "欢迎使用", false, now - Duration.ofDays(3), null, "p1", "ops@example.com"),
+        )),
+        listOf(
+            NoticeLine(1, "登录成功", "安全提醒", false, true, now - Duration.ofMinutes(1)),
+            NoticeLine(2, "tokyo-2 离线", "Komari · 已经 12 分钟没有上报", true, true, now - Duration.ofMinutes(12)),
+            NoticeLine(3, "数据库备份完成", "备份脚本 · 用时 48 秒", false, false, now - Duration.ofDays(1)),
+            NoticeLine(4, "证书已续期", "反向代理", false, false, now - Duration.ofDays(2)),
+        ),
+        listOf(
+            FlowLine("s1/主力", "主力", 98_784_247_808, 115_964_116_992, 214_748_364_800, LocalDate.now().plusDays(4), null),
+            FlowLine("s1/备用", "备用", 5_368_709_120, 102_005_473_280, 107_374_182_400, null, now + Duration.ofDays(20)),
+        ),
+        SitePart("n1", 12, listOf("blog.example.com"), listOf(CertLine("example.com", now + Duration.ofHours(75)), CertLine("example.org", now + Duration.ofDays(60)))),
+        mapOf(HubService.MAIL to "m1", "mailpit" to "p1", "komari" to "k1", "npm" to "n1", "substore" to "s1", "renewlet" to "r1"),
     )
 
     @Test
@@ -181,6 +227,144 @@ class WidgetTest {
     }
 
     @Test
+    fun `新组件读取后都有内容`() {
+        fake.hub.addNpm()
+        fake.hub.addSubStore()
+        fake.hub.addMailpit()
+        fake.hub.addMenu()
+        signIn()
+        val views = WidgetKind.entries.associateWith { kind -> shown(place(kind)) }
+        val shown = views.mapValues { texts(it.value) }
+        val saved = Snapshot.of(store.widgets!!)!!
+        assertEquals("存下来再读出来是一样的", saved, Snapshot.of(saved.save()))
+        assertEquals("没有读不到的", emptySet<WidgetKind>(), saved.stale)
+        assertEquals("未读加上了 Mailpit 的", saved.mail!!.unread + saved.pit!!.unread, saved.unread)
+        assertTrue("总览：${shown[WidgetKind.BOARD]}", "${saved.unread}" in shown.getValue(WidgetKind.BOARD))
+        assertTrue("通知：${shown[WidgetKind.NOTICES]}", saved.recent.first().title in shown.getValue(WidgetKind.NOTICES))
+        assertTrue("Mailpit：${shown[WidgetKind.PIT]}", saved.pit.lines.any { it.sender in shown.getValue(WidgetKind.PIT) })
+        assertTrue("走势：${shown[WidgetKind.TREND]}", shown.getValue(WidgetKind.TREND).any { it.endsWith(" ms") } && saved.nodes!!.list.any { node -> node.lines.any { it.values.isNotEmpty() } })
+        assertTrue("节点：${shown[WidgetKind.NODE]}", shown.getValue(WidgetKind.NODE).containsAll(listOf("CPU", "内存", "硬盘")))
+        assertTrue("流量：${shown[WidgetKind.FLOW]}", shown.getValue(WidgetKind.FLOW).any { it.endsWith("剩余") })
+        assertTrue("站点：${shown[WidgetKind.SITES]}", "${saved.sites!!.running}" in shown.getValue(WidgetKind.SITES))
+        // 只有一格高时不写字，用按钮的说明来认。
+        val buttons = listOf(R.id.button1, R.id.button2, R.id.button3, R.id.button4, R.id.button5).map { views.getValue(WidgetKind.ACTIONS).findViewById<View>(it).contentDescription }
+        assertEquals(listOf("验证码", "未读", "写邮件", "服务器", "通知"), buttons)
+    }
+
+    @Test
+    fun `只读桌面上的组件用得到的`() {
+        fake.hub.addNpm()
+        fake.hub.addSubStore()
+        signIn()
+        place(WidgetKind.SERVERS)
+        assertTrue("${fake.requests}", fake.requests.none { "/n1/" in it || "/s1/" in it || "trends" in it || "notices" in it || "mails" in it })
+    }
+
+    @Test
+    fun `验证码取邮件和 Mailpit 里最新的，点一下复制`() {
+        val code = apply(sample, WidgetKind.CODE)
+        assertEquals("582 936", texts(code).first())
+        code.findViewById<View>(android.R.id.background).performClick()
+        CopyReceiver().onReceive(app, shadowOf(app).broadcastIntents.last())
+        assertEquals("582936", app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text.toString())
+        assertEquals("640 271", texts(apply(sample.copy(pit = null), WidgetKind.CODE)).first())
+        assertEquals(listOf("验证码", "最近一小时没有"), texts(apply(sample.copy(pit = null, mail = sample.mail!!.copy(lines = emptyList())), WidgetKind.CODE)))
+        val hidden = apply(sample, WidgetKind.CODE, hidden = true)
+        assertEquals(listOf("验证码", "2 个新的，点开看"), texts(hidden))
+        val copies = shadowOf(app).broadcastIntents.size
+        hidden.findViewById<View>(android.R.id.background).performClick()
+        assertEquals("隐藏后不直接复制", copies, shadowOf(app).broadcastIntents.size)
+        assertEquals("mailpit", shadowOf(app).nextStartedActivity.getStringExtra(EXTRA_KIND))
+    }
+
+    @Test
+    fun `隐藏内容后通知和 Mailpit 只有数量`() {
+        assertEquals(listOf("通知", "2", "条新的", "点开再看"), texts(apply(sample, WidgetKind.NOTICES, hidden = true)))
+        assertEquals(listOf("Mailpit", "2", "封未读", "1 个新验证码"), texts(apply(sample, WidgetKind.PIT, hidden = true)))
+    }
+
+    @Test
+    fun `越高显示得越多`() {
+        val counts = (0..3).map { level -> sample.recent.count { it.title in texts(apply(sample, WidgetKind.NOTICES, level = level)) } }
+        assertEquals(listOf(2, 3, 4, 4), counts)
+        val lines = (0..3).map { level -> nodes.count { it.name in texts(apply(sample, WidgetKind.TREND, level = level, picks = nodes.map { node -> Pick(node.key) })) } }
+        assertEquals(listOf(2, 3, 4, 4), lines)
+    }
+
+    @Test
+    fun `选了哪个就显示哪个，已删掉的换成默认的`() {
+        val one = texts(apply(sample, WidgetKind.TREND, picks = listOf(Pick("k1/n1", "2"))))
+        assertTrue("$one", one.containsAll(listOf("hk-1", "42", "ms · 联通")))
+        assertEquals("hk-1", texts(apply(sample, WidgetKind.NODE, picks = listOf(Pick("k1/没有了")))).first())
+        val off = texts(apply(sample, WidgetKind.NODE, picks = listOf(Pick("k1/n2"))))
+        assertEquals(listOf("tokyo-2", "离线", "CPU", "—", "内存", "—", "硬盘", "—"), off)
+        assertEquals("备用", texts(apply(sample, WidgetKind.FLOW)).first())
+        assertEquals("主力", texts(apply(sample, WidgetKind.FLOW, picks = listOf(Pick("s1/主力")))).first())
+        val node = apply(sample, WidgetKind.NODE, picks = listOf(Pick("k1/n3")))
+        node.findViewById<View>(android.R.id.background).performClick()
+        val open = shadowOf(app).nextStartedActivity
+        assertEquals(listOf("komari", "k1", "k1/n3"), listOf(open.getStringExtra(EXTRA_KIND), open.getStringExtra(EXTRA_SERVICE), open.getStringExtra(EXTRA_MAIL)))
+    }
+
+    @Test
+    fun `快捷操作可以放脚本，没有的模块不显示`() {
+        val picks = listOf(Pick("RENEW"), Pick("script:abc", name = "SSH 安全中心"), Pick("CODE"))
+        val view = apply(sample, WidgetKind.ACTIONS, picks = picks)
+        assertEquals(listOf("续费", "SSH 安全中心", "验证码"), texts(view))
+        view.findViewById<View>(R.id.button2).performClick()
+        val open = shadowOf(app).nextStartedActivity
+        assertEquals(listOf("script", "abc", "SSH 安全中心"), listOf(open.getStringExtra(EXTRA_KIND), open.getStringExtra(EXTRA_SERVICE), open.getStringExtra(EXTRA_MAIL)))
+        assertEquals(listOf("SSH 安全中心", "验证码"), texts(apply(sample.copy(added = mapOf("mailpit" to "p1")), WidgetKind.ACTIONS, picks = picks)))
+        assertEquals(listOf("通知"), texts(apply(sample.copy(added = emptyMap()), WidgetKind.ACTIONS)))
+    }
+
+    @Test
+    fun `背景设置存得住，乱写的按默认`() {
+        val skin = Skin(Skin.Back.NONE, Skin.Shade.DARK, 40)
+        assertEquals(skin, Skin.of(skin.save()))
+        listOf(null, "", "x,y,z", "GLASS,SYSTEM,90").forEach { assertEquals(Skin(), Skin.of(it)) }
+        val bare = apply(sample, WidgetKind.SERVERS, skin = skin)
+        assertEquals(View.GONE to View.GONE, bare.findViewById<View>(R.id.fill).visibility to bare.findViewById<View>(R.id.edge).visibility)
+        val color = { shade: Skin.Shade -> apply(sample, WidgetKind.SERVERS, skin = Skin(shade = shade)).findViewById<TextView>(R.id.big).currentTextColor }
+        assertTrue("浅色配深字，深色配浅字", Color.luminance(color(Skin.Shade.LIGHT)) < 0.1f && Color.luminance(color(Skin.Shade.DARK)) > 0.8f)
+    }
+
+    @Test
+    fun `从桌面打开的设置页只认自己的组件`() {
+        fun open(id: Int) = Robolectric.buildActivity(SetupActivity::class.java, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)).create().get()
+        assertTrue("不是自己的编号", open(9999).isFinishing)
+        assertTrue("没有可选的种类", open(place(WidgetKind.RENEW)).isFinishing)
+        val id = place(WidgetKind.NODE)
+        val page = open(id)
+        assertFalse(page.isFinishing)
+        assertEquals("不选也能放上去", Activity.RESULT_OK, shadowOf(page).resultCode)
+    }
+
+    @Test
+    fun `移走组件时清掉选过的内容`() {
+        store.pickWidget(7, Pick.save(listOf(Pick("k1/n1", "2"), Pick("script:a", name = "示例"))))
+        assertEquals(listOf(Pick("k1/n1", "2"), Pick("script:a", name = "示例")), Widgets.picks(app, 7))
+        WidgetKind.TREND.provider.getDeclaredConstructor().newInstance().onDeleted(app, intArrayOf(7))
+        assertEquals(emptyList<Pick>(), Widgets.picks(app, 7))
+    }
+
+    /** 半透明的底叠在最亮和最暗的壁纸上，字都要看得清。 */
+    @Test
+    fun `玻璃背景上的字看得清`() {
+        for (dark in listOf(false, true)) {
+            val config = Configuration(app.resources.configuration).apply { uiMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO }
+            val context = app.createConfigurationContext(config)
+            // 最不利的常见壁纸：浅色玻璃下面偏暗，深色玻璃下面偏亮。
+            val wall = if (dark) 0xFFB0B0B0.toInt() else 0xFF505050.toInt()
+            val base = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(context.getColor(R.color.widget_card), 255 * 70 / 100), wall)
+            listOf(Tone.TEXT to 4.5, Tone.SOFT to 3.0, Tone.CONTROL to 3.0, Tone.BAD to 3.0).forEach { (tone, least) ->
+                val ratio = ColorUtils.calculateContrast(context.getColor(tone.color), base)
+                assertTrue("${if (dark) "深色" else "浅色"} $tone 只有 $ratio", ratio >= least)
+            }
+        }
+    }
+
+    @Test
     fun `没有选过隐藏时跟着指纹解锁`() {
         assertFalse(store.widgetPrivate)
         store.fingerprint = true
@@ -197,7 +381,7 @@ class WidgetTest {
 
     @Test
     fun `没有的模块不占位置`() {
-        val lean = sample.copy(mail = null, renew = null, nodes = null, pending = emptyList())
+        val lean = sample.copy(mail = null, pit = null, renew = null, nodes = null, pending = emptyList())
         val lines = texts(apply(lean, WidgetKind.BOARD))
         assertTrue("$lines", "新通知" in lines && listOf("未读邮件", "服务器在线", "下次续费").none { it in lines })
         assertEquals(listOf("还没有添加邮件模块"), texts(apply(lean, WidgetKind.MAIL)))
@@ -226,11 +410,15 @@ class WidgetTest {
 
     private class Shot(val kind: WidgetKind, val x: Int, val y: Int, val w: Int, val h: Int, val view: View)
 
-    private fun picture(name: String, height: Int, shots: List<Shot>) {
+    private fun picture(name: String, height: Int, shots: List<Shot>, wall: Boolean = false) {
         val d = app.resources.displayMetrics.density
         val image = Bitmap.createBitmap((390 * d).toInt(), (height * d).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
         canvas.drawColor(if ("dark" in name) 0xFF1C2A38.toInt() else 0xFFB9C9D4.toInt())
+        if (wall) canvas.drawPaint(android.graphics.Paint().apply {
+            val colors = if ("dark" in name) intArrayOf(0xFF31506B.toInt(), 0xFF8A5A3C.toInt(), 0xFF16283A.toInt(), 0xFF3F6B5C.toInt()) else intArrayOf(0xFFE9A36B.toInt(), 0xFF9DB9CC.toInt(), 0xFF5C86A6.toInt(), 0xFFB7CDBB.toInt())
+            shader = LinearGradient(0f, 0f, 390 * d, height * d, colors, null, Shader.TileMode.CLAMP)
+        })
         shots.forEach { shot ->
             val w = (shot.w * d).toInt()
             val h = (shot.h * d).toInt()
@@ -246,6 +434,23 @@ class WidgetTest {
     }
 
     private fun gallery(name: String) {
+        val trio = nodes.map { Pick(it.key) }
+        listOf("glass" to Skin(), "solid" to Skin(Skin.Back.SOLID), "none" to Skin(Skin.Back.NONE, if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT)).forEach { (label, skin) ->
+            fun one(kind: WidgetKind, x: Int, y: Int, w: Int = 171, h: Int = 170, level: Int = 1, picks: List<Pick> = emptyList()) = Shot(kind, x, y, w, h, apply(sample, kind, level = level, wide = w > 240, picks = picks, skin = skin))
+            picture("$name-new-$label", 860, listOf(
+                one(WidgetKind.NOTICES, 16, 16), one(WidgetKind.PIT, 203, 16), one(WidgetKind.TREND, 16, 202, picks = trio), one(WidgetKind.TREND, 203, 202, picks = trio.drop(1).take(1)),
+                one(WidgetKind.NODE, 16, 388), one(WidgetKind.FLOW, 203, 388), one(WidgetKind.SITES, 16, 574), one(WidgetKind.CODE, 203, 574, h = 77), one(WidgetKind.ACTIONS, 16, 760, w = 358, h = 82),
+            ), wall = true)
+        }
+        picture("$name-new-size", 860, listOf(
+            Shot(WidgetKind.NOTICES, 16, 16, 142, 112, apply(sample, WidgetKind.NOTICES, level = 0)), Shot(WidgetKind.PIT, 174, 16, 142, 112, apply(sample, WidgetKind.PIT, level = 0)),
+            Shot(WidgetKind.TREND, 16, 140, 142, 112, apply(sample, WidgetKind.TREND, level = 0, picks = trio)), Shot(WidgetKind.TREND, 174, 140, 142, 112, apply(sample, WidgetKind.TREND, level = 0, picks = trio.take(1))),
+            Shot(WidgetKind.NODE, 16, 264, 142, 112, apply(sample, WidgetKind.NODE, level = 0)), Shot(WidgetKind.FLOW, 174, 264, 142, 112, apply(sample, WidgetKind.FLOW, level = 0)),
+            Shot(WidgetKind.SITES, 16, 388, 142, 112, apply(sample, WidgetKind.SITES, level = 0)), Shot(WidgetKind.CODE, 174, 388, 142, 52, apply(sample, WidgetKind.CODE, level = 0)),
+            Shot(WidgetKind.CODE, 174, 448, 142, 52, apply(sample, WidgetKind.CODE, hidden = true, level = 0)),
+            Shot(WidgetKind.PIT, 16, 512, 358, 170, apply(sample, WidgetKind.PIT, wide = true)), Shot(WidgetKind.NOTICES, 16, 694, 171, 150, apply(sample, WidgetKind.NOTICES, hidden = true)),
+            Shot(WidgetKind.ACTIONS, 200, 694, 180, 56, apply(sample, WidgetKind.ACTIONS, level = 0, picks = listOf(Pick("CODE"), Pick("script:a", name = "SSH 安全中心"), Pick("RENEW")))),
+        ), wall = true)
         picture("$name-widgets", 580, listOf(
             Shot(WidgetKind.BOARD, 16, 16, 358, 170, apply(sample, WidgetKind.BOARD)),
             Shot(WidgetKind.MAIL, 16, 202, 358, 170, apply(sample, WidgetKind.MAIL)),

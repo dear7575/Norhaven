@@ -41,6 +41,8 @@ data class Node(
     val diskShare get() = share(disk, diskTotal)
     val area get() = areaOf(region)
 
+    fun matches(word: String) = name.contains(word, true) || region.equals(word, true) || group.contains(word, true)
+
     private fun share(used: Long?, total: Long) = if (used == null || total <= 0) null else (used.toDouble() / total).coerceIn(0.0, 1.0)
 }
 

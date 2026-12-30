@@ -63,10 +63,20 @@ class Store(context: Context) {
         get() = prefs.getString("widgets", null)?.let { runCatching { decrypt(it) }.getOrNull() }
         set(value) = prefs.edit { putString("widgets", value?.let(::encrypt)) }
 
-    /** 桌面组件不显示邮件和续费的内容；没有选过时，开了指纹解锁就隐藏。 */
+    /** 桌面组件不显示邮件、通知、验证码和续费的内容；没有选过时，开了指纹解锁就隐藏。 */
     var widgetPrivate: Boolean
         get() = prefs.getBoolean("widgetPrivate", fingerprint)
         set(value) = prefs.edit { putBoolean("widgetPrivate", value) }
+
+    /** 桌面组件的背景，格式见 Skin。 */
+    var widgetSkin: String?
+        get() = prefs.getString("widgetSkin", null)
+        set(value) = prefs.edit { putString("widgetSkin", value) }
+
+    /** 桌面上一个组件里选了什么，格式见 Pick。 */
+    fun widgetPick(id: Int): String? = prefs.getString("widget-$id", null)
+
+    fun pickWidget(id: Int, value: String?) = prefs.edit { putString("widget-$id", value) }
 
     /** 停在节点页面时每隔几秒刷新。 */
     var nodeSeconds: Int

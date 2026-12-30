@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <dimen name="widget_radius">@android:dimen/system_app_widget_background_radius</dimen>
+    <!-- 系统从壁纸里取的颜色。 -->
+    <color name="widget_tint">@android:color/system_accent1_100</color>
 </resources>

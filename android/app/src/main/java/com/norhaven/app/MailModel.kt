@@ -289,16 +289,6 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
         app.tab = Tab.INBOX
     }
 
-    /** 先读取最新的，避免复制到上次打开时的旧验证码。 */
-    fun copyLatestCode() {
-        work.launch {
-            action { api ->
-                val code = buildHome(api.mails(limit = 40).items, 0, Instant.now()).codes.firstOrNull()?.code
-                if (code != null) app.copy(code, "已复制 $code", secret = true) else app.show("最近一小时没有收到验证码")
-            }?.let(app::show)
-        }
-    }
-
     /** 收件页最上面的柱状图；读不到时不显示。 */
     fun loadDays() {
         val api = api() ?: return

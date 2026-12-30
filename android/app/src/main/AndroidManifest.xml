@@ -298,6 +298,104 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_renew" />
         </receiver>
+        <receiver
+            android:name=".widget.NoticeWidget"
+            android:exported="false"
+            android:label="@string/widget_notices">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_notices" />
+        </receiver>
+        <receiver
+            android:name=".widget.PitWidget"
+            android:exported="false"
+            android:label="@string/widget_pit">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pit" />
+        </receiver>
+        <receiver
+            android:name=".widget.CodeWidget"
+            android:exported="false"
+            android:label="@string/widget_code">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_code" />
+        </receiver>
+        <receiver
+            android:name=".widget.TrendWidget"
+            android:exported="false"
+            android:label="@string/widget_trend">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_trend" />
+        </receiver>
+        <receiver
+            android:name=".widget.NodeWidget"
+            android:exported="false"
+            android:label="@string/widget_node">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_node" />
+        </receiver>
+        <receiver
+            android:name=".widget.FlowWidget"
+            android:exported="false"
+            android:label="@string/widget_flow">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_flow" />
+        </receiver>
+        <receiver
+            android:name=".widget.SiteWidget"
+            android:exported="false"
+            android:label="@string/widget_sites">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_sites" />
+        </receiver>
+        <receiver
+            android:name=".widget.ActionWidget"
+            android:exported="false"
+            android:label="@string/widget_actions">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_actions" />
+        </receiver>
+        <!-- 选组件显示哪个节点、订阅或按钮；由桌面打开，只认已经放在桌面上的组件。 -->
+        <activity
+            android:name=".widget.SetupActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".notify.MailService"

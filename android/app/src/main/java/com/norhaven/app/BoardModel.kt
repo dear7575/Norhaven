@@ -72,31 +72,35 @@ class BoardModel(private val model: AppModel, private val scope: CoroutineScope)
 
     suspend fun join() = jobs.values.toList().forEach { it.join() }
 
-    private suspend fun read(service: HubService, get: suspend (String, Map<String, String?>) -> Any?): CardFacts = coroutineScope {
-        /** 受限账号没有权限的部分当作没有。 */
-        suspend fun rows(path: String): List<JSONObject> = try {
-            (get(path, emptyMap()) as? JSONArray)?.objects().orEmpty()
+    companion object {
+        /** 读取一个列表；受限账号没有权限的部分当作没有。 */
+        suspend fun rows(path: String, get: suspend (String) -> Any?): List<JSONObject> = try {
+            (get(path) as? JSONArray)?.objects().orEmpty()
         } catch (error: ApiException) {
             if ("没有权限" in error.message.orEmpty()) emptyList() else throw error
         }
-        when (service.kind) {
-            "npm" -> {
-                val sites = SiteKind.entries.map { kind -> async { rows("nginx/${kind.path}").map { Site(kind, it) } } }
-                val certs = async { rows("nginx/certificates").map(::Cert) }
-                CardFacts.Proxy(sites.awaitAll().flatten(), certs.await())
+
+        suspend fun read(service: HubService, get: suspend (String, Map<String, String?>) -> Any?): CardFacts = coroutineScope {
+            suspend fun rows(path: String): List<JSONObject> = rows(path) { get(it, emptyMap()) }
+            when (service.kind) {
+                "npm" -> {
+                    val sites = SiteKind.entries.map { kind -> async { rows("nginx/${kind.path}").map { Site(kind, it) } } }
+                    val certs = async { rows("nginx/certificates").map(::Cert) }
+                    CardFacts.Proxy(sites.awaitAll().flatten(), certs.await())
+                }
+                "substore" -> {
+                    val subs = async { rows("subs") }
+                    val flows = async { get("flows", emptyMap()) as? JSONObject ?: JSONObject() }
+                    val known = flows.await()
+                    CardFacts.Subs(subs.await().mapNotNull { sub -> known.optJSONObject(sub.optString("name"))?.let { shownName(sub) to Flow(it) } }.filter { it.second.share != null })
+                }
+                "mailpit" -> {
+                    val home = async { MailpitModel.readHome(get) }
+                    val recent = get("messages", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")
+                    CardFacts.Pit(home.await(), recent.objects("items").map { it.toPitMail() })
+                }
+                else -> CardFacts.Renewals(RenewletHome(get("home", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")))
             }
-            "substore" -> {
-                val subs = async { rows("subs") }
-                val flows = async { get("flows", emptyMap()) as? JSONObject ?: JSONObject() }
-                val known = flows.await()
-                CardFacts.Subs(subs.await().mapNotNull { sub -> known.optJSONObject(sub.optString("name"))?.let { shownName(sub) to Flow(it) } }.filter { it.second.share != null })
-            }
-            "mailpit" -> {
-                val home = async { MailpitModel.readHome(get) }
-                val recent = get("messages", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")
-                CardFacts.Pit(home.await(), recent.objects("items").map { it.toPitMail() })
-            }
-            else -> CardFacts.Renewals(RenewletHome(get("home", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")))
         }
     }
 }

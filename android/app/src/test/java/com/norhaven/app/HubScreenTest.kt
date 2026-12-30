@@ -1,15 +1,17 @@
 package com.norhaven.app
 
 import android.app.Application
+import android.appwidget.AppWidgetManager
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.click
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -25,23 +27,25 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.content.pm.ShortcutManagerCompat
-import android.appwidget.AppWidgetManager
 import com.norhaven.app.data.NoticeLevel
+import com.norhaven.app.data.HubService
 import com.norhaven.app.data.Store
+import com.norhaven.app.widget.Skin
 import com.norhaven.app.widget.WidgetKind
-import org.junit.Assert.assertFalse
-import androidx.compose.ui.test.performTextReplacement
+import com.norhaven.app.widget.WidgetViews
+import com.norhaven.app.widget.Widgets
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.Shadows.shadowOf
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** 管理中心的各个页面：Komari、通知、服务和相关设置。 */
@@ -616,11 +620,89 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         assertTrue(rule.onAllNodesWithText("数据库备份完成").fetchSemanticsNodes().isEmpty())
     }
 
+    private fun searchAll(word: String) {
+        if (model.search.keyword.isEmpty() && rule.onAllNodesWithContentDescription("搜索").fetchSemanticsNodes().isNotEmpty()) rule.onNodeWithContentDescription("搜索").performClick()
+        rule.onNode(hasSetTextAction()).performTextReplacement(word)
+        waitUntil { model.search.keyword == word && !model.search.busy }
+        settle()
+    }
+
+    private fun found() = model.search.groups.associate { it.module.name to it.hits.size }
+
+    @Test
+    fun `总览的搜索会搜全部模块`() {
+        listOf(fake.hub::addNpm, fake.hub::addSubStore, fake.hub::addRenewlet, fake.hub::addMailpit).forEach { it() }
+        start()
+        waitFor("个新验证码")
+        settle()
+        rule.onNodeWithContentDescription("搜索").performClick()
+        assertEquals("留在总览，不会跳到邮件", Tab.HOME, model.tab)
+        waitFor("搜索全部模块")
+        shot("search-empty")
+        // 每个模块里都有的词，分模块列出来。
+        searchAll("验证码")
+        val mails = found()
+        assertTrue("$mails", mails.keys.containsAll(listOf("邮件", "Mailpit")))
+        shot("search")
+        searchAll("香港")
+        assertTrue("${found()}", listOf("Komari", "通知").all { it in found() })
+        searchAll("example.com")
+        assertTrue("${found()}", model.search.groups.any { it.module.kind == "npm" && it.hits.isNotEmpty() })
+        shot("search-sites")
+        searchAll("主力")
+        assertTrue("${found()}", model.search.groups.any { it.module.kind == "substore" })
+        searchAll("备份")
+        assertTrue("${found()}", model.search.groups.any { it.module.kind == "renewlet" })
+        searchAll("没有这个词")
+        waitFor("没有找到")
+        assertTrue(model.search.groups.isEmpty())
+        tap("取消")
+        waitFor("个新验证码")
+        assertEquals("", model.search.keyword)
+        assertEquals(Tab.HOME, model.tab)
+    }
+
+    @Test
+    fun `搜索结果可以打开，也可以去模块里接着搜`() {
+        repeat(30) { fake.add("发件人 $it <a$it@many.example>", "月度账单 $it", 5000L + it, unread = false) }
+        start()
+        waitFor("个新验证码")
+        searchAll("香港 01")
+        rule.onAllNodesWithText("香港 01").onFirst().performClick()
+        waitUntil { model.hub.openNode?.name == "香港 01" }
+        rule.runOnIdle { model.hub.openNode = null }
+        settle()
+        assertEquals("关掉节点后还在搜索结果里", "香港 01", model.search.keyword)
+        searchAll("月度账单")
+        waitFor("再显示 16 项")
+        tap("再显示 16 项")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("在邮件里看全部"))
+        tap("在邮件里看全部")
+        waitUntil { model.tab == Tab.INBOX && model.mail.keyword == "月度账单" }
+        settle()
+        tap("取消")
+        waitUntil { model.mail.keyword.isEmpty() }
+    }
+
+    @Test
+    fun `一个模块搜不了时，别的照常显示`() {
+        fake.hub.addMailpit()
+        fake.hub.pit.failure = "Mailpit 连不上"
+        start()
+        waitFor("个新验证码")
+        searchAll("验证码")
+        waitFor("没有搜到这里")
+        assertTrue("${found()}", (found()["邮件"] ?: 0) > 0)
+        fake.hub.pit.failure = null
+        tap("重试")
+        waitUntil { !model.search.busy && (found()["Mailpit"] ?: 0) > 0 }
+    }
+
     @Test
     fun `桌面组件只列出添加了的模块，可以隐藏内容`() {
         shadowOf(AppWidgetManager.getInstance(app)).setRequestPinAppWidgetSupported(true)
         openPage(SettingsPage.WIDGETS, "要处理的事和四个数字 · 4×2")
-        assertEquals(listOf(WidgetKind.BOARD, WidgetKind.MAIL, WidgetKind.SERVERS), model.widgets)
+        assertEquals(listOf(WidgetKind.BOARD, WidgetKind.NOTICES, WidgetKind.MAIL, WidgetKind.CODE, WidgetKind.TREND, WidgetKind.NODE, WidgetKind.SERVERS, WidgetKind.ACTIONS), model.widgets)
         assertEquals(0, rule.onAllNodesWithText("续费").fetchSemanticsNodes().size)
         fake.hub.addRenewlet()
         rule.runOnIdle { model.hub.refreshServices() }
@@ -628,8 +710,89 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         settle()
         shot("widgets-page")
         rule.onNodeWithContentDescription("添加续费组件").assertExists()
-        rule.onNodeWithText("隐藏内容").performClick()
+        press("隐藏内容")
         waitUntil { Store(app).widgetPrivate }
+    }
+
+    /** 放一个组件到桌面上，返回它的编号。 */
+    private fun place(kind: WidgetKind) = shadowOf(AppWidgetManager.getInstance(app)).createWidget(kind.provider, R.layout.widget_wait)
+
+    @Test
+    fun `设置里改组件背景，选走势显示哪些节点`() {
+        val id = place(WidgetKind.TREND)
+        openPage(SettingsPage.WIDGETS, "已放到桌面的")
+        settle()
+        shot("widgets-skin")
+        tap("透明程度")
+        tap("40%")
+        assertEquals(Skin(clear = 40), Skin.of(Store(app).widgetSkin))
+        tap("全透明")
+        assertEquals(Skin.Back.NONE, model.widgetSkin.back)
+        assertEquals("全透明没有透明程度", 0, rule.onAllNodesWithText("透明程度").fetchSemanticsNodes().size)
+        shot("widgets-bare")
+        press("还没有选，按默认显示")
+        waitFor("按选的顺序显示")
+        settle()
+        tap("洛杉矶 01")
+        tap("香港 01")
+        shot("widgets-pick")
+        tap("上海联通")
+        tap("完成")
+        val picks = Widgets.picks(app, id)
+        assertEquals("按点的顺序", listOf("洛杉矶 01", "香港 01"), picks.map { pick -> model.hub.nodes.first { it.key == pick.key }.name })
+        assertEquals(1, picks.count { it.line.isNotEmpty() })
+        gone("完成")
+    }
+
+    @Test
+    fun `快捷操作能选脚本菜单，最多五个`() {
+        fake.hub.addMenu()
+        val id = place(WidgetKind.ACTIONS)
+        openPage(SettingsPage.WIDGETS, "已放到桌面的")
+        press("还没有选，按默认显示")
+        waitFor("按选的顺序排")
+        settle()
+        shot("widgets-actions")
+        tap("写邮件")
+        find("脚本菜单")
+        rule.onAllNodesWithText("脚本菜单").onLast().performClick()
+        tap("完成")
+        val picks = Widgets.picks(app, id)
+        assertEquals(5, picks.size)
+        assertEquals(listOf("CODE", "UNREAD", "SERVERS", "NOTICES"), picks.take(4).map { it.key })
+        assertTrue("$picks", picks.last().key.startsWith("script:") && picks.last().name.isNotEmpty())
+    }
+
+    @Test
+    fun `从组件打开节点、写邮件和脚本菜单`() {
+        fake.hub.addMenu()
+        start()
+        // 服务列表还没读到时就点开。
+        rule.runOnIdle { model.openMail("komari", "k1", "k1/n3") }
+        waitUntil { model.hub.openNode?.name == "洛杉矶 01" }
+        assertEquals(Tab.KOMARI, model.tab)
+        settle()
+        rule.runOnIdle { model.openMail(HubService.MAIL, FakeHub.MAIL, WidgetViews.WRITE) }
+        waitFor("收件人")
+        backKey()
+        settle()
+        val script = model.hub.scripts.first { it.menu }
+        rule.runOnIdle { model.openMail("script", script.id, script.name) }
+        waitUntil { model.menu.source?.id == script.id }
+        rule.runOnIdle { model.openMail("npm", "没有了", "") }
+        waitFor("已停用或移除")
+    }
+
+    @Test
+    fun `只有 Mailpit 时也能从桌面复制验证码`() {
+        fake.hub.addMailpit()
+        fake.hub.services.removeAll { it.getString("id") == FakeHub.MAIL }
+        start()
+        waitUntil { model.hub.services != null }
+        settle()
+        rule.runOnUiThread { model.run(Shortcut.CODE) }
+        waitFor("已复制")
+        assertTrue("${clipboard()}", clipboard()!!.length >= 4)
     }
 
     @Test

@@ -27,6 +27,8 @@ class Site(val kind: SiteKind, val raw: JSONObject) {
     val certificateId = raw.optInt("certificate_id")
     val accessListId = raw.optInt("access_list_id")
 
+    fun matches(word: String) = target.contains(word, true) || title.contains(word, true) || domains.any { it.contains(word, true) }
+
     /** 打开网站时使用的网址；通配域名和端口转发没有。 */
     val url = domains.firstOrNull { !it.startsWith("*") }?.takeIf { kind != SiteKind.STREAM }?.let { "${if (certificateId > 0) "https" else "http"}://$it" }
 
@@ -48,6 +50,8 @@ class Cert(val raw: JSONObject) {
     val title = raw.text("nice_name")?.ifBlank { null } ?: domains.firstOrNull() ?: "未命名证书"
     val automatic = raw.text("provider") == "letsencrypt"
     val expires: Instant? = parseTime(raw.text("expires_on"), ZoneOffset.UTC)
+
+    fun matches(word: String) = title.contains(word, true) || domains.any { it.contains(word, true) }
 
     fun daysLeft(now: Instant = Instant.now()): Long? = expires?.let { Math.floorDiv(Duration.between(now, it).seconds, 86_400L) }
 }

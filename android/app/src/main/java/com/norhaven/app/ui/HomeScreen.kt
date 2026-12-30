@@ -177,7 +177,7 @@ private fun CardNote(text: String?) = Label(text ?: "正在读取", Type.facts, 
 
 /** 一封邮件，和列表里一样，时间在第一行末尾；新验证码的时间换成复制按钮。 */
 @Composable
-private fun MailCardRow(model: AppModel, sender: String, subject: String, at: Instant?, unread: Boolean, fresh: String?, onClick: () -> Unit) {
+internal fun MailCardRow(model: AppModel, sender: String, subject: String, at: Instant?, unread: Boolean, fresh: String?, onClick: () -> Unit) {
     if (fresh != null) return CardRow(sender, subject, { Avatar(sender, 34.dp) }, onClick = onClick) {
         AppButton("复制 ${prettyCode(fresh)}", compact = true, feel = Feel.DONE, description = "复制验证码 $fresh") { model.copy(fresh, "已复制 $fresh", secret = true) }
     }

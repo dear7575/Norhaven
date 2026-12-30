@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 颜色由代码给 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
     <size android:width="7dp" android:height="7dp" />
-    <solid android:color="@color/widget_good" />
+    <solid android:color="#FFFFFF" />
 </shape>

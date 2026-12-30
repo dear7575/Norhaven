@@ -100,7 +100,7 @@ class NpmModel(private val model: AppModel, private val panel: PanelModel) {
         get() {
             val word = keyword.trim()
             return sites.orEmpty().filter { site ->
-                matches(site, filter) && (kind == null || site.kind == kind) && (word.isEmpty() || site.target.contains(word, true) || site.title.contains(word, true) || site.domains.any { it.contains(word, true) })
+                matches(site, filter) && (kind == null || site.kind == kind) && (word.isEmpty() || site.matches(word))
             }
         }
 

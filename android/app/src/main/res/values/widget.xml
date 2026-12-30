@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 桌面组件的颜色，跟随手机的深浅。 -->
+    <!-- 桌面组件的颜色，跟随手机的深浅；背景能透出壁纸，字色比 App 里的更深或更亮。 -->
     <color name="widget_card">#FFFFFF</color>
-    <color name="widget_text">#1F1F1F</color>
-    <color name="widget_text3">#6E6E6E</color>
-    <color name="widget_line">#12000000</color>
-    <color name="widget_control">#0060E2</color>
-    <color name="widget_code">#C2410C</color>
-    <color name="widget_code_back">#FFF4EE</color>
-    <color name="widget_warn">#936600</color>
-    <color name="widget_bad">#DC3F3A</color>
-    <color name="widget_good">#2FB26A</color>
+    <color name="widget_tint">#FFFFFF</color>
+    <color name="widget_text">#1B1F24</color>
+    <color name="widget_text3">#4E565F</color>
+    <color name="widget_line">#1A000000</color>
+    <color name="widget_control">#0059D6</color>
+    <color name="widget_code">#A8380A</color>
+    <color name="widget_code_back">#FFF0E6</color>
+    <color name="widget_warn">#7A5200</color>
+    <color name="widget_amber">#B87A00</color>
+    <color name="widget_bad">#BA2D28</color>
+    <color name="widget_good">#1C8A4C</color>
+    <color name="widget_edge">#D9FFFFFF</color>
+    <color name="widget_sheen">#59FFFFFF</color>
     <dimen name="widget_radius">22dp</dimen>
 </resources>
