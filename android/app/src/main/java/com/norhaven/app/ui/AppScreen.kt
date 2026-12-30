@@ -349,6 +349,9 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
     if (switching) ModuleSheet(model) { switching = false }
     hub.opened?.let { NoticeSheet(model, it) { hub.opened = null } }
     hub.source(model.levelOf)?.let { LevelSheet(model, it) { model.levelOf = null } }
+
+    val covered = searching || creating != null || managing || switching || reading || setting || node != null || script != null || panel || hub.opened != null || model.levelOf != null
+    UpdatePrompt(model, clear = !covered, about = model.settings == SettingsPage.ABOUT && !reading)
 }
 
 /** 加号按当前页面新增对应的内容，在设置页时与第一个页面相同；没有可新增的页面返回 null。 */

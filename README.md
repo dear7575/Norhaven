@@ -79,6 +79,9 @@ docker compose up -d
 - 列表右上方的按钮用来筛选和排序，按钮上写着现在的范围；筛选后变成蓝色，点叉恢复全部。
 - 邮件、通知和 Duck 地址这类列表，短滑露出按钮，滑过半行松手直接执行删除。删除后底部倒数 5 秒，点“撤销”就放回来；倒数结束、再删下一个或离开 App 时才真正删除。站点、订阅、账号和清空等影响较大的操作仍然先确认。
 - 点左上角的图标进入 App 的设置：模块、通知、外观、桌面图标、指纹解锁和退出登录。“设置 → 模块”还可以调整顺序，选择打开 App 时先显示哪一个。
+- 有新版本时，打开 App 会提醒，也可以在“设置 → 关于”里检查、下载和安装。版本和安装包由 Norhaven 服务器从 GitHub 取来，手机不用连 GitHub；服务器连不上时，在“网络代理”里设置代理。
+  - 安装由系统完成，每次都要确认；第一次还要允许 Norhaven 安装应用。登录和设置会保留。
+  - 服务器镜像不能在 App 里更新，版本较旧时“关于”里会提示。
 - 桌面组件有总览、邮件、服务器和续费四种，在“设置 → 桌面组件”里添加，或长按桌面空白处从组件列表里添加。
   - 收到推送、离开 App 时更新，另外每半小时更新一次；点总览右上角可以马上刷新。连不上服务器时保留原来的数字并写明上次更新的时间。
   - 邮件组件可以直接复制一小时内的验证码。不想让别人看到时打开“隐藏内容”，邮件和续费就只显示数量；开了指纹解锁时默认隐藏。
@@ -131,7 +134,7 @@ cd android
 ./gradlew testDebugUnitTest assembleRelease
 ```
 
-合并到 `main` 且改动了 `android/` 时，GitHub 会自动构建，并把新版本的安装包放到 [Releases](https://github.com/dear7575/Norhaven/releases)。
+合并到 `main` 且改动了 `android/` 时，GitHub 会自动构建，并把新版本的安装包放到 [Releases](https://github.com/dear7575/Norhaven/releases)。发布前先在 [CHANGELOG.md](CHANGELOG.md) 里写好这个版本的更新说明，发布页和 App 都显示它。
 
 自己构建时，安装包在 `android/app/build/outputs/apk/release/`。默认使用本机调试签名；正式签名通过环境变量 `NORHAVEN_KEYSTORE`、`NORHAVEN_KEYSTORE_PASSWORD`、`NORHAVEN_KEY_ALIAS`、`NORHAVEN_KEY_PASSWORD` 提供。换签名后需要先卸载旧版才能安装。
 
@@ -153,6 +156,8 @@ cd android
 GET    /health
 GET    /health/sync
 GET    /api/server                      # 名称和版本，App 用来确认连对了服务器
+GET    /api/app/releases                # App 发布过的版本和更新内容
+GET    /api/app/releases/{版本}/apk     # 转发安装包
 
 GET    /api/hub/overview                # 已接入的模块和它们的状态
 GET    /api/hub/services

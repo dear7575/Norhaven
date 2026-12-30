@@ -26,6 +26,16 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
     var password = PASSWORD
     var events = ""
 
+    /** 发布过的 App 版本，新的在前；为空表示服务器还不会查。[apk] 是实际给出的安装包。 */
+    var releases: List<JSONObject>? = emptyList()
+    var releaseError: String? = null
+    var serverVersion = BuildConfig.VERSION_NAME
+    var slowApk = false
+    var apk = ByteArray(300_000) { (it % 251).toByte() }
+
+    fun release(version: String, vararg notes: String): JSONObject = JSONObject().put("version", version).put("publishedAt", now.minus(3, ChronoUnit.HOURS).toString())
+        .put("size", apk.size).put("sha256", java.security.MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }).put("notes", JSONArray(notes.toList()))
+
     /** 已登记的推送设备，以及服务器发送测试推送时的行为。 */
     val pushDevices = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
     var pushError: String? = null
@@ -267,6 +277,8 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         hub.answer(route, body ?: JSONObject(), raw, ::query)?.let { return json(it, it.optInt("status", 200)) }
         return when {
             route == "GET /api/server" && product != null -> json(JSONObject().put("name", product).put("version", "3.0.0"))
+            route == "GET /api/app/releases" && releases != null -> json(JSONObject().put("server", serverVersion).put("items", JSONArray(releases)).put("error", releaseError ?: JSONObject.NULL))
+            path.startsWith("/api/app/releases/") -> MockResponse.Builder().addHeader("content-type", "application/vnd.android.package-archive").body(Buffer().write(apk)).apply { if (slowApk) throttleBody(60_000, 700, TimeUnit.MILLISECONDS) }.build()
             route == "GET /api/system/network-settings" -> json(ownNetwork)
             route == "PUT /api/system/network-settings" -> merge(ownNetwork, body!!)
             route == "GET /api/telegram/settings" -> json(ownTelegram)

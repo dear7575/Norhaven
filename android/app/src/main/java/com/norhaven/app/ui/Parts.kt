@@ -657,10 +657,10 @@ fun PageFrame(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, 
 
 val BAR_HEIGHT = 54.dp
 
-/** 底部弹出的面板：左上角关闭，标题居中。 */
+/** 底部弹出的面板：左上角关闭，标题居中；[title] 为空时由内容自己写标题。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(
+fun Sheet(title: String?, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -672,7 +672,7 @@ fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope
     },
 ) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 11.dp), Alignment.Center) {
+        if (title != null) Box(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 11.dp), Alignment.Center) {
             val press = rememberPress(0.92f)
             Box(Modifier.align(Alignment.CenterStart).size(40.dp).tap(press, shade = false, onClick = onDismiss), Alignment.Center) {
                 Box(press.shrink.size(30.dp).clip(CircleShape).background(if (palette.dark) palette.field else Color(0x0E000000)), Alignment.Center) { Glyph(Glyph.Close, 14.dp, "关闭", palette.text2) }

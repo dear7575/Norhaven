@@ -136,17 +136,8 @@ fun SettingsScreen(
                 }
             }
             SettingsPage.LOG -> LogPage(model, back)
-            SettingsPage.ABOUT -> PageFrame("关于", back) {
-                block(28.dp) {
-                    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
-                        BrandMark(72.dp)
-                        Label("Norhaven", Type.title.copy(fontSize = 18.sp), Modifier.padding(top = 8.dp))
-                        Label("版本 ${BuildConfig.VERSION_NAME}", Type.facts, color = palette.text3)
-                        Label("作者：北港不夏", Type.facts, color = palette.text3)
-                    }
-                }
-                block { Group { OpenRow("项目主页", Glyph.Code, "https://github.com/dear7575/Norhaven") } }
-            }
+            SettingsPage.ABOUT -> AboutPage(model, back)
+            SettingsPage.RELEASES -> ReleasesPage(model, back)
         }
     }
 }
@@ -168,7 +159,7 @@ private fun SettingsLayer(model: AppModel, pages: List<SettingsPage>, depth: Int
 private fun MainPage(model: AppModel, system: SystemState, theme: String, notify: Boolean, keepConnected: Boolean, fingerprint: Boolean, push: PushState, onBack: () -> Unit) {
     var leaving by remember { mutableStateOf(false) }
     PageFrame("设置", onBack) {
-        block(14.dp) { AppCard { model.openSettings(SettingsPage.ABOUT) } }
+        block(14.dp) { AppCard(model.update.latest != null) { model.openSettings(SettingsPage.ABOUT) } }
         // 图标上有红点时，进来先看到是哪一项。
         val blocked = notify && !system.notificationsAllowed
         val broken = notify && !keepConnected && push.error != null
@@ -243,13 +234,14 @@ internal fun LazyListScope.block(top: Dp = 20.dp, content: @Composable () -> Uni
 
 /** 设置最上面的 App 自己，点一下看版本和项目主页。 */
 @Composable
-private fun AppCard(onClick: () -> Unit) = Card(Modifier.tap(onClick = onClick), 16.dp, PaddingValues(14.dp)) {
+private fun AppCard(newer: Boolean, onClick: () -> Unit) = Card(Modifier.tap(onClick = onClick), 16.dp, PaddingValues(14.dp)) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         BrandMark(54.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Label("Norhaven", Type.title.copy(fontSize = 18.sp))
             Label("版本 ${BuildConfig.VERSION_NAME}", Type.value.digits, color = palette.text3)
         }
+        if (newer) Label("有新版本", Type.value, color = palette.control)
         Glyph(Glyph.Forward, 16.dp, tint = palette.faint)
     }
 }

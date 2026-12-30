@@ -155,5 +155,8 @@ jobs:
             echo "::notice::$tag 已经发布过，要发布新安装包请先升级版本号"
             exit 0
           fi
+          # 更新说明取自 CHANGELOG.md 里这个版本的一段，App 里也显示它；没有写时用合并请求的标题。
+          awk -v head="## $version" '$0 == head {on = 1; next} /^## /{on = 0} on' CHANGELOG.md > notes.md
+          if grep -q '^- ' notes.md; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
           mv "$(find apk -name '*.apk' | head -1)" "Norhaven-$version.apk"
-          gh release create "$tag" "Norhaven-$version.apk" --target "$GITHUB_SHA" --title "Norhaven $version" --generate-notes
+          gh release create "$tag" "Norhaven-$version.apk" --target "$GITHUB_SHA" --title "Norhaven $version" "${notes[@]}"
