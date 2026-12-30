@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 
-/** 检查、下载和安装 App 的新版本。版本信息和安装包都从 Norhaven 服务器取，手机不用连 GitHub。 */
+/** 检查、下载和安装 App 的新版本。版本信息由 Norhaven 服务器查好，安装包由手机直接从 GitHub 下载。 */
 class UpdateModel(private val model: AppModel, private val scope: CoroutineScope) {
     private val folder = File(model.getApplication<android.app.Application>().cacheDir, FOLDER)
 
@@ -42,6 +42,10 @@ class UpdateModel(private val model: AppModel, private val scope: CoroutineScope
 
     /** 没有下载完的原因。 */
     var problem by mutableStateOf<String?>(null)
+        private set
+
+    /** 直接下载没有成功或被取消，可以改从服务器下载。 */
+    var canRelay by mutableStateOf(false)
         private set
 
     /** 下载好、核对过的安装包。 */
@@ -115,7 +119,8 @@ class UpdateModel(private val model: AppModel, private val scope: CoroutineScope
         model.store.updateRemind = on
     }
 
-    fun start() {
+    /** 开始下载，已经下载好时直接安装；[relay] 表示从 Norhaven 服务器下载。 */
+    fun start(relay: Boolean = false) {
         val release = latest ?: return
         val api = model.api() ?: return
         asking = null
@@ -123,15 +128,17 @@ class UpdateModel(private val model: AppModel, private val scope: CoroutineScope
         if (received != null) return
         problem = null
         received = 0
+        canRelay = true
         download = scope.launch {
             val part = File(folder, "${release.version}.part")
             try {
                 folder.mkdirs()
-                api.downloadRelease(release, part) { received = it }
+                api.downloadRelease(release, part, relay) { received = it }
                 val target = File(folder, name(release))
                 if (!part.renameTo(target)) throw IOException("没有空间保存安装包")
                 ready = target
                 offering = true
+                canRelay = false
             } catch (error: IOException) {
                 problem = model.failure(error)
             } finally {
@@ -174,6 +181,7 @@ class UpdateModel(private val model: AppModel, private val scope: CoroutineScope
         asking = null
         offering = false
         problem = null
+        canRelay = false
         ready = null
     }
 

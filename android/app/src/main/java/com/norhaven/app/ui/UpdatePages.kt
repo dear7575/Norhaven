@@ -140,7 +140,8 @@ private fun NewVersion(update: UpdateModel, release: AppRelease) = Card(padding 
         } else {
             Notes(release)
             update.problem?.let { Label("没有下载完：$it", Type.facts, color = palette.danger, lines = 4) }
-            AppButton(if (update.ready != null) "安装" else if (update.problem != null) "重新下载" else "更新", Modifier.fillMaxWidth(), onClick = update::start)
+            AppButton(if (update.ready != null) "安装" else if (update.problem != null) "重新下载" else "更新", Modifier.fillMaxWidth()) { update.start() }
+            if (update.canRelay && update.ready == null) AppButton("从服务器下载", Modifier.fillMaxWidth(), ButtonKind.SUBTLE) { update.start(relay = true) }
         }
     }
 }

@@ -67,16 +67,24 @@ class Api(private val session: Session, private val kept: Kept? = null) {
     /** App 发布过的版本；[fresh] 让服务器重新去查一次。 */
     suspend fun releases(fresh: Boolean): ReleaseList = call("GET", "/api/app/releases", mapOf("fresh" to if (fresh) "true" else null)) { it.toReleaseList() }
 
-    /** 下载安装包到 [target]，[onProgress] 得到已下载的字节数；大小或校验码不对时抛出异常。 */
-    suspend fun downloadRelease(release: AppRelease, target: File, onProgress: (Long) -> Unit) = onIo {
+    /**
+     * 下载安装包到 [target]，[onProgress] 得到已下载的字节数；大小或校验码不对时抛出异常。
+     * 平时由手机直接从 GitHub 下载；[relay] 表示改由 Norhaven 服务器转发，给连不上 GitHub 的手机用。
+     */
+    suspend fun downloadRelease(release: AppRelease, target: File, relay: Boolean, onProgress: (Long) -> Unit) = onIo {
         val digest = MessageDigest.getInstance("SHA-256")
         var done = 0L
-        execute(slow.newCall(request("GET", url("/api/app/releases/${segment(release.version)}/apk")))).use { response ->
+        val opened = if (relay) execute(slow.newCall(request("GET", url("/api/app/releases/${segment(release.version)}/apk")))) else openGitHub(release.version)
+        opened.use { response ->
             val source = response.body.byteStream()
             val buffer = ByteArray(64 * 1024)
             target.outputStream().use { out ->
                 while (true) {
-                    val count = source.read(buffer)
+                    val count = try {
+                        source.read(buffer)
+                    } catch (_: IOException) {
+                        throw ApiException(0, "下载中断了，请检查网络")
+                    }
                     if (count < 0) break
                     done += count
                     if (done > release.size) break
@@ -87,6 +95,19 @@ class Api(private val session: Session, private val kept: Kept? = null) {
             }
         }
         if (done != release.size || digest.digest().joinToString("") { "%02x".format(it) } != release.sha256) throw ApiException(0, "安装包不完整，请重新下载")
+    }
+
+    /** 打开 GitHub 发布页上的安装包。这个请求不带登录信息。 */
+    private fun openGitHub(version: String): Response {
+        val address = "$releasePage/download/v${segment(version)}/Norhaven-${segment(version)}.apk"
+        val response = try {
+            github.newCall(Request.Builder().url(address).build()).execute()
+        } catch (_: IOException) {
+            throw ApiException(0, "手机连不上 GitHub")
+        }
+        if (response.isSuccessful) return response
+        response.close()
+        throw ApiException(0, "GitHub 没有返回安装包（${response.code}）")
     }
 
     // ---------- 服务器设置 ----------
@@ -348,6 +369,12 @@ class Api(private val session: Session, private val kept: Kept? = null) {
 
         // 服务器每 50 秒发一次心跳，两次都没收到就视为连接已断。
         private val stream = base.newBuilder().readTimeout(110, TimeUnit.SECONDS).build()
+
+        // GitHub 会跳转到存放文件的地址，这里要跟着走，但不接受从 https 跳到 http。
+        private val github = base.newBuilder().followRedirects(true).followSslRedirects(false).readTimeout(30, TimeUnit.SECONDS).build()
+
+        /** 发布页的地址，测试时换成模拟的。 */
+        internal var releasePage = "https://github.com/dear7575/Norhaven/releases"
 
         private suspend fun <T> onIo(block: () -> T): T = try {
             runInterruptible(Dispatchers.IO, block)
