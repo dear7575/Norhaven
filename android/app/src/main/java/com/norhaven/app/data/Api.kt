@@ -23,12 +23,18 @@ import java.security.MessageDigest
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 
-data class Session(val baseUrl: String, val password: String) {
+/** 登录信息：[token] 是这台手机自己的；从旧版升级上来、还没换成 Token 时用 [password]。 */
+data class Session(val baseUrl: String, val password: String, val token: String = "") {
     val host get() = baseUrl.toHttpUrlOrNull()?.host ?: baseUrl
 }
 
 /** 服务器返回的错误，[message] 可直接显示给用户。 */
-class ApiException(val code: Int, message: String) : IOException(message)
+class ApiException(val code: Int, message: String) : IOException(message) {
+    /** 地址能打开，但后面的 Norhaven 没有运行，由前面的反向代理回答。 */
+    val down get() = code in 502..504 && message == serverError(code)
+}
+
+private fun serverError(code: Int) = "服务器返回错误（$code）"
 
 /**
  * 整理用户输入的服务器地址，只保留协议、域名和端口。
@@ -41,7 +47,8 @@ fun normalizeServer(input: String, allowHttp: Boolean): String? {
     return HttpUrl.Builder().scheme(url.scheme).host(url.host).port(url.port).build().toString().trimEnd('/')
 }
 
-class Api(private val session: Session) {
+/** [kept] 不为空时，连不上服务器就用上次读到的内容。 */
+class Api(private val session: Session, private val kept: Kept? = null) {
 
     /** 登录前确认地址后面是 Norhaven 服务器，密码也正确。 */
     suspend fun check() {
@@ -101,7 +108,7 @@ class Api(private val session: Session) {
 
     /** 接入的服务和它们的节点。 */
     suspend fun hubOverview(): Overview = call("GET", "/api/hub/overview") { body ->
-        Overview(body.getJSONArray("items").mapObjects { it.toHubService() }, body.optBoolean("encryption"))
+        Overview(body.getJSONArray("items").mapObjects { it.toHubService() }, body.optBoolean("encryption"), body.objects("alerts").mapNotNull { it.toFiring() })
     }
 
     /** 用账号或密钥登录服务；[id] 不为空时重新登录已有的服务。 */
@@ -236,8 +243,11 @@ class Api(private val session: Session) {
     }
 
     /** 下载邮件里的附件。 */
-    suspend fun downloadFile(service: String, mail: String, file: String, target: OutputStream) = onIo {
-        execute(slow.newCall(request("GET", url("/api/hub/services/${segment(service)}/files/${segment(mail)}/${segment(file)}")))).use { it.body.byteStream().copyTo(target) }
+    suspend fun downloadFile(service: String, mail: String, file: String, target: OutputStream) = download("/api/hub/services/${segment(service)}/files/${segment(mail)}/${segment(file)}", target)
+
+    /** 把 [path] 的内容写进 [target]。 */
+    internal suspend fun download(path: String, target: OutputStream) = onIo {
+        execute(slow.newCall(request("GET", url(path)))).use { it.body.byteStream().copyTo(target) }
         Unit
     }
 
@@ -263,24 +273,39 @@ class Api(private val session: Session) {
         }
     }
 
-    private suspend fun <T> call(
+    internal suspend fun <T> call(
         method: String,
         path: String,
         query: Map<String, String?> = emptyMap(),
         body: Any? = null,
         client: OkHttpClient = slow,
         parse: (JSONObject) -> T,
-    ): T = onIo {
-        read(client, request(method, url(path) { query.forEach { (key, value) -> if (value != null) addQueryParameter(key, value) } }, body), parse)
-    }
-
-    private fun <T> read(client: OkHttpClient, request: Request, parse: (JSONObject) -> T): T = execute(client.newCall(request)).use { response ->
-        try {
-            parse(JSONObject(response.body.string()))
-        } catch (_: JSONException) {
-            throw ApiException(response.code, NOT_NORHAVEN)
+    ): T {
+        val old = kept.takeIf { method == "GET" }
+        return try {
+            onIo {
+                val request = request(method, url(path) { query.forEach { (key, value) -> if (value != null) addQueryParameter(key, value) } }, body)
+                val text = execute(client.newCall(request)).use { it.body.string() }
+                read(text, parse).also { old?.put(path, query, text) }
+            }
+        } catch (error: IOException) {
+            if (error is ApiException) {
+                if (error.code >= 500 && !error.down) Problems.add("服务器出错（${error.code}）", "${method} ${plain(path)}\n${Problems.clean(error.message.orEmpty())}")
+                if (!error.down) throw error
+            }
+            read(old?.let { onIo { it.take(path, query) } } ?: throw error, parse)
         }
     }
+
+    private fun <T> read(text: String, parse: (JSONObject) -> T): T = try {
+        parse(JSONObject(text))
+    } catch (error: JSONException) {
+        Problems.add("读取失败", Problems.trace(error))
+        throw ApiException(200, NOT_NORHAVEN)
+    }
+
+    /** 去掉路径里的编号，只留下是哪个接口。 */
+    private fun plain(path: String) = path.split('/').joinToString("/") { part -> if (part.any(Char::isDigit) || part.length > 24) "…" else part }
 
     private fun url(path: String, block: HttpUrl.Builder.() -> Unit = {}): HttpUrl =
         (session.baseUrl + path).toHttpUrlOrNull()?.newBuilder()?.apply(block)?.build()
@@ -288,7 +313,7 @@ class Api(private val session: Session) {
 
     private fun request(method: String, url: HttpUrl, body: Any? = null): Request = Request.Builder()
         .url(url)
-        .header("x-admin-password", session.password)
+        .run { if (session.token.isNotEmpty()) header("x-device-token", session.token) else header("x-admin-password", session.password) }
         .method(method, (body ?: if (method == "POST") JSONObject() else null)?.toString()?.toRequestBody(JSON))
         .build()
 
@@ -299,11 +324,12 @@ class Api(private val session: Session) {
             val body = runCatching { JSONObject(it.body.string()) }.getOrNull()
             val detail = body?.opt("error") as? String
             throw ApiException(it.code, when {
-                it.code == 401 -> "密码不正确"
+                // 手机被退出时，服务器会说明原因。
+                it.code == 401 -> detail?.takeIf { text -> text.any { one -> one.code > 0x2E80 } } ?: "密码不正确"
                 it.code == 503 && detail == "backend unavailable" -> "服务器正在启动或暂时不可用，请稍后再试"
                 it.code == 422 || detail == "invalid input" -> invalid((body?.optJSONArray("detail") ?: body?.optJSONArray("details"))?.optJSONObject(0))
                 !detail.isNullOrBlank() -> detail
-                else -> "服务器返回错误（${it.code}）"
+                else -> serverError(it.code)
             })
         }
     }
@@ -350,10 +376,15 @@ private fun invalid(detail: JSONObject?): String {
 /** 解析各个服务返回的内容；服务升级后格式变了时，按读取失败处理，不能让 App 退出。 */
 inline fun <T> parsing(block: () -> T): T = try {
     block()
-} catch (_: JSONException) {
-    throw ApiException(0, UNREADABLE)
-} catch (_: ClassCastException) {
-    throw ApiException(0, UNREADABLE)
+} catch (error: JSONException) {
+    throw unreadable(error)
+} catch (error: ClassCastException) {
+    throw unreadable(error)
+}
+
+fun unreadable(error: Exception): ApiException {
+    Problems.add("读取失败", Problems.trace(error))
+    return ApiException(0, UNREADABLE)
 }
 
 const val UNREADABLE = "返回的内容无法识别，可能是版本有变化"

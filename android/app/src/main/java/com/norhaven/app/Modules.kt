@@ -16,6 +16,7 @@ enum class Tab(val kind: String, val label: String) {
     SITES("npm", "站点"), CERTS("npm", "证书"), ACCESS("npm", "访问控制"), NPM_SET("npm", "设置"),
     SUBS("substore", "订阅"), FILES("substore", "文件"), SHARES("substore", "分享"), SYNC("substore", "同步"), STORE_SET("substore", "设置"),
     RENEWALS("renewlet", "续费"), CALENDAR("renewlet", "日历"), STATS("renewlet", "统计"), RENEW_SET("renewlet", "设置"),
+    WATCHED("sites", "网址"), WATCHED_SET("sites", "设置"),
     ;
 
     /** 属于用账号接入的服务，内容要从那个服务读取。 */
@@ -108,6 +109,7 @@ data class BoardCard(val key: String, val name: String, val note: String, val mo
             "npm" to Kind(0, emptyList(), "站点和证书数量"),
             "substore" to Kind(3, listOf(1, 2, 3, 5), "# 条订阅的流量"),
             "renewlet" to Kind(2, listOf(1, 2, 3, 5), "最近要付的 # 项"),
+            "sites" to Kind(2, listOf(0, 1, 2, 3, 5), "可用率和 # 个网址", "可用率和响应时间"),
             Module.SCRIPT to Kind(1, emptyList(), "最近的通知和菜单"),
         )
 

@@ -29,6 +29,14 @@ class FakeHub(private val now: Instant) {
     val renewlet = FakeRenewlet()
     val komari = FakeKomari(now, nodes)
     val pit = FakeMailpit(now)
+    val watched = FakeSites(now)
+
+    /** 正在发生的告警。 */
+    val alerts = CopyOnWriteArrayList<JSONObject>()
+
+    fun fire(node: String, metric: String, value: Int?, seconds: Long) {
+        alerts += JSONObject().put("service", "k1").put("node", node).put("name", nodes.first { it.getString("id") == node }.getString("name")).put("metric", metric).put("value", value ?: JSONObject.NULL).put("seconds", seconds)
+    }
     val actions = CopyOnWriteArrayList<JSONObject>()
 
     /** 服务器能否保存账号登录信息。 */
@@ -66,6 +74,11 @@ class FakeHub(private val now: Instant) {
         services += JSONObject("""{"id":"r1","kind":"renewlet","name":"Renewlet","baseUrl":"https://renew.example.com","hasSecret":true,"account":"me@example.com","method":"account","shareUrl":"https://renew.example.com"}""")
     }
 
+    fun addSites() {
+        services += JSONObject("""{"id":"w1","kind":"sites","name":"网址监测","baseUrl":"","hasSecret":false,"account":"","method":"open"}""")
+        source("svc-w1", "sites", "网址监测", "ring", null, 60)
+    }
+
     fun addMailpit() {
         services += JSONObject("""{"id":"p1","kind":"mailpit","name":"Mailpit","baseUrl":"http://mailpit:8025","hasSecret":true,"account":"","method":"open"}""")
         source("svc-p1", "mailpit", "Mailpit", "ring", null, 60)
@@ -98,6 +111,10 @@ class FakeHub(private val now: Instant) {
             if (services.none { it.getString("id") == MAIL }) addMail()
             return JSONObject().put("service", overview(services.first { it.getString("id") == MAIL }.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))))
         }
+        if (body.getString("kind") == "sites") {
+            if (services.none { it.getString("kind") == "sites" }) addSites()
+            return JSONObject().put("service", overview(services.first { it.getString("kind") == "sites" }))
+        }
         if (body.getString("password") == "wrong") return error(if (body.getString("kind") == "komari") "用户名或密码不正确" else "邮箱或密码不正确")
         waiting = body.getString("kind")
         if (body.getString("password") == "need-code") return JSONObject().put("ticket", "t1").put("seconds", 300).put("recovery", false)
@@ -123,6 +140,11 @@ class FakeHub(private val now: Instant) {
             else -> item.put("error", JSONObject.NULL).put("state", "ok").put("summary", "4 封未读").put("issues", mailIssues)
         }
         if (service.getString("kind") == "substore") return item.put("state", "ok").put("summary", "${store.rows("subs").size} 条订阅 · ${store.rows("collections").size} 个组合").put("issues", store.issues())
+        if (service.getString("kind") == "sites") {
+            val down = watched.items.filter { it.getBoolean("enabled") && it.getString("state") == "down" }
+            return item.put("state", "ok").put("summary", "${watched.items.size - down.size} 个能打开 · ${down.size} 个打不开")
+                .put("issues", JSONArray(down.map { JSONObject().put("key", "site:${it.getString("id")}").put("title", "${it.getString("name")} 打不开").put("detail", it.getString("error")).put("target", "sites/${it.getString("id")}") }))
+        }
         if (service.getString("kind") == "mailpit") return item.put("state", "ok").put("summary", pit.summary).put("counts", pit.counts)
         if (service.getString("kind") == "renewlet") {
             item.put("state", "ok").put("summary", "6 项使用中 · 30 天内 5 项要付").put("issues", renewlet.issues())
@@ -224,6 +246,7 @@ class FakeHub(private val now: Instant) {
             "npm" -> npm.answer(method, path, body, query)
             "renewlet" -> renewlet.answer(method, path, body, query)
             "mailpit" -> pit.answer(method, path, body, query)
+            "sites" -> watched.answer(method, path, body)
             else -> store.answer(method, path, if (raw.startsWith("[")) JSONArray(raw) else body, query)
         }
 
@@ -234,7 +257,7 @@ class FakeHub(private val now: Instant) {
         val part = path.split('/')
         val ok = JSONObject().put("success", true)
         return when {
-            route == "GET /api/hub/overview" -> items(services.map(::overview)).put("encryption", encryption)
+            route == "GET /api/hub/overview" -> items(services.map(::overview)).put("encryption", encryption).put("alerts", JSONArray(alerts))
             route == "POST /api/hub/services/login" -> login(body)
             path.startsWith("/api/hub/services/login/") -> if (body.getString("code") == "123456") entered(JSONObject()) else error("验证码不正确")
             path.startsWith("/api/hub/jobs/") -> JSONObject().put("data", npm.jobs.getValue(part[4]))

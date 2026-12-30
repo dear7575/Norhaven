@@ -66,7 +66,7 @@ abstract class ScreenCase(private val theme: String) {
     }
 
     protected fun start(signedIn: Boolean = true) {
-        if (signedIn) Store(app).saveSession(Session(fake.url, FakeServer.PASSWORD))
+        if (signedIn) Store(app).saveSession(Session(fake.url, "", FakeOwn.TOKEN))
         model = AppModel(app)
         rule.setContent {
             ClawTheme(theme == "dark") { AppScreen(model, system, theme, {}, {}, { _, done -> done() }, { model.chooseIcon(it) }, {}, {}, {}) }

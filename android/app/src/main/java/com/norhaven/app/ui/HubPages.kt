@@ -64,9 +64,9 @@ internal fun TileRow(title: String, note: String, tile: @Composable () -> Unit, 
 // ---------- 脚本 ----------
 
 @Composable
-internal fun NameSheet(title: String, value: String, action: String, onDismiss: () -> Unit, onSave: suspend (String) -> String?) = FormSheet(title, onDismiss) { busy ->
+internal fun NameSheet(title: String, value: String, action: String, onDismiss: () -> Unit, hint: String = "例如 SSH 登录提醒", onSave: suspend (String) -> String?) = FormSheet(title, onDismiss) { busy ->
     var name by rememberSaveable { mutableStateOf(value) }
-    FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 SSH 登录提醒") }
+    FieldGroup("名称") { Field(name, { name = it.take(40) }, hint) }
     SubmitButton(action, enabled = name.isNotBlank(), busy = busy, onDone = onDismiss) { onSave(name) }
 }
 
@@ -135,7 +135,7 @@ private fun SourceGroups(model: AppModel, source: NoticeSource) {
 
 /** 只读的一项内容，点一下复制。 */
 @Composable
-private fun CopyField(title: String, text: String, onCopy: () -> Unit) = FieldGroup(title) {
+internal fun CopyField(title: String, text: String, lines: Int = 2, onCopy: () -> Unit) = FieldGroup(title) {
     val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(palette.field).border(0.5.dp, palette.line, shape)
@@ -143,7 +143,7 @@ private fun CopyField(title: String, text: String, onCopy: () -> Unit) = FieldGr
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Label(text, Type.value.digits, Modifier.weight(1f), lines = 2)
+        Label(text, Type.value.digits, Modifier.weight(1f).padding(vertical = 8.dp), lines = lines)
         Glyph(Glyph.Copy, 17.dp, "复制$title", palette.text3)
     }
 }

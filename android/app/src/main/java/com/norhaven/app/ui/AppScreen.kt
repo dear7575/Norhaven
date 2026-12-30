@@ -96,6 +96,7 @@ import com.norhaven.app.Module
 import com.norhaven.app.SettingsPage
 import com.norhaven.app.Tab
 import com.norhaven.app.data.Mail
+import com.norhaven.app.data.plain
 import com.norhaven.app.data.StoreKind
 import com.norhaven.app.data.prettyCode
 import com.norhaven.app.data.shortTime
@@ -222,6 +223,7 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
         model.panel.npm.keyword = ""
         model.panel.store.keyword = ""
         model.panel.renewlet.keyword = ""
+        model.panel.monitor.keyword = ""
         model.panel.mailpit.run {
             show(view.copy(keyword = ""))
             addressKeyword = ""
@@ -372,9 +374,16 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
     if (managing) InboxMenu(model) { managing = false }
     if (switching) ModuleSheet(model) { switching = false }
     hub.opened?.let { NoticeSheet(model, it) { hub.opened = null } }
+    hub.pressing?.let { (notice, button) ->
+        ConfirmDialog("${button.plain}？", notice.title, button.plain, { hub.pressing = null }) {
+            hub.pressing = null
+            model.menu.open(notice, button)
+            null
+        }
+    }
     hub.source(model.levelOf)?.let { LevelSheet(model, it) { model.levelOf = null } }
 
-    val covered = searching || creating != null || managing || switching || reading || setting || node != null || script != null || panel || hub.opened != null || model.levelOf != null
+    val covered = searching || creating != null || managing || switching || reading || setting || node != null || script != null || panel || hub.opened != null || hub.pressing != null || model.levelOf != null
     UpdatePrompt(model, clear = !covered, about = model.settings == SettingsPage.ABOUT && !reading)
 }
 
@@ -393,6 +402,7 @@ private fun createAction(model: AppModel, tab: Tab, open: (Creating) -> Unit): P
         Tab.CERTS -> page("新增证书", "new-certificate")
         Tab.ACCESS -> page("新增访问控制", "access-lists", "new")
         Tab.SUBS -> sheet("新增订阅", Creating.SUB)
+        Tab.WATCHED -> page("添加网址", "new")
         Tab.FILES -> page("新增文件", "edit", "file/")
         Tab.SYNC -> page("新增同步任务", "edit-task")
         // 只读 Token 不能新增。
@@ -453,6 +463,7 @@ private fun TopBar(model: AppModel, system: SystemState, onSwitch: () -> Unit, o
             Tab.SUBS -> store.items != null
             Tab.FILES -> store.of(StoreKind.FILE).size > 1
             Tab.RENEWALS -> model.panel.renewlet.home?.items.orEmpty().isNotEmpty()
+            Tab.WATCHED -> model.panel.monitor.home?.items.orEmpty().size > 1
             else -> false
         }
         if (search) RoundButton(Glyph.Search, "搜索", onClick = onSearch)
@@ -483,6 +494,7 @@ private fun SearchBar(model: AppModel, onStop: () -> Unit, onMore: () -> Unit) =
         Tab.NOTICES -> Triple(hub.keyword, hub::search, "搜索标题或内容")
         Tab.SITES -> Triple(panel.npm.keyword, { text: String -> panel.npm.keyword = text }, "搜索域名或转发地址")
         Tab.RENEWALS -> Triple(panel.renewlet.keyword, { text: String -> panel.renewlet.keyword = text }, "搜索名称、备注或标签")
+        Tab.WATCHED -> Triple(panel.monitor.keyword, { text: String -> panel.monitor.keyword = text }, "搜索名称或网址")
         Tab.SUBS, Tab.FILES -> Triple(panel.store.keyword, { text: String -> panel.store.keyword = text }, "搜索名称")
         else -> Triple(hub.nodeKeyword, { text: String -> hub.nodeKeyword = text }, "搜索名称、地区或分组")
     }

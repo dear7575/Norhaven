@@ -2,6 +2,7 @@ package com.norhaven.app
 
 import android.app.Application
 import android.content.ContentValues
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.runtime.getValue
@@ -12,18 +13,29 @@ import androidx.lifecycle.viewModelScope
 import com.norhaven.app.data.Api
 import com.norhaven.app.data.ApiException
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.Kept
 import com.norhaven.app.data.MailApi
 import com.norhaven.app.data.NetworkSettings
 import com.norhaven.app.data.Node
 import com.norhaven.app.data.NoticeLevel
 import com.norhaven.app.data.NoticeSource
+import com.norhaven.app.data.Overview
+import com.norhaven.app.data.Phone
+import com.norhaven.app.data.Phones
+import com.norhaven.app.data.Problems
 import com.norhaven.app.data.PushDevice
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
 import com.norhaven.app.data.TelegramSettings
+import com.norhaven.app.data.addPhone
 import com.norhaven.app.data.normalizeServer
 import com.norhaven.app.data.parsing
+import com.norhaven.app.data.phoneLayout
+import com.norhaven.app.data.phones
 import com.norhaven.app.data.readable
+import com.norhaven.app.data.removePhone
+import com.norhaven.app.data.renamePhone
+import com.norhaven.app.data.savePhone
 import com.norhaven.app.data.segment
 import com.norhaven.app.data.spaced
 import com.norhaven.app.notify.Hub
@@ -38,6 +50,7 @@ import com.norhaven.app.widget.Widgets
 import java.io.IOException
 import java.io.OutputStream
 import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,13 +63,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /** 盖在模块上面的整页设置；[MAIN] 是 App 自己的设置，其他的从它、从模块自己的设置或从总览打开。 */
 enum class SettingsPage {
-    MAIN, NOTIFY, CONNECT, DEVICES, TELEGRAM, LOG, LOOK, ICON, FEEL, LOCK, WIDGETS, NETWORK, ABOUT, RELEASES,
+    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
 
-    /** 添加和管理模块，[MODULE] 是其中一个，[SERVICE] 和 [ACTIONS] 是某个服务的连接和操作记录。 */
-    MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD,
+    /** 添加和管理模块，[MODULE] 是其中一个，[SERVICE] 和 [ACTIONS] 是某个服务的连接和操作记录，[ALERTS] 是 Komari 的告警规则。 */
+    MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD, ALERTS,
 
     /** 邮件模块的。 */
     DUCK, STATS, CLAW_LINK, SYNC, CODES, MAIL_NETWORK, MAIL_TELEGRAM,
@@ -96,7 +110,7 @@ data class LoginProblem(val text: String, val address: Boolean)
 data class ServerState(
     val network: NetworkSettings? = null,
     val telegram: TelegramSettings? = null,
-    val devices: List<PushDevice>? = null,
+    val phones: Phones? = null,
     val error: String? = null,
 )
 
@@ -143,6 +157,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val board = BoardModel(this, viewModelScope)
     val search = SearchModel(this, viewModelScope)
     val update = UpdateModel(this, viewModelScope)
+    val alerts = AlertModel(this)
+    val links = LinkModel(this)
 
     /** 正在修改提醒方式的来源。 */
     var levelOf by mutableStateOf<String?>(null)
@@ -176,16 +192,30 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val lasting = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var serverJob: Job? = null
 
+    /** 连不上服务器时，正在显示的是什么时候的内容；连得上时为空。 */
+    var lostAt by mutableStateOf<Instant?>(null)
+        private set
+    private val kept = Kept(app, store) { lostAt = it }
+
+    /** 离开 App 时存下看到的内容。 */
+    fun keepContent() {
+        if (session != null) lasting.launch(Dispatchers.IO) { kept.save() }
+        shareLayout()
+    }
+
     // ---------- 登录 ----------
 
     /** 登录成功返回 null，否则返回失败原因。 */
     suspend fun login(server: String, password: String): LoginProblem? {
         val url = normalizeServer(server, allowHttp = BuildConfig.DEBUG)
             ?: return LoginProblem(if (server.trim().startsWith("http://")) "为了保护密码，只支持 https 开头的地址" else "请填写正确的服务器地址", true)
-        val next = Session(url, password)
         return try {
-            Api(next).check()
+            val typed = Session(url, password)
+            Api(typed).check()
+            val next = ownSession(typed) ?: typed
             store.saveSession(next)
+            takeLayout(next)
+            kept.clear()
             Widgets.refresh(getApplication())
             session = next
             tab = Tab.HOME
@@ -201,6 +231,75 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 用后台密码换成这台手机自己的 Token；服务器还是旧版时没有这个功能，返回空。 */
+    private suspend fun ownSession(typed: Session): Session? = try {
+        Session(typed.baseUrl, "", Api(typed).addPhone(Build.MODEL.take(60).ifBlank { "安卓手机" }, store.pushId))
+    } catch (error: ApiException) {
+        if (error.code in setOf(404, 405)) null else throw error
+    }
+
+    /** 从 4.0 以前升级上来时手机里存着后台密码，换成 Token 后删掉；这次没换成的下次打开再试。 */
+    private fun dropPassword() {
+        val old = session?.takeIf { it.token.isEmpty() } ?: return
+        viewModelScope.launch {
+            try {
+                val next = ownSession(old) ?: return@launch
+                if (session != old) return@launch
+                store.saveToken(next.token)
+                session = next
+            } catch (error: IOException) {
+                failure(error)
+            }
+        }
+    }
+
+    /** 新手机还没有调整过顺序时，用上原来手机的。 */
+    private suspend fun takeLayout(session: Session) {
+        if (!store.plainLayout) return
+        try {
+            Api(session).phoneLayout()?.let(::useLayout)
+        } catch (_: IOException) {
+            // 读不到时用默认的。
+        }
+    }
+
+    private fun useLayout(value: JSONObject) {
+        store.applyLayout(value)
+        order = ModuleOrder.of(store.modules)
+        boardOrder = store.board?.let(ModuleOrder::of)
+        boardCounts = BoardCard.countsOf(store.boardCounts)
+        start = StartModule.of(store.start)
+        nodeSeconds = store.nodeSeconds
+        ignored = store.ignored
+        dressWidgets(Skin.of(store.widgetSkin))
+    }
+
+    /** 恢复备份后，手机上的设置也换成备份里的。 */
+    internal suspend fun restored(api: Api) {
+        api.phoneLayout()?.let(::useLayout)
+        sharedLayout = ""
+        reload()
+        loadServer()
+    }
+
+    private var sharedLayout = ""
+
+    /** 手机上的设置有变化时告诉服务器：每日简报不提醒忽略了的，备份时也一起存。 */
+    internal fun shareLayout() {
+        val session = session ?: return
+        val value = store.layout()
+        val mark = "$value${ZoneId.systemDefault()}"
+        if (mark == sharedLayout || lostAt != null) return
+        sharedLayout = mark
+        lasting.launch {
+            try {
+                Api(session).savePhone(value)
+            } catch (_: IOException) {
+                sharedLayout = ""
+            }
+        }
+    }
+
     fun logout() {
         val app = getApplication<Application>()
         finishUndo()
@@ -209,7 +308,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         store.clearSession()
         Widgets.redraw(app)
         MailService.sync(app)
-        Push.stop(app, previous)
+        kept.clear()
+        sharedLayout = ""
+        Push.stop(app, previous, leave = true)
         Notifier.cancelAll(app)
         session = null
         settings = null
@@ -221,6 +322,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         board.clear()
         search.clear()
         update.clear()
+        alerts.clear()
+        links.clear()
         levelOf = null
         tab = Tab.HOME
     }
@@ -229,7 +332,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private var ignored by mutableStateOf(store.ignored)
 
-    private val allTroubles get() = Trouble.of(hub.active.orEmpty())
+    private val allTroubles get() = Trouble.of(hub.active.orEmpty(), hub.alerts)
 
     /** 在用的模块里需要处理的；停用的不算，忽略了的也不算。 */
     val troubles get() = allTroubles.filter { it.key !in ignored }
@@ -245,7 +348,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun unignore(item: Trouble) = keepIgnored(ignored - item.key)
 
     /** 读到最新情况后，去掉已经解决的。 */
-    internal fun followTroubles(services: List<HubService>) = keepIgnored(Trouble.stillThere(ignored, services))
+    internal fun followTroubles(overview: Overview) {
+        keepIgnored(Trouble.stillThere(ignored, overview.services, overview.alerts))
+        shareLayout()
+    }
 
     private fun keepIgnored(next: Set<String>) {
         if (next == ignored) return
@@ -532,6 +638,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 从每日简报打开总览。 */
+    fun openHome() {
+        closeLayers()
+        tab = Tab.HOME
+    }
+
     /** 从桌面组件点“写邮件”，页面准备好后打开。 */
     var writing by mutableStateOf(false)
 
@@ -565,6 +677,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             mail.toLongOrNull()?.let(this.mail::open)
             return
         }
+        if (kind == "sites" && mail.isNotEmpty()) return enter(known ?: HubService(id, kind, SERVICE_NAMES[kind].orEmpty(), "", true), "sites/$mail")
         if (kind != "mailpit") return enter(known ?: HubService(id, kind, SERVICE_NAMES[kind].orEmpty(), "", true))
         panel.open(known ?: HubService(id, "mailpit", "Mailpit", "", true), if (mail.isEmpty()) "" else "message/$mail")
         tab = Tab.PIT_INBOX
@@ -626,7 +739,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             launch { read { api.network().let { server = server.copy(network = it) } } }
             launch { read { api.telegram().let { server = server.copy(telegram = it) } } }
-            launch { read { api.pushDevices().let { server = server.copy(devices = it) } } }
+            launch { read { api.phones().let { server = server.copy(phones = it) } } }
         }
     }
 
@@ -645,10 +758,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         show("已发送到 Telegram")
     }
 
+    /** 移除旧版 App 登记的推送。 */
     suspend fun removeDevice(device: PushDevice): String? = action { api ->
         api.deletePush(device.id)
-        server = server.copy(devices = server.devices?.filter { it.id != device.id })
+        server = server.copy(phones = server.phones?.let { all -> all.copy(others = all.others.filter { it.id != device.id }) })
         show(spaced("已移除", device.label))
+    }
+
+    suspend fun removePhone(phone: Phone): String? = action { api ->
+        api.removePhone(phone.id)
+        server = server.copy(phones = server.phones?.let { all -> all.copy(items = all.items.filter { it.id != phone.id }) })
+        show(spaced("已退出", phone.name))
+    }
+
+    suspend fun removeOtherPhones(): String? = action { api ->
+        api.removePhone("others")
+        server = server.copy(phones = api.phones())
+        show("已退出其他手机")
+    }
+
+    suspend fun renamePhone(phone: Phone, name: String): String? = action { api ->
+        api.renamePhone(phone.id, name.trim())
+        server = server.copy(phones = server.phones?.let { all -> all.copy(items = all.items.map { if (it.id == phone.id) it.copy(name = name.trim()) else it }) })
+        show("已保存")
     }
 
     // ---------- 设置 ----------
@@ -750,13 +882,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    internal fun api(): Api? = session?.let(::Api)
+    internal fun api(): Api? = session?.let { Api(it, kept) }
 
-    /** 密码在别处改过时回到登录页，其余错误返回提示文字。 */
+    /** 这台手机被退出或密码在别处改过时回到登录页，其余错误返回提示文字。 */
     internal fun failure(error: Throwable): String {
         if ((error as? ApiException)?.code == 401 && session != null) {
+            val own = session?.token?.isNotEmpty() == true
             logout()
-            show("服务器密码已更改，请重新登录")
+            show(if (own) error.readable() else "服务器密码已更改，请重新登录")
         }
         return error.readable()
     }
@@ -793,10 +926,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // 从 2.x 升级上来：原来登录的是邮件服务器，先让它停止推送，免得以后收到两份。
         store.takeOldSession()?.let { Push.stop(app, it) }
         if (session != null) openStart()
+        Problems.place = { settings?.let { "设置" } ?: listOf(modules.firstOrNull { it.key == moduleKey }?.name.orEmpty(), tab.label).filter { it.isNotEmpty() }.distinct().joinToString(" · ") }
+        dropPassword()
         viewModelScope.launch { Hub.changes.debounce(400).collect { reload() } }
         reload()
     }
 }
 
 /** 服务列表还没读到时，先用这个名称。 */
-private val SERVICE_NAMES = mapOf("npm" to "反向代理", "substore" to "Sub-Store", "renewlet" to "Renewlet")
+private val SERVICE_NAMES = mapOf("npm" to "反向代理", "substore" to "Sub-Store", "renewlet" to "Renewlet", "sites" to "网址监测")

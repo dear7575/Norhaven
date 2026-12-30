@@ -25,6 +25,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationManagerCompat
+import com.norhaven.app.notify.EXTRA_BUTTON
+import com.norhaven.app.notify.EXTRA_HOME
 import com.norhaven.app.notify.EXTRA_KIND
 import com.norhaven.app.notify.EXTRA_MAIL
 import com.norhaven.app.notify.EXTRA_NOTICE
@@ -139,6 +141,7 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             // 不等倒数结束：离开后 App 随时可能被系统关掉，删除会落空。
             model.finishUndo()
+            model.keepContent()
             Hub.visible = false
             Widgets.refresh(this)
             MailService.sync(this)
@@ -150,8 +153,9 @@ class MainActivity : ComponentActivity() {
         // 从最近任务回来时系统会带上原来的内容，不重复打开。
         if (model.session == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
-        toItem = notice > 0 || intent.hasExtra(EXTRA_SERVICE) || Shortcut.of(intent) != null
-        if (notice > 0) model.hub.open(notice)
+        toItem = notice > 0 || intent.hasExtra(EXTRA_SERVICE) || intent.hasExtra(EXTRA_HOME) || Shortcut.of(intent) != null
+        if (notice > 0) model.hub.open(notice, intent.getStringExtra(EXTRA_BUTTON))
+        if (intent.hasExtra(EXTRA_HOME)) model.openHome()
         intent.getStringExtra(EXTRA_SERVICE)?.let { model.openMail(intent.getStringExtra(EXTRA_KIND).orEmpty(), it, intent.getStringExtra(EXTRA_MAIL).orEmpty()) }
         Shortcut.of(intent)?.let { shortcut = it }
     }

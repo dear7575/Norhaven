@@ -225,6 +225,86 @@ class PushTest {
         assertEquals(emptyList<String>(), listOf("server", "password", "lastMailId").filter(prefs::contains))
     }
 
+    private fun aboutNotice(id: Long, title: String, body: String, alert: Boolean, about: String, buttons: String = "[]") = Push.parseNotice(
+        JSONObject().put("title", title).put("body", body).put("noticeId", id).put("sourceName", "Komari").put("kind", "komari").put("alert", alert).put("about", JSONObject(about)).put("buttons", org.json.JSONArray(buttons)),
+    )!!
+
+    /** 展开后的通知里显示的文字，隐藏的不算。 */
+    private fun texts(notice: com.norhaven.app.data.Notice): List<String> {
+        val root = Notifier.expanded(app, notice)!!.apply(app, android.widget.FrameLayout(app))
+        fun walk(view: android.view.View): List<String> = when {
+            view.visibility != android.view.View.VISIBLE -> emptyList()
+            view is android.widget.TextView -> listOf("${view.text}").filter { it.isNotEmpty() }
+            view is android.view.ViewGroup -> (0 until view.childCount).flatMap { walk(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        return walk(root)
+    }
+
+    @Test
+    fun `通知展开后有两个按钮，数值放在右边`() {
+        val disk = aboutNotice(7, "伦敦 01 硬盘 91%", "超过 85%", true, """{"type":"node","service":"k1","id":"n7","name":"伦敦 01"}""")
+        assertEquals(setOf("伦敦 01 硬盘", "91%", "超过 85%", "1 小时内别提醒", "知道了"), texts(disk).toSet())
+        val site = aboutNotice(8, "网盘 打不开", "10 秒内没有回应", true, """{"type":"site","service":"w1","id":"2","name":"网盘"}""")
+        assertEquals(setOf("网盘 打不开", "10 秒内没有回应", "查看网址", "知道了"), texts(site).toSet())
+        val brief = aboutNotice(9, "今天有 2 件事", "香港 VPS 明天到期", false, """{"type":"brief"}""")
+        assertTrue(texts(brief).containsAll(listOf("知道了", "打开总览")))
+        val back = aboutNotice(10, "伦敦 01 硬盘恢复正常", "", false, """{"type":"node","service":"k1","id":"n7","name":"伦敦 01"}""")
+        assertNull("恢复的通知没有要做的事，用系统样式", Notifier.expanded(app, back))
+    }
+
+    @Test
+    fun `脚本的按钮只打开 App，不在通知栏里直接执行`() {
+        val notice = aboutNotice(11, "SSH 登录", "root 登录成功", false, "{}", """["🚫 封禁 IP","✅ 是我本人"]""")
+        assertEquals(setOf("SSH 登录", "root 登录成功", "封禁 IP", "是我本人"), texts(notice).toSet())
+        val root = Notifier.expanded(app, notice)!!.apply(app, android.widget.FrameLayout(app))
+        val before = fake.requests.size
+        root.findViewById<android.view.View>(R.id.notice_first).performClick()
+        val started = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        assertEquals(MainActivity::class.java.name, started.component?.className)
+        assertNull("没有发广播去执行", org.robolectric.Shadows.shadowOf(app).broadcastIntents.firstOrNull { it.component?.className?.contains("NoticeReceiver") == true })
+        assertEquals("服务器没有收到操作", before, fake.requests.size)
+    }
+
+    /** 提示要在主线程上显示，等的时候让主线程继续运行。 */
+    private fun finish(job: kotlinx.coroutines.Job) {
+        val end = System.currentTimeMillis() + 5000
+        while (!job.isCompleted && System.currentTimeMillis() < end) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertTrue("没有按时完成", job.isCompleted)
+    }
+
+    @Test
+    fun `通知上的“1 小时内别提醒”和“知道了”不用打开 App`() {
+        val added = fake.hub.add("svc-k1", "伦敦 01 硬盘 91%", "超过 85%", 0, alert = true)
+        val id = added.getLong("id")
+        val notice = aboutNotice(id, "伦敦 01 硬盘 91%", "超过 85%", true, """{"type":"node","service":"k1","id":"n7","name":"伦敦 01"}""")
+        val root = Notifier.expanded(app, notice)!!.apply(app, android.widget.FrameLayout(app))
+        fun pressed(view: Int): Intent {
+            root.findViewById<android.view.View>(view).performClick()
+            return org.robolectric.Shadows.shadowOf(app).broadcastIntents.last()
+        }
+        finish(com.norhaven.app.notify.NoticeReceiver.handle(app, pressed(R.id.notice_first)))
+        assertEquals(3600L, fake.bodies.getValue("POST /api/hub/services/k1/nodes/n7/pause").getLong("seconds"))
+        assertFalse(added.getBoolean("unread"))
+        added.put("unread", true)
+        finish(com.norhaven.app.notify.NoticeReceiver.handle(app, pressed(R.id.notice_second)))
+        assertFalse(added.getBoolean("unread"))
+    }
+
+    @Test
+    fun `Norhaven 停了时，别的机器发来的提醒照样显示，恢复后收起`() = runBlocking {
+        fun watch(title: String) = JSONObject().put("title", title).put("body", "家里的 NAS 连续 3 次没有连上").put("kind", "norhaven").put("sourceName", "Norhaven").put("alert", true).put("silent", false).put("nightMute", false).toString().toByteArray()
+        Push.onContent(app, watch("Norhaven 连不上"))!!.join()
+        assertEquals("Norhaven 连不上", shown.single().notification.extras.getString("android.title"))
+        NoticeWatcher.check(app, session)
+        assertEquals("查询时不会把它收掉", 1, shown.size)
+        Push.onContent(app, watch("Norhaven 已恢复"))?.join()
+        assertTrue(shown.none { it.notification.extras.getString("android.title") == "Norhaven 连不上" })
+    }
+
     @Test
     fun `关闭通知后不再提醒，并从服务器移除`() {
         sync()

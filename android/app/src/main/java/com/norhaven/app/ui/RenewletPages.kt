@@ -365,6 +365,7 @@ private fun RenewalPage(model: AppModel, home: RenewletHome, id: String, onBack:
                 })
             }
         }
+        panel.service?.id?.let { service -> item { AffectedGroup(model, service, id) } }
         if (item.notes.isNotBlank()) block { Group("备注", padding = CardPadding) { SelectionContainer { Label(item.notes, Type.body, lines = 200) } } }
         if (home.editable) block { AppButton("删除", Modifier.fillMaxWidth(), ButtonKind.DANGER, Glyph.Trash, feel = Feel.HEAVY) { deleting = true } }
     }

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -62,6 +63,7 @@ fun PanelContent(model: AppModel) {
             LaunchedEffect(panel.service?.id, panel.version) { store.loadFlows() }
         }
         "renewlet" -> Repeat(panel.service?.id, panel.version, everyMs = 120_000) { panel.renewlet.load() }
+        "sites" -> Repeat(panel.service?.id, panel.version, everyMs = 30_000) { panel.monitor.load() }
         "mailpit" -> Repeat(panel.service?.id, panel.version, panel.mailpit.view, everyMs = 60_000) { panel.mailpit.load() }
         "komari" -> Repeat(panel.service?.id, panel.version, everyMs = 60_000) { panel.komari.load() }
     }
@@ -90,6 +92,8 @@ fun PanelRoot(root: Root, tab: Tab) {
         Tab.PIT_INBOX -> PitInboxPage(root, panel.mailpit)
         Tab.PIT_ADDRESSES -> PitAddressPage(root, panel.mailpit)
         Tab.PIT_SET -> MailpitSettings(root, panel.mailpit)
+        Tab.WATCHED -> MonitorList(root)
+        Tab.WATCHED_SET -> MonitorSettings(root)
         Tab.PINGS -> PingsPage(root)
         Tab.KOMARI_SET -> KomariSettings(root)
         else -> Unit
@@ -123,6 +127,7 @@ fun PanelLayer(model: AppModel, push: PushMotion, modifier: Modifier = Modifier,
                     "renewlet" -> RenewletPage(model, shown)
                     "mailpit" -> MailpitPage(model, shown)
                     "komari" -> KomariPage(model, shown)
+                    "sites" -> MonitorPage(model, shown)
                 }
             }
             PanelLayer(model, above, backEnabled = backEnabled, depth = depth + 1)
@@ -177,6 +182,17 @@ fun LeadCard(icon: ImageVector, hue: Hue, title: String, note: String, noteColor
 
 /** 只用来看的一行：左边是名称，右边是内容。 */
 class Fact(val name: String, val value: String, val color: Color? = null, val onClick: (() -> Unit)? = null)
+
+/** 几条并列的说明。 */
+@Composable
+fun Points(vararg texts: String) = Column(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp)) {
+    texts.forEach { text ->
+        Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(8.dp)) {
+            Label("•", Type.body, color = palette.faint)
+            Label(text, Type.body, Modifier.weight(1f), palette.text2, lines = 3)
+        }
+    }
+}
 
 @Composable
 fun Facts(title: String?, facts: List<Fact>, note: String? = null) = Group(title, note) {

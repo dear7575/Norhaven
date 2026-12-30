@@ -11,6 +11,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
@@ -21,7 +25,10 @@ import com.norhaven.app.BuildConfig
 import com.norhaven.app.SettingsPage
 import com.norhaven.app.UpdateModel
 import com.norhaven.app.data.AppRelease
+import com.norhaven.app.data.Problem
+import com.norhaven.app.data.Problems
 import com.norhaven.app.data.byteText
+import com.norhaven.app.data.fullTime
 import com.norhaven.app.data.shortTime
 import com.norhaven.app.data.usageText
 
@@ -64,10 +71,50 @@ fun AboutPage(model: AppModel, onBack: () -> Unit) {
                     value = update.found?.server,
                 )
                 Divider()
+                SettingRow("问题记录", Glyph.Alert, go = Go.NEXT) { model.openSettings(SettingsPage.PROBLEMS) }
+                Divider()
                 SettingRow("作者", Glyph.User, value = "北港不夏")
                 Divider()
                 OpenRow("项目主页", Glyph.Code, "https://github.com/dear7575/Norhaven")
             }
+        }
+    }
+}
+
+/** App 闪退和读取失败的记录，反馈问题时可以复制出来。 */
+@Composable
+fun ProblemsPage(model: AppModel, onBack: () -> Unit) {
+    var items by remember { mutableStateOf(Problems.list()) }
+    var opened by remember { mutableStateOf<Problem?>(null) }
+    fun text(one: Problem) = "${fullTime(one.at)} ${one.title} ${one.version}\n${one.place}\n${one.detail}"
+    PageFrame("问题记录", onBack) {
+        if (items.isEmpty()) {
+            item { EmptyState("没有问题", "App 闪退或内容读不出来时，会记在这里。") }
+            return@PageFrame
+        }
+        block(14.dp) {
+            Group(note = "只存在这台手机里，不会自动上传。地址、密码和 Token 会先去掉。") {
+                items.forEachIndexed { index, one ->
+                    if (index > 0) Divider()
+                    SettingRow(one.title, if (one.crashed) Glyph.Alert else Glyph.Info, note = "${one.version} · ${one.place}", value = shortTime(one.at), tint = if (one.crashed) palette.danger else null, go = Go.NEXT) { opened = one }
+                }
+            }
+        }
+        block {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppButton("清空", Modifier.weight(1f), ButtonKind.DANGER, Glyph.Trash) {
+                    Problems.clear()
+                    items = emptyList()
+                }
+                AppButton("复制全部", Modifier.weight(1f), ButtonKind.PLAIN, Glyph.Copy, feel = Feel.DONE) { model.copy(items.joinToString("\n\n", transform = ::text), "已复制") }
+            }
+        }
+    }
+    opened?.let { one ->
+        FormSheet(one.title, { opened = null }) {
+            Label("${fullTime(one.at)} · ${one.version} · ${one.place}", Type.facts.digits, color = palette.text3, lines = 2)
+            Card(radius = 16.dp, padding = PaddingValues(14.dp)) { Label(one.detail, Type.facts, lines = 60) }
+            AppButton("复制", Modifier.fillMaxWidth(), ButtonKind.SOLID, Glyph.Copy, feel = Feel.DONE) { model.copy(text(one), "已复制") }
         }
     }
 }

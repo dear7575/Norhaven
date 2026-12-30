@@ -281,31 +281,6 @@ private fun LazyListScope.telegramGroups(
 }
 
 @Composable
-fun DevicesPage(model: AppModel, onBack: () -> Unit) {
-    var removing by remember { mutableStateOf<PushDevice?>(null) }
-    PageFrame("通知设备", onBack) {
-        whenLoaded(model.server.devices, model.server.error, model::loadServer) { devices ->
-            if (devices.isEmpty()) item { EmptyState("还没有设备", "开启系统推送的手机和浏览器会显示在这里。") } else block(14.dp) {
-                val own = model.store.pushId
-                Group(note = "点一下可以移除不再使用的设备。") {
-                    devices.forEachIndexed { index, device ->
-                        if (index > 0) Divider()
-                        val mine = device.id == own
-                        SettingRow(
-                            device.label, Glyph.Bell, device.lastSentAt?.let { "最近通知 ${fullTime(it).drop(5)}" } ?: "还没有发过通知",
-                            value = if (mine) "本机" else null, onClick = if (mine) null else ({ removing = device }),
-                        )
-                    }
-                }
-            }
-        }
-    }
-    removing?.let { device ->
-        ConfirmDialog("移除这台设备？", "“${device.label}”将不再收到通知，可以在那台设备上重新开启。", "移除", { removing = null }) { model.removeDevice(device) }
-    }
-}
-
-@Composable
 fun StatsPage(model: AppModel, onBack: () -> Unit) {
     var stats by remember { mutableStateOf<MailStats?>(null) }
     var error by remember { mutableStateOf<String?>(null) }

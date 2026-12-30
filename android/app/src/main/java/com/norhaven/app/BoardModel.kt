@@ -7,6 +7,7 @@ import com.norhaven.app.data.ApiException
 import com.norhaven.app.data.Cert
 import com.norhaven.app.data.Flow
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.MonitorHome
 import com.norhaven.app.data.PitHome
 import com.norhaven.app.data.PitMail
 import com.norhaven.app.data.RenewletHome
@@ -15,6 +16,7 @@ import com.norhaven.app.data.SiteKind
 import com.norhaven.app.data.objects
 import com.norhaven.app.data.parsing
 import com.norhaven.app.data.shownName
+import com.norhaven.app.data.toMonitorHome
 import com.norhaven.app.data.toPitMail
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +36,7 @@ sealed interface CardFacts {
     class Subs(val flows: List<Pair<String, Flow>>) : CardFacts
     class Renewals(val home: RenewletHome) : CardFacts
     class Pit(val home: PitHome, val recent: List<PitMail>) : CardFacts
+    class Sites(val home: MonitorHome) : CardFacts
 }
 
 /** 总览上各个服务的数字。每个服务单独读取，一个读不到不影响别的，也不影响正在打开的服务。 */
@@ -99,6 +102,7 @@ class BoardModel(private val model: AppModel, private val scope: CoroutineScope)
                     val recent = get("messages", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")
                     CardFacts.Pit(home.await(), recent.objects("items").map { it.toPitMail() })
                 }
+                "sites" -> CardFacts.Sites((get("sites", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")).toMonitorHome())
                 else -> CardFacts.Renewals(RenewletHome(get("home", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")))
             }
         }

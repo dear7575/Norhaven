@@ -13,6 +13,8 @@ import com.norhaven.app.data.toNoticeMail
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
 import com.norhaven.app.data.readable
+import com.norhaven.app.data.removePhone
+import com.norhaven.app.data.toAbout
 import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.ExecutorService
@@ -39,6 +41,12 @@ import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 
 private const val TAG = "Norhaven"
+
+/** Norhaven 自己发的通知：失联检查、备份和每日简报。 */
+const val OWN = "norhaven"
+
+/** 失联检查的提醒用这个编号。 */
+const val WATCH_ID = Int.MAX_VALUE - 1L
 
 /** 系统推送的状态，[error] 不为空时说明不可用的原因。 */
 data class PushState(val ready: Boolean = false, val checking: Boolean = false, val error: String? = null)
@@ -109,8 +117,8 @@ object Push {
         }
     }
 
-    /** 关闭推送并通知服务器；[session] 由调用方传入，因为退出登录时本机记录已清除。 */
-    fun stop(context: Context, session: Session?): Job {
+    /** 关闭推送并通知服务器；[session] 由调用方传入，因为退出登录时本机记录已清除。[leave] 表示同时退出这台手机。 */
+    fun stop(context: Context, session: Session?, leave: Boolean = false): Job {
         val app = context.applicationContext
         return scope.launch {
             mutex.withLock {
@@ -121,6 +129,7 @@ object Push {
                 runCatching { registrar.unregister(app) }.onFailure { Log.w(TAG, "注销推送地址失败", it) }
                 try {
                     if (session != null && id != null) Api(session).deletePush(id)
+                    if (session != null && leave && session.token.isNotEmpty()) Api(session).removePhone("current")
                 } catch (error: IOException) {
                     // 推送地址已注销，服务器下次发送时会自行移除这台设备。
                     Log.i(TAG, "未能通知服务器关闭推送：${error.javaClass.simpleName}")
@@ -230,7 +239,8 @@ object Push {
 
     /** 不是通知时返回 null，例如测试推送。 */
     internal fun parseNotice(data: JSONObject): Notice? {
-        val id = data.optLong("noticeId").takeIf { it > 0 } ?: return null
+        // 失联检查的提醒由别的机器直接发来，没有编号。
+        val id = data.optLong("noticeId").takeIf { it > 0 } ?: if (data.optString("kind") == OWN && data.optString("title").isNotEmpty()) WATCH_ID else return null
         val source = data.optString("sourceName")
         return Notice(
             id = id,
@@ -246,6 +256,8 @@ object Push {
             silent = data.optBoolean("silent"),
             nightMute = data.optBoolean("nightMute"),
             mail = data.optJSONObject("mail")?.toNoticeMail(),
+            about = data.optJSONObject("about")?.toAbout(),
+            buttons = data.optJSONArray("buttons")?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty(),
         )
     }
 

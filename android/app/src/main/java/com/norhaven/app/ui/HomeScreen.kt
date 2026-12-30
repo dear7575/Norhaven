@@ -44,7 +44,9 @@ import com.norhaven.app.data.byteText
 import com.norhaven.app.data.prettyCode
 import com.norhaven.app.data.shortTime
 import com.norhaven.app.data.spaced
+import com.norhaven.app.data.spanText
 import com.norhaven.app.data.usageText
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
 
@@ -68,6 +70,7 @@ fun HomeScreen(model: AppModel, list: LazyListState, top: Dp) {
     val lost = hub.services == null && hub.servicesError != null && (!model.mail.on || (!home.loaded && home.error != null))
     PullList(model, list, top, if (home.codes.isEmpty()) 0.dp else 60.dp) {
         item(key = "hello") { Hello(model, issues.size, empty) }
+        model.lostAt?.let { item(key = "offline") { OfflineBar(it, model::reload) } }
         when {
             lost -> item(key = "lost") { EmptyState("暂时读不到内容", home.error ?: hub.servicesError, "重试", model::reload) }
             empty -> item(key = "empty") { InCard { EmptyBoard(model) } }
@@ -208,6 +211,23 @@ private fun AlertCard(model: AppModel, card: BoardCard, issues: List<Trouble>, o
     }
 }
 
+/** 连不上服务器，下面是手机里存着的内容。 */
+@Composable
+private fun OfflineBar(at: Instant, onRetry: () -> Unit) = Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+    Card(fill = palette.warningSoft) {
+        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Glyph(Glyph.Alert, 18.dp, tint = palette.warning)
+            Label("连不上，显示 ${shownAt(at)} 的内容", Type.facts.digits, Modifier.weight(1f), palette.text, lines = 2)
+            TextAction("重试", onClick = onRetry)
+        }
+    }
+}
+
+/** 今天的只写时间。 */
+private fun shownAt(at: Instant): String = at.atZone(java.time.ZoneId.systemDefault()).let { time ->
+    time.format(java.time.format.DateTimeFormatter.ofPattern(if (time.toLocalDate() == java.time.LocalDate.now()) "HH:mm" else "M月d日 HH:mm"))
+}
+
 @Composable
 private fun LostCard(reason: String) = InCard {
     CardHead("没有读到最新情况", tile = { Glyph(Glyph.Alert, 19.dp, tint = palette.danger) })
@@ -225,11 +245,15 @@ private fun TroubleRow(model: AppModel, trouble: Trouble, onOpen: () -> Unit = {
             is Trouble.Offline -> model.hub.openNode = trouble.node
             is Trouble.Down -> model.editService(trouble.service.id)
             is Trouble.Attention -> model.enter(trouble.service, trouble.issue.target)
+            is Trouble.Alarm -> if (trouble.node != null) model.hub.openNode = trouble.node else model.alerts.open(trouble.firing.service)
         }
     }
     ActionRow(trouble.key, null, ignore, listOf(ignore), onClick = open) {
         when (trouble) {
             is Trouble.Offline -> FactRow(trouble.title, lastSeen(trouble.node, trouble.service), shortTime(trouble.node.lastSeen), colors.danger, lead = { NodeTile(trouble.node, 34.dp) })
+            is Trouble.Alarm -> trouble.firing.let { one ->
+                CardRowContent("${one.name} ${one.kind.label}偏高".takeIf { one.value == null } ?: one.title, "已持续 ${spanText(Duration.ofSeconds(one.seconds))}", { trouble.node?.let { NodeTile(it, 34.dp) } ?: IconTile(Glyph.Server, Hue.BLUE, 34.dp, colors.danger) }, colors.danger)
+            }
             is Trouble.Down -> trouble.service.let { service ->
                 CardRowContent(
                     trouble.title, if (service.isMail && service.needsLogin) "管理密码已更换" else service.error.orEmpty(),
@@ -371,6 +395,16 @@ private fun ServiceCard(model: AppModel, card: BoardCard, module: Module) = InCa
             shown.forEach { mail ->
                 Divider(14.dp)
                 MailCardRow(model, mail.sender, mail.subject, mail.at, mail.unread, mail.code.takeIf { mail.id in fresh }) { model.enter(service, "message/${mail.id}") }
+            }
+        }
+        is CardFacts.Sites -> {
+            val home = facts.home
+            card.Head(if (home.items.isEmpty()) "还没有网址" else if (home.down > 0) "${home.down} 个打不开" else "都能打开", if (home.down > 0) palette.danger else palette.text3, open)
+            if (home.items.isNotEmpty()) MonitorFigures(home, 2.dp)
+            // 打不开的一定显示。
+            home.active.sortedByDescending { it.down }.take(maxOf(card.count, minOf(home.down, 5))).forEach { site ->
+                Divider(14.dp)
+                MonitorLine(site) { model.enter(service, "sites/${site.id}") }
             }
         }
         is CardFacts.Renewals -> {

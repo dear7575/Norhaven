@@ -204,6 +204,8 @@ private enum class Metric(val label: String) { CPU("CPU"), RAM("内存"), DISK("
 
 @Composable
 fun NodePage(model: AppModel, node: Node, onBack: () -> Unit) {
+    // 面板放在列表外面，列表滚动时选好的不会丢。
+    var linking by rememberSaveable(node.key) { mutableStateOf(false) }
     var hours by rememberSaveable { mutableIntStateOf(24) }
     var metric by rememberSaveable { mutableStateOf(Metric.CPU) }
     var history by remember(node.key, hours) { mutableStateOf<NodeHistory?>(null) }
@@ -217,7 +219,6 @@ fun NodePage(model: AppModel, node: Node, onBack: () -> Unit) {
             error = failure.readable()
         }
     }
-    val source = model.hub.source("svc-${node.serviceId}")
     val managed = model.hub.admins.any { it.id == node.serviceId }
     var deleting by remember { mutableStateOf(false) }
     PageFrame(node.name, onBack) {
@@ -257,12 +258,10 @@ fun NodePage(model: AppModel, node: Node, onBack: () -> Unit) {
                     SettingRow("编辑资料", Glyph.Edit, go = Go.NEXT) { model.manage(node, "node") }
                     Divider()
                     SettingRow("接入命令", Glyph.Code, go = Go.NEXT) { model.manage(node, "install") }
-                    if (source != null) {
-                        Divider()
-                        SettingRow("离线提醒", Glyph.Bell, value = source.level.label, go = Go.NEXT) { model.levelOf = source.id }
-                    }
                 }
             }
+            block { NodeAlertGroup(model, node) }
+            item { NodeLinkGroup(model, node) { linking = true } }
             block(12.dp) { AppButton("删除节点", Modifier.fillMaxWidth(), ButtonKind.DANGER, Glyph.Trash, feel = Feel.HEAVY) { deleting = true } }
             return@PageFrame
         }
@@ -276,10 +275,10 @@ fun NodePage(model: AppModel, node: Node, onBack: () -> Unit) {
                 if (node.trafficLimit > 0) Box(Modifier.padding(top = 10.dp)) { UsageBar(node.trafficUsed.toDouble() / node.trafficLimit, 6.dp) }
             }
         }
-        if (source != null) block {
-            Group(note = "对“${source.name}”的全部节点有效。") { SettingRow("离线提醒", value = source.level.label, go = Go.NEXT) { model.levelOf = source.id } }
-        }
+        block { NodeAlertGroup(model, node) }
+        item { NodeLinkGroup(model, node) { linking = true } }
     }
+    if (linking) model.links.all?.let { LinkSheet(model, it, node) { linking = false } }
     if (deleting) ConfirmDialog(spaced("删除", node.name) + "？", "会从 Komari 里删除这个节点和它的监控记录，不能恢复。服务器上的程序要自己卸载。", "删除", { deleting = false }) {
         model.deleteNode(node).also { if (it == null) onBack() }
     }

@@ -102,6 +102,7 @@ fun SettingsScreen(
             SettingsPage.SERVICE -> ServicePage(model, back)
             SettingsPage.ACTIONS -> ActionsPage(model, back)
             SettingsPage.BOARD -> BoardPage(model, back)
+            SettingsPage.ALERTS -> AlertsPage(model, back)
             SettingsPage.DUCK -> DuckAccountsPage(model, back)
             SettingsPage.STATS -> StatsPage(model, back)
             SettingsPage.CLAW_LINK -> ConnectionsPage(model, back)
@@ -111,7 +112,13 @@ fun SettingsScreen(
             SettingsPage.TELEGRAM -> TelegramPage(model, back)
             SettingsPage.MAIL_NETWORK -> MailNetworkPage(model, back)
             SettingsPage.MAIL_TELEGRAM -> MailTelegramPage(model, back)
-            SettingsPage.DEVICES -> DevicesPage(model, back)
+            SettingsPage.PHONES -> PhonesPage(model, back)
+            SettingsPage.WATCH -> WatchPage(model, back)
+            SettingsPage.BRIEF -> BriefPage(model, back)
+            SettingsPage.BACKUP -> BackupPage(model, back)
+            SettingsPage.DAV -> DavPage(model, back)
+            SettingsPage.RESTORE -> RestorePage(model, back)
+            SettingsPage.PROBLEMS -> ProblemsPage(model, back)
             SettingsPage.NOTIFY -> NotifyPage(model, system, notify, {
                 notify = it
                 model.setNotify(it)
@@ -180,7 +187,9 @@ private fun MainPage(model: AppModel, system: SystemState, theme: String, notify
                     valueColor = if (broken) palette.danger else palette.text2, go = Go.NEXT,
                 ) { model.openSettings(SettingsPage.CONNECT) }
                 Divider()
-                SettingRow("通知设备", Glyph.Phone, value = model.server.devices?.let { "${it.size}" }, go = Go.NEXT) { model.openSettings(SettingsPage.DEVICES) }
+                SettingRow("每日简报", Glyph.Calendar, go = Go.NEXT) { model.openSettings(SettingsPage.BRIEF) }
+                Divider()
+                SettingRow("失联检查", Glyph.Shield, note = "Norhaven 停了也能收到提醒", go = Go.NEXT) { model.openSettings(SettingsPage.WATCH) }
                 Divider()
                 SettingRow("转发到 Telegram", Glyph.Send, value = model.server.telegram?.let { if (it.ready) "已启用" else "未启用" }, go = Go.NEXT) { model.openSettings(SettingsPage.TELEGRAM) }
                 Divider()
@@ -203,6 +212,10 @@ private fun MainPage(model: AppModel, system: SystemState, theme: String, notify
         block {
             Group("Norhaven 服务器") {
                 SettingRow("地址", Glyph.Link, value = model.session?.host.orEmpty())
+                Divider()
+                SettingRow("登录的手机", Glyph.Phone, value = model.server.phones?.let { "${it.items.size.coerceAtLeast(1)}" }, go = Go.NEXT) { model.openSettings(SettingsPage.PHONES) }
+                Divider()
+                SettingRow("备份", Glyph.Archive, go = Go.NEXT) { model.openSettings(SettingsPage.BACKUP) }
                 Divider()
                 SettingRow("网络代理", Glyph.Globe, value = model.server.network?.let { if (it.proxy.isEmpty()) "未使用" else "已设置" }, go = Go.NEXT) { model.openSettings(SettingsPage.NETWORK) }
             }
