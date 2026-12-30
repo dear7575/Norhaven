@@ -348,7 +348,7 @@ private val PING_TYPES = listOf("icmp" to "ICMP", "tcp" to "TCP", "http" to "HTT
 /** 有几个已登录的 Komari 时，选择管理哪个。 */
 internal fun LazyListScope.adminChips(model: AppModel) {
     val admins = model.hub.admins
-    if (admins.size > 1) chips(admins.map { it.id to it.name }, model.panel.service?.id.orEmpty(), 8) { id -> admins.firstOrNull { it.id == id }?.let { model.panel.open(it) } }
+    if (admins.size > 1) block(8.dp) { WhichService(admins, model.panel.service?.id.orEmpty()) { id -> admins.firstOrNull { it.id == id }?.let { model.panel.open(it) } } }
 }
 
 @Composable

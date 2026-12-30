@@ -1,6 +1,5 @@
 package com.norhaven.app.ui
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -60,15 +59,18 @@ fun NoticeScreen(model: AppModel, list: LazyListState, top: Dp) {
 
 /** 固定在顶栏下方的筛选。 */
 @Composable
-fun NoticeChips(hub: HubModel, onPick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
-    if (hub.sources.orEmpty().isNotEmpty()) PickChip(hub.source(hub.filter.sourceId)?.name ?: "全部来源", onPick)
-    hub.filters.forEach { filter ->
-        val on = filter == hub.filter || (filter.sourceId != null && filter.sourceId == hub.filter.sourceId)
-        Chip(filter.label, on, if (filter.unread) hub.unread.takeIf { it > 0 } else null, palette.card) { hub.choose(filter) }
-    }
+fun NoticeFilters(hub: HubModel) {
+    val filter = hub.filter
+    val sources = hub.sources.orEmpty()
+    FilterBar(
+        if (hub.unread > 0) "${hub.unread} 条未读" else "没有未读",
+        listOf(
+            FilterGroup("类型", listOf(FilterOption("", "全部"), FilterOption("alert", "告警")), if (filter.alert) "alert" else "") { hub.choose(hub.filter.copy(alert = it.isNotEmpty())) },
+            FilterGroup("来源", listOf(FilterOption("", "全部来源")) + sources.map { FilterOption(it.id, it.name) }, filter.sourceId.orEmpty(), icon = Glyph.Bell) { hub.choose(hub.filter.copy(sourceId = it.ifEmpty { null })) },
+        ),
+        if (sources.isEmpty()) "全部" else "全部来源",
+        quick = QuickFilter("未读", null, filter.unread) { hub.choose(filter.copy(unread = it)) },
+    )
 }
 
 /** 一条通知的全文；脚本带了按钮时可以直接处理。 */

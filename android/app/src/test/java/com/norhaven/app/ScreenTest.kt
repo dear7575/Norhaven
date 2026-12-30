@@ -269,7 +269,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         onHeader(left = true)
         waitUntil { model.tab == Tab.DUCK }
         settle()
-        rule.onNodeWithText("Duck 地址").performTouchInput { swipeLeft(startX = 260f * density, endX = -20f * density) }
+        rule.onNodeWithText("Duck 地址", substring = true).performTouchInput { swipeLeft(startX = 260f * density, endX = -20f * density) }
         waitUntil { model.tab == Tab.BOXES }
         waitFor("info.work@mail.example")
         settle()
@@ -305,10 +305,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitUntil { model.tab == Tab.INBOX && model.mail.scope?.email == "info.work@mail.example" }
         // 换了页面就结束搜索。
         waitUntil { model.mail.boxKeyword.isEmpty() }
-        rule.onAllNodesWithText("info.work@mail.example").onLast().performClick()
-        waitFor("全部邮箱")
-        shot("scope")
-        tap("全部邮箱")
+        filter("全部邮箱", "scope")
         waitUntil { model.mail.scope == null }
         dock(Tab.BOXES)
         rule.onNodeWithContentDescription("新建邮箱").performClick()
@@ -381,9 +378,9 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         openMail()
         waitFor("今天")
         shot("inbox")
-        tap("验证码")
+        filter("验证码")
         waitUntil { model.mail.inbox.loaded && model.mail.inbox.items.size == 2 }
-        tap("全部")
+        clearFilter()
         rule.onNodeWithContentDescription("搜索").performClick()
         rule.onNode(hasSetTextAction()).performTextInput("账单")
         waitUntil { model.mail.inbox.loaded && model.mail.inbox.items.size == 1 }

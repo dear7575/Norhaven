@@ -139,11 +139,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <!-- 以下几款图标已去掉，只留入口：升级前正在用的人仍能从桌面打开，打开后换成默认图标。 -->
         <activity-alias
             android:name=".IconPDark"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_p_dark"
+            android:icon="@mipmap/ic_launcher"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -154,7 +155,7 @@
             android:name=".IconPLight"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_p_light"
+            android:icon="@mipmap/ic_launcher_light"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -165,7 +166,7 @@
             android:name=".IconBDark"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_b_dark"
+            android:icon="@mipmap/ic_launcher"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -176,7 +177,7 @@
             android:name=".IconBLight"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_b_light"
+            android:icon="@mipmap/ic_launcher_light"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -187,7 +188,7 @@
             android:name=".IconCDark"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_c_dark"
+            android:icon="@mipmap/ic_launcher"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -198,7 +199,7 @@
             android:name=".IconCLight"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_c_light"
+            android:icon="@mipmap/ic_launcher_light"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -209,7 +210,7 @@
             android:name=".IconDDark"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_d_dark"
+            android:icon="@mipmap/ic_launcher"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -220,7 +221,7 @@
             android:name=".IconDLight"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_d_light"
+            android:icon="@mipmap/ic_launcher_light"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -231,7 +232,7 @@
             android:name=".IconEDark"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_e_dark"
+            android:icon="@mipmap/ic_launcher"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -242,7 +243,7 @@
             android:name=".IconELight"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_e_light"
+            android:icon="@mipmap/ic_launcher_light"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

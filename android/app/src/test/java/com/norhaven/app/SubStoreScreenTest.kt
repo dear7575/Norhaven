@@ -75,10 +75,10 @@ class SubStoreScreenTest(theme: String) : ScreenCase(theme) {
         gone("流量包")
         tap("取消")
         waitFor("流量包")
-        press("常用")
+        filter("常用")
         gone("流量包")
         waitFor("备用")
-        rule.runOnIdle { model.panel.store.tag = null }
+        clearFilter()
         rule.onNodeWithContentDescription("新增订阅").performClick()
         waitFor("机场的订阅链接，或自己的节点")
         shot("sub-new")

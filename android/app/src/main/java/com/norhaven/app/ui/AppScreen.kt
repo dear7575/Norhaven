@@ -14,7 +14,6 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +40,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -92,10 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.norhaven.app.AppIcon
 import com.norhaven.app.AppModel
-import com.norhaven.app.HubModel
 import com.norhaven.app.Module
-import com.norhaven.app.NodeSort
-import com.norhaven.app.NoticeFilter
 import com.norhaven.app.SettingsPage
 import com.norhaven.app.Tab
 import com.norhaven.app.data.Mail
@@ -164,7 +159,6 @@ private enum class Creating { MAIL, DUCK, MAILBOX, SITE, SUB, NODE }
 private fun Main(model: AppModel, system: SystemState, settings: @Composable () -> Unit) {
     var creating by rememberSaveable { mutableStateOf<Creating?>(null) }
     var managing by rememberSaveable { mutableStateOf(false) }
-    var picking by rememberSaveable { mutableStateOf(false) }
     var switching by rememberSaveable { mutableStateOf(false) }
     // 正在哪个页面里搜索；换到别的页面就结束。
     var searchIn by rememberSaveable { mutableStateOf<Tab?>(null) }
@@ -205,6 +199,7 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
         model.mail.boxKeyword = ""
         model.panel.npm.keyword = ""
         model.panel.store.keyword = ""
+        model.panel.renewlet.keyword = ""
         model.panel.mailpit.run {
             show(view.copy(keyword = ""))
             addressKeyword = ""
@@ -250,25 +245,24 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
                 when (page) {
                     Tab.HOME -> HomeScreen(model, list, top)
                     Tab.NOTICES -> NoticeScreen(model, list, top)
-                    Tab.INBOX -> InboxScreen(model, list, top) { picking = true }
+                    Tab.INBOX -> InboxScreen(model, list, top)
                     Tab.DUCK -> DuckScreen(model, list, top)
                     Tab.BOXES -> MailboxScreen(model, list, top)
-                    Tab.KOMARI -> KomariScreen(model, list, top) { picking = true }
+                    Tab.KOMARI -> KomariScreen(model, list, top)
                     Tab.MAIL_SET -> MailSettings(Root(model, list, top))
                     else -> PanelRoot(Root(model, list, top), page)
                 }
             }
-            val filters = tab == Tab.NOTICES || (tab == Tab.DUCK && model.mail.duckAccounts.size > 1)
+            val filters = tab == Tab.NOTICES
             Box(Modifier.fillMaxWidth().onSizeChanged { measured = it.height }) {
                 BarVeil(list.canScrollBackward || searching, back, fade = !filters && !searching)
                 Column(Modifier.fillMaxWidth().statusBarsPadding().pointerInput(Unit) { detectTapGestures {} }) {
                     if (searching) SearchBar(model, ::stopSearch) { managing = true } else TopBar(model, system, { switching = true }, { managing = true }) {
-                        // 总览里搜的是邮件，没有邮件时搜通知；续费项目有单独的搜索页。
+                        // 总览里搜的是邮件，没有邮件时搜通知。
                         if (tab == Tab.HOME) if (model.mail.on) model.mail.openInbox() else model.tab = Tab.NOTICES
-                        if (tab == Tab.RENEWALS) model.panel.go("list") else searchIn = model.tab
+                        searchIn = model.tab
                     }
-                    if (tab == Tab.NOTICES) NoticeChips(hub) { picking = true }
-                    if (tab == Tab.DUCK && filters) DuckChips(model)
+                    if (filters) NoticeFilters(hub)
                 }
             }
             if (!searching) {
@@ -329,7 +323,6 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     }
     if (managing) InboxMenu(model) { managing = false }
     if (switching) ModuleSheet(model) { switching = false }
-    if (picking) ScopeSheet(model) { picking = false }
     hub.opened?.let { NoticeSheet(model, it) { hub.opened = null } }
     hub.source(model.levelOf)?.let { LevelSheet(model, it) { model.levelOf = null } }
 }
@@ -412,22 +405,11 @@ private fun TopBar(model: AppModel, system: SystemState, onSwitch: () -> Unit, o
             else -> false
         }
         if (search) RoundButton(Glyph.Search, "搜索", onClick = onSearch)
-        if (tab == Tab.KOMARI && hub.nodes.size > 1) NodeOrder(hub)
         if (tab == Tab.INBOX) RoundButton(Glyph.More, "更多操作", onClick = onMore)
         if (tab == Tab.PINGS && model.panel.komari.tasks.orEmpty().size > 1) RoundButton(Glyph.Tune, "调整顺序") { model.panel.go("sort", "tasks") }
         if (tab == Tab.SUBS && store.of(StoreKind.SUB).isNotEmpty()) RoundButton(Glyph.Sync, if (store.flowBusy) "正在刷新流量" else "刷新流量", enabled = !store.flowBusy) {
             work.launch { model.show(store.loadFlows(fresh = true) ?: "流量已更新") }
         }
-    }
-}
-
-@Composable
-private fun NodeOrder(hub: HubModel) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    RoundButton(Glyph.Tune, "排序") { open = true }
-    if (open) ChoiceSheet("排序", "与 Komari 一致", Glyph.Tune, NodeSort.entries.map { Choice(it.name, it.label, null) }, hub.sort?.name, { open = false }) { picked ->
-        hub.sort = NodeSort.entries.firstOrNull { it.name == picked }
-        open = false
     }
 }
 
@@ -448,6 +430,7 @@ private fun SearchBar(model: AppModel, onStop: () -> Unit, onMore: () -> Unit) =
         Tab.PIT_ADDRESSES -> Triple(panel.mailpit.addressKeyword, { text: String -> panel.mailpit.addressKeyword = text }, "搜索地址")
         Tab.NOTICES -> Triple(hub.keyword, hub::search, "搜索标题或内容")
         Tab.SITES -> Triple(panel.npm.keyword, { text: String -> panel.npm.keyword = text }, "搜索域名或转发地址")
+        Tab.RENEWALS -> Triple(panel.renewlet.keyword, { text: String -> panel.renewlet.keyword = text }, "搜索名称、备注或标签")
         Tab.SUBS, Tab.FILES -> Triple(panel.store.keyword, { text: String -> panel.store.keyword = text }, "搜索名称")
         else -> Triple(hub.nodeKeyword, { text: String -> hub.nodeKeyword = text }, "搜索名称、地区或分组")
     }
@@ -461,36 +444,6 @@ private fun SearchBar(model: AppModel, onStop: () -> Unit, onMore: () -> Unit) =
     )
     if (inbox && model.mail.keyword.isNotBlank()) RoundButton(Glyph.More, "更多操作", onClick = onMore)
     TextAction("取消", palette.text, onClick = onStop)
-}
-
-/** 选择查看范围：邮箱、节点分组或通知来源。 */
-@Composable
-private fun ScopeSheet(model: AppModel, onDismiss: () -> Unit) {
-    val hub = model.hub
-    when {
-        model.tab == Tab.KOMARI -> ChoiceSheet("分组", "全部节点", Glyph.Server, hub.nodeGroups.map { (name, count) -> Choice(name, name, "$count 台") }, hub.group, onDismiss) {
-            hub.group = it
-            onDismiss()
-        }
-        model.tab == Tab.NOTICES -> ChoiceSheet("来源", "全部来源", Glyph.Bell, hub.sources.orEmpty().map { Choice(it.id, it.name, null) }, hub.filter.sourceId, onDismiss) { picked ->
-            hub.choose(hub.source(picked)?.let { NoticeFilter(it.name, sourceId = it.id) } ?: HubModel.ALL)
-            onDismiss()
-        }
-        else -> MailboxSheet("邮箱", "全部邮箱", model.mail.mailboxes, model.mail.scope, onDismiss) {
-            model.mail.chooseScope(it)
-            onDismiss()
-        }
-    }
-}
-
-/** 有几个 Duck 账号时，选择看哪个的地址。 */
-@Composable
-private fun DuckChips(model: AppModel) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
-    Chip("全部账号", model.mail.duckAccount == null, fill = palette.card) { model.mail.chooseDuckAccount(null) }
-    model.mail.duckAccounts.forEach { account -> Chip(account.label, model.mail.duckAccount == account.id, fill = palette.card) { model.mail.chooseDuckAccount(account.id) } }
 }
 
 /** 底部栏下沿到屏幕底边的距离：有手势条时让开手势条，没有时留 10dp。 */

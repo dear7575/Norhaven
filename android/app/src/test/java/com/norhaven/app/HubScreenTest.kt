@@ -8,6 +8,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -58,6 +60,10 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         rule.waitForIdle()
     }
 
+    /** 图的说明里同时有这些内容。 */
+    private fun chart(vararg parts: String) =
+        rule.onAllNodes(SemanticsMatcher("图上有 ${parts.toList()}") { node -> node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { text -> parts.all { it in text } } == true }).fetchSemanticsNodes().isNotEmpty()
+
     /** 重新打开 App。 */
     private fun reopen() = AppModel(app)
 
@@ -65,22 +71,18 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     fun `查看节点、筛选和详情里的曲线`() {
         go("Komari", "7 / 8 在线")
         shot("komari")
-        rule.onAllNodesWithText("离线").onLast().performClick()
+        tap("离线 1")
         waitUntil { model.hub.shownNodes.size == 1 }
-        tap("欧洲")
-        assertEquals(listOf("法兰克福 01", "伦敦 01"), model.hub.shownNodes.map { it.name })
-        tap("全部")
-        rule.onNodeWithContentDescription("排序").performClick()
-        waitFor("与 Komari 一致")
-        shot("komari-sort")
-        tap("CPU 占用")
+        filter("欧洲", "komari-filter")
+        assertEquals("选了地区就不再只看离线", listOf("法兰克福 01", "伦敦 01"), model.hub.shownNodes.map { it.name })
+        shot("komari-filtered")
+        clearFilter()
+        assertEquals(8, model.hub.shownNodes.size)
+        filter("CPU 占用")
         assertEquals("离线的始终在最前", listOf("东京 02", "伦敦 01", "香港 01"), model.hub.shownNodes.map { it.name }.take(3))
-        gone("与 Komari 一致")
         assertEquals("没登录管理时只有节点和设置", listOf(Tab.KOMARI, Tab.KOMARI_SET), model.dockTabs)
-        rule.onAllNodesWithText("全部节点").onFirst().performClick()
-        tap("落地")
+        filter("落地")
         waitFor("4 / 4 在线")
-        gone("分组")
         tap("洛杉矶 01")
         waitFor("本月流量")
         waitUntil { rule.onAllNodesWithText("平均", substring = true).fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithContentDescription("平均", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -93,8 +95,16 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         tap("7 天")
         waitUntil { fake.requests.any { "n3/history?hours=168" in it } }
         tap("延迟")
+        waitUntil { chart("上海电信 最低", "上海联通 最低", "广东移动 最低", "IPv6 没有数据") }
+        rule.onAllNodesWithText("丢包 0.4%", substring = true).assertCountEquals(1)
+        rule.onNodeWithText("不通").performScrollToIfNeeded()
         shot("node-ping")
-        rule.onNodeWithText("离线提醒").performScrollToIfNeeded().performClick()
+        tap("广东移动")
+        waitUntil { chart("广东移动 最低") && !chart("上海电信") }
+        shot("node-ping-one")
+        tap("广东移动")
+        waitUntil { chart("上海电信 最低", "广东移动 最低") }
+        press("离线提醒")
         waitFor("手机不提醒")
         shot("level")
         tap("静音")
@@ -108,9 +118,9 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     fun `通知筛选、查看、标记和删除`() {
         go("通知", "数据库备份完成")
         shot("notices")
-        tap("告警")
+        filter("告警", "notice-filter")
         waitUntil { model.hub.notices.loaded && model.hub.notices.items.size == 1 }
-        tap("全部")
+        clearFilter()
         waitFor("流量日报")
         rule.onNodeWithText("香港 01，root 登录成功", substring = true).performClick()
         waitFor("复制内容")
@@ -676,14 +686,13 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     fun `换图标后 App 内的标志一起换`() {
         openPage(SettingsPage.ICON, "N 指北")
         shot("icons")
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("冰海 · 浅色"))
-        shot("icons-more")
-        rule.onNodeWithContentDescription("灯塔 · 浅色").performScrollTo().performClick()
-        assertEquals("C-light", Store(app).icon)
+        assertEquals(10, AppIcon.ALL.size)
+        rule.onNodeWithContentDescription("N 港灯 · 浅色").performScrollTo().performClick()
+        assertEquals("F-light", Store(app).icon)
         val pm = app.packageManager
-        AppIcon(Logo.C, true).apply(app)
+        AppIcon(Logo.F, true).apply(app)
         val main = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setPackage(app.packageName)
-        assertEquals(listOf("com.norhaven.app.IconCLight"), pm.queryIntentActivities(main, 0).map { it.activityInfo.name })
+        assertEquals(listOf("com.norhaven.app.IconFLight"), pm.queryIntentActivities(main, 0).map { it.activityInfo.name })
         back()
         waitUntil { model.settings == SettingsPage.MAIN }
         shot("settings-top")
@@ -695,8 +704,8 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         Shortcut.publish(app, AppIcon(), Shortcut.entries)
         assertEquals(listOf("复制最新验证码", "未读邮件", "最近通知", "服务器状态"), published().map { it.shortLabel })
         assertEquals(Shortcut.entries, published().map { Shortcut.of(it.intent) })
-        Shortcut.publish(app, AppIcon(Logo.C, true), Shortcut.entries)
-        assertEquals(setOf("com.norhaven.app.IconCLight"), published().map { it.activity?.className }.toSet())
+        Shortcut.publish(app, AppIcon(Logo.F, true), Shortcut.entries)
+        assertEquals(setOf("com.norhaven.app.IconFLight"), published().map { it.activity?.className }.toSet())
         Shortcut.clear(app)
         assertEquals(0, published().size)
 
@@ -721,13 +730,21 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         // 2.0 默认的图标占用 IconDark 和 IconLight，这两个入口现在是新图标。
         assertEquals(AppIcon(Logo.H), AppIcon.of("A-dark"))
         assertEquals(AppIcon(Logo.H, true), AppIcon.of("A-light"))
-        assertEquals(AppIcon(Logo.E, true), AppIcon.of("E-light"))
+        assertEquals(AppIcon(Logo.K, true), AppIcon.of("K-light"))
         val main = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setPackage(app.packageName)
         assertEquals(listOf("com.norhaven.app.IconDark"), app.packageManager.queryIntentActivities(main, 0).map { it.activityInfo.name })
         AppIcon.ALL.forEach { icon ->
             icon.apply(app)
             assertEquals(1, app.packageManager.queryIntentActivities(main, 0).size)
         }
+        // 3.2 去掉的几款：桌面入口还在，打开后换成默认款，不会出现两个图标。
+        assertEquals(listOf(true, false, false), listOf("C-light", "K-light", "A-dark").map(AppIcon::retired))
+        assertEquals(AppIcon(Logo.H, true), AppIcon.of("C-light"))
+        val pm = app.packageManager
+        val old = android.content.ComponentName(app, "com.norhaven.app.IconCLight")
+        pm.setComponentEnabledSetting(old, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+        AppIcon.of("C-light").apply(app)
+        assertEquals(listOf("com.norhaven.app.IconLight"), pm.queryIntentActivities(main, 0).map { it.activityInfo.name })
     }
 
     @Test

@@ -113,7 +113,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.norhaven.app.Tab
 import com.norhaven.app.data.Mail
 import com.norhaven.app.data.prettyCode
 import com.norhaven.app.data.shortTime
@@ -305,13 +304,16 @@ fun MailRow(id: Any, sender: String, subject: String, code: String?, at: Instant
     ActionRow(id, copy, delete, menu, modifier, if (unread) "未读" else null, onClick = onClick) {
         Avatar(sender, 34.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-            Label(sender, if (unread) Type.row.copy(fontWeight = FontWeight.SemiBold) else Type.row)
+            // 时间和验证码各在一行的末尾，右边对齐。
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(sender, if (unread) Type.row.copy(fontWeight = FontWeight.SemiBold) else Type.row, Modifier.weight(1f))
+                Stamp(shortTime(at), unread)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label(subject, Type.facts, Modifier.weight(1f), if (unread) colors.text2 else colors.text3)
                 if (code != null) CodeTag(code)
             }
         }
-        Stamp(shortTime(at), unread)
     }
 }
 
@@ -342,36 +344,6 @@ fun SectionBar(text: String, count: Int? = null, top: Dp = 18.dp, action: String
             press.shrink.clip(CircleShape).background(palette.field).tap(press, onClick = onAction).padding(horizontal = 9.dp, vertical = 3.dp),
             palette.text3,
         )
-    }
-}
-
-@Composable
-fun Chip(text: String, selected: Boolean, count: Int? = null, fill: Color = palette.field, onClick: () -> Unit) {
-    val colors = palette
-    val press = rememberPress(0.94f)
-    val back by animateColorAsState(if (selected) colors.solid else fill, tween(140), label = "chip")
-    Row(
-        press.shrink.heightIn(min = 28.dp).clip(CircleShape).background(back).tap(press, Feel.TICK, role = Role.Tab, onClick = onClick)
-            .semantics { this.selected = selected }.padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Label(text, Type.pill, color = if (selected) colors.solidText else colors.text2)
-        if (count != null) Label("$count", Type.tag.digits, color = if (selected) colors.solidText.copy(alpha = 0.78f) else colors.text3)
-    }
-}
-
-/** 筛选行最前面的范围选择，点开后从列表里选。 */
-@Composable
-fun PickChip(text: String, onClick: () -> Unit) {
-    val press = rememberPress(0.94f)
-    Row(
-        press.shrink.heightIn(min = 28.dp).widthIn(max = 220.dp).clip(CircleShape).background(palette.primary).tap(press, role = Role.DropdownList, onClick = onClick).padding(start = 12.dp, end = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Label(text, Type.pill, Modifier.weight(1f, fill = false), palette.primaryText)
-        Glyph(Glyph.Down, 12.dp, tint = palette.primaryText)
     }
 }
 

@@ -107,9 +107,9 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("blog.example.net")
         waitFor("需要处理")
         shot("npm-home")
-        press("出错")
+        filter("出错")
         waitUntil { model.panel.npm.shown.map { it.title } == listOf("git.example.com") }
-        rule.runOnIdle { model.panel.npm.filter = SiteFilter.All }
+        clearFilter()
         rule.onNodeWithContentDescription("搜索").performClick()
         type("搜索域名或转发地址", "10.0.0.6")
         waitUntil { model.panel.npm.shown.map { it.title } == listOf("music.example.com") }

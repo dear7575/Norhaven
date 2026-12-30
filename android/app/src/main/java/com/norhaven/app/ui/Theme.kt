@@ -65,6 +65,8 @@ data class Palette(
     val accentSoft: Color,
     /** 图上的第二条线，与 [switchOn] 搭配时色弱也能分清。 */
     val line2: Color,
+    /** 图上线再多时接着用的颜色，相邻的两种色弱也能分清。 */
+    val moreLines: List<Color>,
     val good: Color,
     val warning: Color,
     val warningSoft: Color,
@@ -103,6 +105,7 @@ internal val Light = Palette(
     accentSoft = Color(0xFFFFF4EE),
     good = Color(0xFF2FB26A),
     line2 = Color(0xFFE0541B),
+    moreLines = listOf(Color(0xFF00B894), Color(0xFFF2A600), Color(0xFFEE7FAC), Color(0xFF008A17)),
     warning = Color(0xFF936600),
     warningSoft = Color(0xFFF9F4E6),
     danger = Color(0xFFDC3F3A),
@@ -140,6 +143,7 @@ internal val Dark = Palette(
     accentSoft = Color(0xFF2E211B),
     good = Color(0xFF2FB26A),
     line2 = Color(0xFFE8622A),
+    moreLines = listOf(Color(0xFF00A888), Color(0xFFD28E05), Color(0xFFE24D8B), Color(0xFF0AAC23)),
     warning = Color(0xFFD9B463),
     warningSoft = Color(0xFF2D281C),
     danger = Color(0xFFE5605A),

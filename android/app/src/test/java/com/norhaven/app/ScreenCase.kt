@@ -225,6 +225,22 @@ abstract class ScreenCase(private val theme: String) {
         submit(button, message)
     }
 
+    /** 点开筛选面板，选一项。 */
+    protected fun filter(text: String, shot: String? = null) {
+        rule.onAllNodesWithContentDescription("筛选，现在是", substring = true).onLast().performClick()
+        waitUntil { rule.onAllNodesWithContentDescription("关闭").fetchSemanticsNodes().isNotEmpty() }
+        if (shot != null) shot(shot)
+        rule.onAllNodesWithText(text).onLast().performClick()
+        waitUntil { rule.onAllNodesWithContentDescription("关闭").fetchSemanticsNodes().isEmpty() }
+        settle()
+    }
+
+    /** 点筛选按钮上的叉。 */
+    protected fun clearFilter() {
+        rule.onAllNodesWithContentDescription("清除筛选").onLast().performClick()
+        settle()
+    }
+
     protected fun gone(text: String) {
         waitUntil { rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
         settle()

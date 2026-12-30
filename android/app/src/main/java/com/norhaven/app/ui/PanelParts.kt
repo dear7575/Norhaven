@@ -36,6 +36,7 @@ import androidx.core.net.toUri
 import com.norhaven.app.AppModel
 import com.norhaven.app.PanelModel
 import com.norhaven.app.Tab
+import com.norhaven.app.data.HubService
 import com.norhaven.app.data.readable
 import java.io.IOException
 import java.time.ZoneId
@@ -256,6 +257,13 @@ fun Choose(title: String, options: List<Pair<String, String>>, value: String, ic
         picked?.let(onPick)
         open = false
     }
+}
+
+/** 接入了几个同类服务时，选择看哪一个；放得下时并排，多了再点开选。 */
+@Composable
+fun WhichService(services: List<HubService>, picked: String, onPick: (String) -> Unit) {
+    if (services.size <= 3) return Segments(services.map { it.id to it.name }, picked, onPick)
+    Card { ChooseRow("正在查看", services.map { it.id to it.name }, picked, Glyph.Server, onPick) }
 }
 
 /** 设置行里的单选，右侧显示当前值。 */

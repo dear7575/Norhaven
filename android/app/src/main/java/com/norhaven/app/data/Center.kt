@@ -28,6 +28,8 @@ data class Node(
     val netOut: Long?,
     val ping: Double?,
     val loss: Double?,
+    /** 每项延迟监测；服务器是旧版时为空。 */
+    val pings: List<Ping>,
     val trafficUsed: Long,
     /** 0 表示不限流量。 */
     val trafficLimit: Long,
@@ -75,7 +77,15 @@ data class HubService(
     }
 }
 
-data class NodeHistory(val start: Instant, val end: Instant, val load: List<LoadPoint>, val ping: List<Pair<Instant, Double>>)
+data class NodeHistory(
+    val start: Instant, val end: Instant, val load: List<LoadPoint>,
+    /** 全部监测的平均值。 */
+    val ping: List<Pair<Instant, Double>>,
+    val pings: List<Ping>,
+)
+
+/** 一项延迟监测；[latest] 为 null 表示没有连通。 */
+data class Ping(val id: String, val name: String, val latest: Double?, val average: Double?, val loss: Double?, val points: List<Pair<Instant, Double>>)
 
 data class LoadPoint(val at: Instant, val cpu: Double?, val ram: Double?, val disk: Double?, val netIn: Double?, val netOut: Double?)
 
@@ -160,6 +170,7 @@ private fun JSONObject.toNode(serviceId: String) = Node(
     netOut = number("netOut")?.toLong(),
     ping = number("ping"),
     loss = number("loss"),
+    pings = pings(),
     trafficUsed = optLong("trafficUsed"),
     trafficLimit = optLong("trafficLimit"),
     trafficResetAt = parseTime(text("trafficResetAt"), ZoneOffset.UTC),
@@ -171,8 +182,16 @@ fun JSONObject.toHistory() = NodeHistory(
     load = (optJSONArray("load") ?: JSONArray()).mapObjects {
         LoadPoint(Instant.ofEpochSecond(it.getLong("t")), it.number("cpu"), it.number("ram"), it.number("disk"), it.number("netIn"), it.number("netOut"))
     },
-    ping = (optJSONArray("ping") ?: JSONArray()).mapObjects { it.number("value")?.let { value -> Instant.ofEpochSecond(it.getLong("t")) to value } }.filterNotNull(),
+    ping = points("ping"),
+    pings = pings(),
 )
+
+private fun JSONObject.points(key: String) =
+    (optJSONArray(key) ?: JSONArray()).mapObjects { it.number("value")?.let { value -> Instant.ofEpochSecond(it.getLong("t")) to value } }.filterNotNull()
+
+private fun JSONObject.pings() = (optJSONArray("pings") ?: JSONArray()).mapObjects {
+    Ping(it.getString("id"), it.getString("name"), it.number("latest"), it.number("average"), it.number("loss"), it.points("points"))
+}
 
 fun JSONObject.toNotice() = Notice(
     id = getLong("id"),

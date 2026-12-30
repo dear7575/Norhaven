@@ -199,6 +199,7 @@ class FakeHub(private val now: Instant) {
             .put("online", online).put("lastSeen", now.minusSeconds(if (online) 2 else 190).toString()).put("uptime", days * 86_400 + 7_300)
             .put("cpu", cpu).put("ram", (total * ram).toLong()).put("ramTotal", total).put("disk", (space * disk).toLong()).put("diskTotal", space)
             .put("netIn", down).put("netOut", up).put("ping", ping ?: JSONObject.NULL).put("loss", if (ping == null) JSONObject.NULL else 0)
+            .put("pings", if (ping == null) JSONArray() else JSONArray(LINES.map { (name, more) -> JSONObject().put("id", name).put("name", name).put("latest", if (more == null) JSONObject.NULL else ping + more).put("loss", if (more == null) 100 else 0) }))
             .put("trafficUsed", 612L shl 30).put("trafficLimit", 1L shl 40).put("trafficResetAt", now.plus(Duration.ofDays(4)).toString())
     }
 
@@ -295,6 +296,11 @@ class FakeHub(private val now: Instant) {
             JSONObject().put("t", at(it)).put("cpu", 18 + 12 * sin(it / 9.0) + if (it in 48..56) 32 else 0).put("ram", (4.5 + 0.4 * sin(it / 20.0)) * (1L shl 30))
                 .put("disk", 70.0 * (1L shl 30)).put("netIn", (5 + 3 * sin(it / 7.0)) * 1_000_000).put("netOut", (1.6 + sin(it / 5.0)) * 1_000_000)
         })).put("ping", JSONArray(spots.map { JSONObject().put("t", at(it)).put("value", 36 + 6 * sin(it / 4.0)) }))
+            .put("pings", JSONArray(LINES.mapIndexed { index, (name, more) ->
+                val points = if (more == null) emptyList() else spots.map { JSONObject().put("t", at(it)).put("value", 36 + more + 5 * sin(it / (4.0 + index))) }
+                JSONObject().put("id", name).put("name", name).put("latest", if (more == null) JSONObject.NULL else 36 + more).put("average", if (more == null) JSONObject.NULL else 36 + more)
+                    .put("loss", if (more == null) 100 else index * 0.4).put("points", JSONArray(points))
+            }))
     }
 
     private fun items(list: List<JSONObject>) = JSONObject().put("items", JSONArray(list))
@@ -305,5 +311,8 @@ class FakeHub(private val now: Instant) {
         /** 示例里“邮件”的编号。 */
         const val MAIL = "m1"
         const val MAIL_LOST = "管理密码已更换，请重新填写"
+
+        /** 延迟监测，和平均值相差多少；null 表示连不通。 */
+        private val LINES = listOf("上海电信" to -8, "上海联通" to 4, "广东移动" to 31, "IPv6" to null)
     }
 }

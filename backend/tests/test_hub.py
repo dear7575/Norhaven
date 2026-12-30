@@ -312,7 +312,7 @@ STATUS = {
         "client": "a", "time": "2026-12-27T10:00:00.123456789Z", "cpu": 18.5, "ram": 500, "ram_total": 1000, "disk": 70, "disk_total": 80,
         "net_in": 10, "net_out": 20, "net_total_up": 300, "net_total_down": 312, "online": True, "uptime": 3600,
         "traffic_cycle_end": "2027-01-01T00:00:00Z",
-        "ping": {"1": {"latest": 30, "loss": 0}, "2": {"latest": 42, "loss": 1}, "3": {"latest": -1, "loss": 100}},
+        "ping": {"10": {"name": "移动", "latest": -1, "loss": 100}, "1": {"name": "电信", "latest": 30, "loss": 0}, "2": {"name": "联通", "latest": 42, "loss": 1.26}},
     },
 }
 
@@ -340,7 +340,9 @@ def test_nodes_are_merged_and_sorted() -> None:
 
     assert requests[0].headers["authorization"] == "Bearer key"
     assert (first["name"], first["region"], first["online"], first["cpu"]) == ("香港 01", "HK", True, 18.5)
-    assert (first["ping"], first["loss"], first["trafficUsed"]) == (36, 33.7, 612)
+    assert (first["ping"], first["loss"], first["trafficUsed"]) == (36, 33.8, 612)
+    assert [(item["name"], item["latest"], item["loss"]) for item in first["pings"]] == [("电信", 30, 0), ("联通", 42, 1.3), ("移动", None, 100)]
+    assert second["pings"] == []
     assert first["lastSeen"] == "2026-12-27T10:00:00Z" and first["trafficResetAt"] == "2027-01-01T00:00:00Z"
     # 从未上报过的节点没有数值，但仍要列出。
     assert (second["name"], second["online"], second["cpu"], second["ramTotal"]) == ("东京 02", False, None, 1024)
@@ -380,14 +382,27 @@ def test_history_is_averaged_and_skips_lost_pings() -> None:
 
     def call(http, method, params=None):
         if params and params.get("type") == "ping":
-            return {"records": [{"time": at(10), "value": 40}, {"time": at(10), "value": -1}]}
+            return {
+                "records": [
+                    {"task_id": 1, "time": at(10), "value": 40}, {"task_id": 1, "time": at(10), "value": -1}, {"task_id": 2, "time": at(10), "value": 80},
+                    {"task_id": 3, "time": at(10), "value": -1},
+                ],
+                "tasks": [
+                    {"id": 2, "name": "联通", "latest": 80, "avg": 80, "loss": 0, "total": 1}, {"id": 1, "name": "电信", "latest": 40, "avg": 40, "loss": 50, "total": 2},
+                    {"id": 3, "name": "移动", "latest": -1, "avg": 0, "loss": 100, "total": 1}, {"id": 4, "name": "新加的", "latest": -1, "avg": 0, "loss": 0, "total": 0},
+                ],
+            }
         return original(http, method, params)
 
     client._call = call
     result = load("a", 24)
 
     assert [(point["cpu"], point["ram"]) for point in result["load"]] == [(20, 2)]
-    assert [point["value"] for point in result["ping"]] == [40]
+    assert [point["value"] for point in result["ping"]] == [60]
+    # 每项监测单独一条线，顺序与 Komari 一致。
+    assert [(item["name"], item["latest"], item["average"], item["loss"], [point["value"] for point in item["points"]]) for item in result["pings"]] == [
+        ("联通", 80, 80, 0, [80]), ("电信", 40, 40, 50, [40]), ("移动", None, None, 100, []), ("新加的", None, None, None, []),
+    ]
     assert result["end"] - result["start"] == 24 * 3600
 
 

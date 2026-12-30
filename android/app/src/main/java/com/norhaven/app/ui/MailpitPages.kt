@@ -1,6 +1,5 @@
 package com.norhaven.app.ui
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +47,6 @@ private fun AppModel.copyCode(code: String) = copy(code, "已复制 $code", secr
 fun PitInboxPage(root: Root, pit: MailpitModel) {
     val model = root.model
     val work = rememberCoroutineScope()
-    var picking by rememberSaveable { mutableStateOf(false) }
     val list = pit.list
     val view = pit.view
     val days = remember(list.items) { list.items.groupBy { dayLabel(it.at) } }
@@ -73,12 +70,16 @@ fun PitInboxPage(root: Root, pit: MailpitModel) {
             }
         }
         item(key = "chips") {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
-                PickChip(view.address ?: "全部地址") { picking = true }
-                PitFilter.entries.forEach { filter ->
-                    Chip(filter.label, filter == view.filter, if (filter == PitFilter.UNREAD) pit.unread.takeIf { it > 0 } else null, palette.card) { pit.show(view.copy(filter = filter)) }
-                }
-            }
+            val unread = view.filter == PitFilter.UNREAD
+            FilterBar(
+                "收件箱",
+                listOf(
+                    FilterGroup("内容", listOf(PitFilter.ALL, PitFilter.CODE).map { FilterOption(it.name, it.label) }, if (unread) PitFilter.ALL.name else view.filter.name) { pit.show(pit.view.copy(filter = PitFilter.valueOf(it))) },
+                    FilterGroup("地址", listOf(FilterOption("", "全部地址")) + pit.home?.addresses.orEmpty().map { FilterOption(it.address, it.address, it.total) }, view.address.orEmpty(), icon = Glyph.At) { pit.show(pit.view.copy(address = it.ifEmpty { null })) },
+                ),
+                "全部地址",
+                quick = QuickFilter("未读", pit.unread.takeIf { it > 0 }, unread) { pit.show(view.copy(filter = if (it) PitFilter.UNREAD else PitFilter.ALL)) },
+            )
         }
         if (!state(list.loaded, pit.error, model.panel)) return@RootPage
         days.entries.forEachIndexed { index, (day, mails) ->
@@ -97,10 +98,6 @@ fun PitInboxPage(root: Root, pit: MailpitModel) {
                 else -> EmptyState("还没有邮件", "Mailpit 收到新邮件后会显示在这里。")
             }
         }
-    }
-    if (picking) ChoiceSheet("地址", "全部地址", Glyph.At, pit.home?.addresses.orEmpty().map { Choice(it.address, it.address, if (it.unread > 0) "${it.unread} 未读" else "${it.total} 封") }, view.address, { picking = false }) {
-        pit.show(view.copy(address = it))
-        picking = false
     }
 }
 

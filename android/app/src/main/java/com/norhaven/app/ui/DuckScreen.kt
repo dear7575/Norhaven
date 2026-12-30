@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.norhaven.app.AppModel
+import com.norhaven.app.MailModel
 import com.norhaven.app.SettingsPage
 import com.norhaven.app.data.DuckAddress
 import com.norhaven.app.data.Mailbox
@@ -41,7 +42,7 @@ fun DuckScreen(model: AppModel, list: LazyListState, top: Dp) {
     OnListEnd(list) { model.mail.moreDuck() }
     PullList(model, list, top) {
         if (state.error != null) item { EmptyState("没能读取地址", state.error, "重试") { model.mail.loadDuck(reset = true) } }
-        if (state.items.isNotEmpty()) item(key = "count") { SectionBar("Duck 地址", state.total, 10.dp) }
+        if (state.items.isNotEmpty() || model.mail.duckAccount != null) item(key = "count") { DuckFilters(model.mail) }
         cardItems(state.items, { it.id }) { DuckRow(model, it, { editing = it }) { model.mail.removeDuck(it) } }
         when {
             // 首次加载和底部翻页分开标识，否则加载完后列表会跟着“加载中”一起跳到底部。
@@ -58,6 +59,14 @@ fun DuckScreen(model: AppModel, list: LazyListState, top: Dp) {
     }
     editing?.let { DuckEditor(model, it) { editing = null } }
 }
+
+/** 有几个 Duck 账号时，可以选看哪个的地址。 */
+@Composable
+private fun DuckFilters(mail: MailModel) = FilterBar(
+    "Duck 地址 ${mail.duck.total}",
+    listOf(FilterGroup("账号", listOf(FilterOption("", "全部账号")) + mail.duckAccounts.takeIf { it.size > 1 }.orEmpty().map { FilterOption(it.id, it.label) }, mail.duckAccount.orEmpty(), icon = Glyph.Shield) { mail.chooseDuckAccount(it.ifEmpty { null }) }),
+    "全部账号", top = 10.dp,
+)
 
 /** 点一下复制地址；右滑编辑，左滑删除，长按显示全部操作。 */
 @Composable

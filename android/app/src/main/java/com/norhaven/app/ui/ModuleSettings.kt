@@ -267,7 +267,7 @@ fun KomariSettings(root: Root) {
         }
         // 排序和总览里几个 Komari 是同一项，开关和移除则各管各的。
         val module = Module(Module.KOMARI, Module.KOMARI, service.name, service, enabled = service.enabled)
-        if (all.size > 1) chips(all.map { it.id to it.name }, service.id, 8) { chosen = it }
+        if (all.size > 1) block(8.dp) { WhichService(all, service.id) { chosen = it } }
         block(if (all.size > 1) 14.dp else 8.dp) { ModuleHead(model, module) }
         if (ready) komariGroups(model) else if (service.enabled && !service.signed) block {
             Group(note = "用管理员账号登录后，可以管理节点、延迟监测和站点设置。") { SettingRow("登录后管理", Glyph.Key, go = Go.NEXT) { model.editService(service.id) } }

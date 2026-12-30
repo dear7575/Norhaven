@@ -24,7 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** 通知列表的筛选，同一时间只选一项。 */
-data class NoticeFilter(val label: String, val unread: Boolean = false, val alert: Boolean = false, val sourceId: String? = null)
+data class NoticeFilter(val unread: Boolean = false, val alert: Boolean = false, val sourceId: String? = null)
 
 /** 节点的排序；离线的始终在最前。 */
 enum class NodeSort(val label: String) { NAME("名称"), CPU("CPU 占用"), RAM("内存占用"), DISK("硬盘占用"), SPEED("网速") }
@@ -288,9 +288,6 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
 
     // ---------- 通知 ----------
 
-    val filters: List<NoticeFilter>
-        get() = listOf(ALL, UNREAD, ALERT) + sources.orEmpty().filter { it.lastAt != null }.sortedByDescending { it.lastAt }.take(MAX_CHIPS).map { NoticeFilter(it.name, sourceId = it.id) }
-
     /** 处理过通知里的按钮后，重新读取通知上的按钮。 */
     fun refreshNotices() {
         loadRecent()
@@ -321,7 +318,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     /** 只看一个来源的通知。 */
     fun showSource(source: NoticeSource) {
         model.tab = Tab.NOTICES
-        choose(NoticeFilter(source.name, sourceId = source.id))
+        choose(NoticeFilter(sourceId = source.id))
     }
 
     fun search(text: String) {
@@ -506,12 +503,9 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     }
 
     companion object {
-        val ALL = NoticeFilter("全部")
-        val UNREAD = NoticeFilter("未读", unread = true)
-        val ALERT = NoticeFilter("告警", alert = true)
+        val ALL = NoticeFilter()
         const val NEW = ""
         private const val PAGE = 50
         private const val RECENT = 5
-        private const val MAX_CHIPS = 5
     }
 }
