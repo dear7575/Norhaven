@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -43,7 +42,7 @@ class FilterOption(val id: String, val text: String, val count: Int? = null)
 
 /** 筛选面板里的一组，第一项表示不筛选；[sort] 是排序，不算筛选。 */
 class FilterGroup(
-    val title: String, val options: List<FilterOption>, val picked: String, val sort: Boolean = false, val icon: ImageVector = Glyph.Layers, val onPick: (String) -> Unit,
+    val title: String, val options: List<FilterOption>, val picked: String, val sort: Boolean = false, val onPick: (String) -> Unit,
 ) {
     val active get() = !sort && picked != options.first().id
     /** 文字太长，一行放不下三个。 */
@@ -126,8 +125,8 @@ private fun FilterSheet(groups: List<FilterGroup>, onDismiss: () -> Unit) {
                         val first = if (at == 0) 16.dp else 0.dp
                         val last = if (at == shown.lastIndex) 16.dp else 0.dp
                         Column(Modifier.clip(RoundedCornerShape(first, first, last, last)).background(palette.card)) {
-                            if (at > 0) Divider(47.dp)
-                            ChoiceRow(option.text, option.count?.let { "$it" }, if (option === group.options.first()) Glyph.Layers else group.icon, option.id == group.picked) { pick(group, option) }
+                            if (at > 0) Divider(14.dp)
+                            ChoiceRow(option.text, option.count?.let { "$it" }, null, option.id == group.picked) { pick(group, option) }
                         }
                     }
                     if (shown.isEmpty()) item(key = "none-${group.title}") { EmptyState("没有找到") }

@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,7 @@ import com.norhaven.app.data.on
 import com.norhaven.app.data.segment
 import com.norhaven.app.data.shortTime
 import com.norhaven.app.data.shownName
+import com.norhaven.app.data.spaced
 import com.norhaven.app.data.text
 import com.norhaven.app.data.usageText
 import com.norhaven.app.notify.Link
@@ -90,7 +92,7 @@ fun storeIcon(kind: StoreKind) = when (kind) {
 
 /** 列表的标题，用到标签时右边可以按标签筛选。 */
 private fun LazyListScope.tagFilter(store: SubStoreModel, title: String) = item(key = "tags") {
-    FilterBar(title, listOf(FilterGroup("标签", listOf(FilterOption("", "全部标签")) + store.tags.map { FilterOption(it, it) }, store.tag.orEmpty(), icon = Glyph.Tag) { store.tag = it.ifEmpty { null } }), "全部标签")
+    FilterBar(title, listOf(FilterGroup("标签", listOf(FilterOption("", "全部标签")) + store.tags.map { FilterOption(it, it) }, store.tag.orEmpty()) { store.tag = it.ifEmpty { null } }), "全部标签")
 }
 
 private fun LazyListScope.itemRows(panel: PanelModel, store: SubStoreModel, kind: StoreKind, title: String?, top: Int, trailing: (@Composable (StoreItem) -> Unit)? = null) {
@@ -194,10 +196,13 @@ fun GistPage(root: Root, store: SubStoreModel) {
         }
         block {
             Group {
-                SettingRow("全部同步", Glyph.Sync) {
-                    work.launch {
+                var syncing by remember { mutableStateOf(false) }
+                SettingRow(if (syncing) "正在同步" else "全部同步", Glyph.Sync) {
+                    if (!syncing) work.launch {
+                        syncing = true
                         model.show("正在同步")
                         panel.send("GET", "sync/artifacts", done = "同步完成")?.let(model::show)
+                        syncing = false
                     }
                 }
             }
@@ -377,8 +382,8 @@ private fun FlowCard(flow: Flow) = Card {
 /** 选择客户端和有效期，生成并复制链接；[share] 不为空时直接用已有的链接。 */
 @Composable
 private fun ShareSheet(model: AppModel, store: SubStoreModel, item: StoreItem?, share: Share? = null, onDismiss: () -> Unit) = FormSheet("复制订阅链接", onDismiss) { _ ->
-    var client by remember { mutableStateOf("") }
-    var life by remember { mutableStateOf("30") }
+    var client by rememberSaveable { mutableStateOf("") }
+    var life by rememberSaveable { mutableStateOf("30") }
     val kind = item?.kind ?: share!!.kind
     Label(if (share != null) "链接不包含 Sub-Store 的后台地址。" else "会生成一个单独的链接，不包含 Sub-Store 的后台地址。拿到链接的人都能使用，可以随时在“分享链接”里删除。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text2, lines = 4)
     if (kind != StoreKind.FILE) FieldGroup("客户端") {
@@ -410,8 +415,8 @@ fun PickTile(text: String, on: Boolean, modifier: Modifier = Modifier, onClick: 
 }
 
 @Composable
-private fun DeleteSheet(model: AppModel, item: StoreItem, onDismiss: () -> Unit, onDone: () -> Unit) = FormSheet("删除 ${item.title}？", onDismiss) { busy ->
-    suspend fun remove(mode: String) = model.panel.send("DELETE", "${item.kind.one}/${segment(item.name)}?mode=$mode", done = if (mode == "archive") "已放进归档" else "已删除 ${item.title}")
+private fun DeleteSheet(model: AppModel, item: StoreItem, onDismiss: () -> Unit, onDone: () -> Unit) = FormSheet(spaced("删除", item.title) + "？", onDismiss) { busy ->
+    suspend fun remove(mode: String) = model.panel.send("DELETE", "${item.kind.one}/${segment(item.name)}?mode=$mode", done = if (mode == "archive") "已放进归档" else spaced("已删除", item.title))
     Label("放进归档后可以随时恢复。用到它的组合订阅、同步任务和分享链接会失效。", Type.body, Modifier.padding(horizontal = 6.dp), palette.text2, lines = 4)
     val finish = { onDismiss(); onDone() }
     SubmitButton("放进归档", busy = busy, onDone = finish) { remove("archive") }
@@ -424,8 +429,8 @@ private fun DeleteSheet(model: AppModel, item: StoreItem, onDismiss: () -> Unit,
 private fun PreviewPage(model: AppModel, store: SubStoreModel, onBack: () -> Unit) {
     val panel = model.panel
     val shown = remember { store.preview }
-    var side by remember { mutableStateOf("processed") }
-    var keyword by remember { mutableStateOf("") }
+    var side by rememberSaveable { mutableStateOf("processed") }
+    var keyword by rememberSaveable { mutableStateOf("") }
     var node by remember { mutableStateOf<JSONObject?>(null) }
     val load = rememberLoad(shown) { if (shown == null) JSONObject() else panel.ask("preview/${shown.kind.one}", shown.body) as? JSONObject ?: JSONObject() }
     PageFrame(shown?.title.orEmpty(), onBack, action = { RoundButton(Glyph.Sync, "刷新", onClick = load::again) }) {
@@ -582,7 +587,7 @@ private fun archiveLabel(entry: JSONObject) = when (entry.text("itemType")) {
 private fun SortPage(model: AppModel, store: SubStoreModel, onBack: () -> Unit) {
     val panel = model.panel
     val lists = StoreKind.entries.map { it.path to it.label } + ("artifacts" to "同步任务")
-    var list by remember { mutableStateOf("subs") }
+    var list by rememberSaveable { mutableStateOf("subs") }
     fun names(path: String) = StoreKind.entries.firstOrNull { it.path == path }?.let { kind -> store.of(kind).map { it.name to it.title } } ?: store.tasks.map { it.getString("name") to shownName(it) }
     val saved = names(list)
     var order by remember(list, saved) { mutableStateOf(saved) }
@@ -661,8 +666,8 @@ private fun TaskPage(model: AppModel, store: SubStoreModel, name: String, onBack
         if (url.isNotEmpty()) block(10.dp) { AppButton("复制 Gist 链接", Modifier.fillMaxWidth(), ButtonKind.PLAIN, Glyph.Copy, feel = Feel.DONE) { model.copy(url, "已复制链接", secret = true) } }
         block { AppButton("删除", Modifier.fillMaxWidth(), ButtonKind.DANGER, Glyph.Trash, feel = Feel.HEAVY) { deleting = true } }
     }
-    if (task != null && deleting) ConfirmDialog("删除 ${shownName(task)}？", "已经上传到 Gist 的文件也会一起删除，正在使用那个链接的客户端会更新失败。", "删除", { deleting = false }) {
-        panel.send("DELETE", "artifact/${segment(name)}", done = "已删除 ${shownName(task)}").also { if (it == null) onBack() }
+    if (task != null && deleting) ConfirmDialog(spaced("删除", shownName(task)) + "？", "已经上传到 Gist 的文件也会一起删除，正在使用那个链接的客户端会更新失败。", "删除", { deleting = false }) {
+        panel.send("DELETE", "artifact/${segment(name)}", done = spaced("已删除", shownName(task))).also { if (it == null) onBack() }
     }
 }
 

@@ -201,7 +201,7 @@ fun ModulesPage(model: AppModel, onBack: () -> Unit) {
     }
     if (picking) {
         val options = model.shownModules.filter { it.hasPages && it.key != Module.HOME }
-        ChoiceSheet("先显示", "总览", Glyph.Layers, options.map { Choice(it.key, it.name, null) }, model.start?.key, { picking = false }) { picked ->
+        ChoiceSheet("先显示", "总览", options.map { Choice(it.key, it.name, null) }, model.start?.key, { picking = false }) { picked ->
             model.startWith(options.firstOrNull { it.key == picked })
             picking = false
         }
@@ -273,7 +273,7 @@ fun BoardPage(model: AppModel, onBack: () -> Unit) {
         }
     }
     model.cards.firstOrNull { it.key == counting }?.let { card ->
-        ChoiceSheet(card.name, null, Glyph.Layers, card.counts.map { Choice("$it", if (it == 0) "不显示" else "$it 条", null) }, "${card.count}", { counting = null }) { picked ->
+        ChoiceSheet(card.name, null, card.counts.map { Choice("$it", if (it == 0) "不显示" else "$it 条", null) }, "${card.count}", { counting = null }) { picked ->
             picked?.toIntOrNull()?.let { model.countCard(card.key, it) }
             counting = null
         }

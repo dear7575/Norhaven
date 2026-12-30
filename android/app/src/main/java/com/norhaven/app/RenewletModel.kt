@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.norhaven.app.data.Renewal
 import com.norhaven.app.data.RenewletHome
+import com.norhaven.app.data.parsing
 import com.norhaven.app.data.readable
 import org.json.JSONObject
 import java.io.IOException
@@ -58,7 +59,7 @@ class RenewletModel(private val panel: PanelModel) {
     suspend fun load() {
         val from = panel.service?.id
         val found = try {
-            Result.success(RenewletHome(panel.read("home") as JSONObject))
+            Result.success(parsing { RenewletHome(panel.read("home") as JSONObject) })
         } catch (failure: IOException) {
             Result.failure(failure)
         }

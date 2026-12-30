@@ -315,6 +315,17 @@ private fun invalid(detail: JSONObject?): String {
     }
 }
 
+/** 解析各个服务返回的内容；服务升级后格式变了时，按读取失败处理，不能让 App 退出。 */
+inline fun <T> parsing(block: () -> T): T = try {
+    block()
+} catch (_: JSONException) {
+    throw ApiException(0, UNREADABLE)
+} catch (_: ClassCastException) {
+    throw ApiException(0, UNREADABLE)
+}
+
+const val UNREADABLE = "返回的内容无法识别，可能是版本有变化"
+
 /** 把异常转成能看懂的提示。 */
 fun Throwable.readable(): String = when (this) {
     is ApiException -> message.orEmpty()

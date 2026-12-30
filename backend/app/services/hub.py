@@ -497,12 +497,12 @@ class HubMonitor:
 
     def _run(self) -> None:
         while not self.stop_event.is_set():
-            try:
-                self.check_once()
-                self.check_menus()
-                self.hub.repository.delete_expired()
-            except Exception as exc:
-                logger.exception("检查服务状态出错：%s", exc)
+            # 各做各的，一项出错不影响其他。
+            for step in (self.check_once, self.check_menus, self.hub.repository.delete_expired):
+                try:
+                    step()
+                except Exception as exc:
+                    logger.exception("检查服务状态出错：%s", exc)
             self.stop_event.wait(self.INTERVAL_SECONDS)
 
     def check_once(self) -> None:

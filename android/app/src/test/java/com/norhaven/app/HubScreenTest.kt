@@ -290,7 +290,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasContentDescription("再加一个脚本"))
         rule.onNodeWithContentDescription("再加一个脚本").performClick()
         type("例如 SSH 登录提醒", "路由器")
-        submit("添加", "已添加 路由器")
+        submit("添加", "已添加路由器")
         waitFor("接收地址")
         gone("添加脚本")
         shot("source")
@@ -309,7 +309,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         gone("重新生成 Token？")
         press("移除模块")
         waitFor("脚本不能再发通知")
-        submit("移除", "已移除 路由器")
+        submit("移除", "已移除路由器")
         assertEquals(4, fake.hub.sources.size)
         waitUntil { model.settings == SettingsPage.ADD }
     }
@@ -393,7 +393,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         press("移除模块")
         waitFor("ClawEmail 和里面的邮件不受影响")
         shot("mail-remove")
-        submit("移除", "已移除 邮件")
+        submit("移除", "已移除邮件")
         assertTrue(model.modules.none { it.kind == Module.MAIL })
         assertTrue("ClawEmail 里的邮件不动", fake.mails.isNotEmpty())
         assertNull(Store(app).mail)
@@ -483,7 +483,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         tap("没有新的问题")
         waitFor("已忽略")
         shot("ignored")
-        rule.onNodeWithContentDescription("恢复 $title").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("恢复$title").performScrollTo().performClick()
         assertEquals(listOf(title), model.troubles.map { it.title })
         rule.runOnIdle { model.ignore(model.troubles.single()) }
 

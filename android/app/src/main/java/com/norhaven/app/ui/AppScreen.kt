@@ -58,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,20 +126,40 @@ fun AppScreen(
     onAllowIsland: () -> Unit,
 ) {
     val openRow = remember { mutableStateOf<Any?>(null) }
+    // 锁定时页面会拿掉，先记下填到一半的内容和看到的位置，解锁后接着来。
+    val kept = rememberSaveableStateHolder()
+    val lists = remember(model.session == null) { Tab.entries.associateWith { LazyListState() } }
+    LaunchedEffect(model.session == null) { if (model.session == null) kept.removeState(KEPT) }
     CompositionLocalProvider(LocalFeelOn provides model.feelOn, LocalOpenRow provides openRow, LocalAppIcon provides model.icon) {
         Surface(Modifier.fillMaxSize(), color = palette.page, contentColor = palette.text) {
             Box(Modifier.fillMaxSize()) {
                 when {
                     model.session == null -> LoginScreen(model)
                     model.locked -> LockScreen(onUnlock)
-                    else -> Main(model, system) {
-                        SettingsScreen(model, system, theme, onTheme, onFingerprint, onIcon, onAllowNotifications, onAllowBackground, onAllowIsland)
+                    else -> kept.SaveableStateProvider(KEPT) {
+                        Main(model, system, lists) {
+                            SettingsScreen(model, system, theme, onTheme, onFingerprint, onIcon, onAllowNotifications, onAllowBackground, onAllowIsland)
+                        }
                     }
                 }
                 if (model.session != null && !model.locked) UndoBar(model.undo, if (model.dockTabs.size > 1 || model.mail.detail != null) 68.dp else 6.dp, model::cancelUndo)
                 Toast(model.toast)
             }
         }
+    }
+}
+
+private const val KEPT = "main"
+
+/** [keys] 变了才执行，刚显示时不执行。 */
+@Composable
+private fun OnChange(vararg keys: Any?, action: () -> Unit) {
+    val seen = remember { mutableListOf(*keys) }
+    LaunchedEffect(*keys) {
+        if (seen == keys.toList()) return@LaunchedEffect
+        seen.clear()
+        seen.addAll(keys)
+        action()
     }
 }
 
@@ -156,26 +177,25 @@ private fun LockScreen(onUnlock: () -> Unit) = Column(
 private enum class Creating { MAIL, DUCK, MAILBOX, SITE, SUB, NODE }
 
 @Composable
-private fun Main(model: AppModel, system: SystemState, settings: @Composable () -> Unit) {
+private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListState>, settings: @Composable () -> Unit) {
     var creating by rememberSaveable { mutableStateOf<Creating?>(null) }
     var managing by rememberSaveable { mutableStateOf(false) }
     var switching by rememberSaveable { mutableStateOf(false) }
     // 正在哪个页面里搜索；换到别的页面就结束。
     var searchIn by rememberSaveable { mutableStateOf<Tab?>(null) }
     val searching = searchIn != null
-    val lists = remember { Tab.entries.associateWith { LazyListState() } }
     val tab = model.tab
     val list = lists.getValue(tab)
     val work = rememberCoroutineScope()
 
     val hub = model.hub
     // 换了查看范围就回到顶部；只切换页面时保留原来的位置。
-    LaunchedEffect(model.mail.scope, model.mail.keyword) { lists.getValue(Tab.INBOX).requestScrollToItem(0) }
-    LaunchedEffect(model.mail.duckAccount, model.mail.duckKeyword) { lists.getValue(Tab.DUCK).requestScrollToItem(0) }
-    LaunchedEffect(model.panel.mailpit.view) { lists.getValue(Tab.PIT_INBOX).requestScrollToItem(0) }
-    LaunchedEffect(hub.group, hub.area, hub.onlyOffline, hub.sort, hub.nodeKeyword) { lists.getValue(Tab.KOMARI).requestScrollToItem(0) }
-    LaunchedEffect(hub.filter, hub.keyword) { lists.getValue(Tab.NOTICES).requestScrollToItem(0) }
-    LaunchedEffect(model.panel.service?.id) { lists.forEach { (tab, list) -> if (tab.outside) list.requestScrollToItem(0) } }
+    OnChange(model.mail.scope, model.mail.keyword) { lists.getValue(Tab.INBOX).requestScrollToItem(0) }
+    OnChange(model.mail.duckAccount, model.mail.duckKeyword) { lists.getValue(Tab.DUCK).requestScrollToItem(0) }
+    OnChange(model.panel.mailpit.view) { lists.getValue(Tab.PIT_INBOX).requestScrollToItem(0) }
+    OnChange(hub.group, hub.area, hub.onlyOffline, hub.sort, hub.nodeKeyword) { lists.getValue(Tab.KOMARI).requestScrollToItem(0) }
+    OnChange(hub.filter, hub.keyword) { lists.getValue(Tab.NOTICES).requestScrollToItem(0) }
+    OnChange(model.panel.service?.id) { lists.forEach { (tab, list) -> if (tab.outside) list.requestScrollToItem(0) } }
     // “监测”和“设置”管理的是哪个 Komari；有几个时默认第一个。
     LaunchedEffect(tab.kind, hub.admins.map { it.id }) {
         if (tab.kind == Module.KOMARI && hub.admins.isNotEmpty() && hub.admins.none { it.id == model.panel.service?.id }) model.panel.open(hub.admins.first())
@@ -208,9 +228,13 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
 
     LaunchedEffect(tab) { if (searching && searchIn != tab) stopSearch() }
 
-    LaunchedEffect(model.closeSearch) {
-        if (model.closeSearch && searching) stopSearch()
-        model.closeSearch = false
+    LaunchedEffect(model.fromOutside) {
+        if (!model.fromOutside) return@LaunchedEffect
+        if (searching) stopSearch()
+        creating = null
+        managing = false
+        switching = false
+        model.fromOutside = false
     }
 
     // 先回到这个模块的第一页，再回到总览。

@@ -231,7 +231,7 @@ private fun FileFields(draft: Draft, store: SubStoreModel) {
 
 @Composable
 private fun SourcePicker(store: SubStoreModel, kind: StoreKind, value: String, onPick: (String) -> Unit) =
-    Choose(kind.label, store.of(kind).map { it.name to it.title }, value, storeIcon(kind), onPick)
+    Choose(kind.label, store.of(kind).map { it.name to it.title }, value, onPick)
 
 /** 组合订阅选哪些订阅；按标签选的以后新加的也会算进来。 */
 @Composable
@@ -414,7 +414,7 @@ private fun OperationFields(draft: Draft, store: SubStoreModel, type: String) {
             }
         }
         "Resolve Domain Operator" -> {
-            Choose("解析服务", listOf("Google" to "Google", "Cloudflare" to "Cloudflare", "Ali" to "阿里", "Tencent" to "腾讯", "IP-API" to "IP-API", "Custom" to "自定义"), draft.text("provider"), Glyph.Globe) { draft["provider"] = it }
+            Choose("解析服务", listOf("Google" to "Google", "Cloudflare" to "Cloudflare", "Ali" to "阿里", "Tencent" to "腾讯", "IP-API" to "IP-API", "Custom" to "自定义"), draft.text("provider")) { draft["provider"] = it }
             if (draft.text("provider") == "Custom") draft.Long("DNS 地址", "url", "https://dns.example.com/dns-query", height = 66.dp)
             draft.Pick("解析成", "type", listOf("IPv4" to "IPv4", "IPv6" to "IPv6"))
             Choose("解析之后", listOf("disabled" to "全部保留", "removeFailed" to "去掉解析失败的", "IPOnly" to "只留 IP 节点", "IPv4Only" to "只留 IPv4 节点", "IPv6Only" to "只留 IPv6 节点"), draft.text("filter")) { draft["filter"] = it }
@@ -470,7 +470,7 @@ fun TaskForm(model: AppModel, store: SubStoreModel, old: String, onBack: () -> U
                     }
                 }
                 SourcePicker(store, kind, draft.text("source")) { draft["source"] = it }
-                if (kind != StoreKind.FILE) Choose("客户端", CLIENTS.drop(1), draft.text("platform"), Glyph.Phone) { draft["platform"] = it }
+                if (kind != StoreKind.FILE) Choose("客户端", CLIENTS.drop(1), draft.text("platform")) { draft["platform"] = it }
             }
         }
         block(12.dp) {

@@ -122,13 +122,13 @@ fun RenewalForm(model: AppModel, home: RenewletHome, id: String, onBack: () -> U
         block(14.dp) {
             Form {
                 draft.Text("名称", "name", "例如 香港 VPS", max = 120)
-                Side({ draft.Text("价格", "price", "0.00", KeyboardType.Decimal, max = 14) }) { Choose("货币", currencyOptions(home.currencies, draft.text("currency")), draft.text("currency"), Glyph.Database) { draft["currency"] = it } }
+                Side({ draft.Text("价格", "price", "0.00", KeyboardType.Decimal, max = 14) }) { Choose("货币", currencyOptions(home.currencies, draft.text("currency")), draft.text("currency")) { draft["currency"] = it } }
                 val planned = if (once || draft.on("autoCalculateNextBillingDate")) plannedDate(current(), home.today) else null
                 Side({
                     if (once) DateField("购买时间", draft.text("startDate")) { draft["startDate"] = it }
                     else if (draft.on("autoCalculateNextBillingDate")) DateField("开始时间", draft.text("startDate")) { draft["startDate"] = it }
                     else DateField("下次续费", draft.text("nextBillingDate")) { draft["nextBillingDate"] = it }
-                }) { Choose("周期", CYCLES, cycle, Glyph.Sync) { draft["billingCycle"] = it } }
+                }) { Choose("周期", CYCLES, cycle) { draft["billingCycle"] = it } }
                 if (cycle == "custom") Side({ draft.Text("每多少付一次", "customDays", "例如 45", KeyboardType.Number, max = 4) }) { Choose("单位", TERM_UNITS, draft.text("customCycleUnit").ifEmpty { "day" }) { draft["customCycleUnit"] = it } }
                 if (once) {
                     Segments(listOf("no" to "永久可用", "yes" to "有使用期限"), if (fixed) "yes" else "no") { draft["fixedTerm"] = it == "yes" }
@@ -141,12 +141,12 @@ fun RenewalForm(model: AppModel, home: RenewletHome, id: String, onBack: () -> U
         block(12.dp) {
             val trial = draft.text("status") == "trial"
             Options(null, null,
-                { ChooseRow("状态", STATUSES, draft.text("status"), Glyph.Tune) { draft["status"] = it } },
+                { ChooseRow("状态", STATUSES, draft.text("status")) { draft["status"] = it } },
                 if (trial) ({ Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { DateField("试用结束", draft.text("trialEndDate"), true) { draft["trialEndDate"] = it } } }) else null,
                 if (once) null else ({ draft.Switch("自动续费", "autoRenew", "到日子后自动推到下个周期") }),
                 if (once && !fixed) null else ({ ReminderRow("提前提醒", home, draft, "reminderDays") }),
-                { ChooseRow("付款方式", listOf("" to "没有填写") + home.payments, draft.text("paymentMethod"), Glyph.Database) { draft["paymentMethod"] = it } },
-                { ChooseRow("分类", home.categories, draft.text("category"), Glyph.Tag) { draft["category"] = it } },
+                { ChooseRow("付款方式", listOf("" to "没有填写") + home.payments, draft.text("paymentMethod")) { draft["paymentMethod"] = it } },
+                { ChooseRow("分类", home.categories, draft.text("category")) { draft["category"] = it } },
             )
         }
         block { Form { draft.Long("备注", "notes", "可以留空", height = 80.dp) } }
@@ -159,7 +159,7 @@ fun RenewalForm(model: AppModel, home: RenewletHome, id: String, onBack: () -> U
                         if (!once && !draft.on("autoCalculateNextBillingDate")) DateField("开始时间", draft.text("startDate"), true) { draft["startDate"] = it }
                         Side({ draft.Text("账户余额", "balance", "没有可以留空", KeyboardType.Decimal, max = 14) }) {
                             val code = draft.text("balanceCurrency").ifEmpty { draft.text("currency") }
-                            Choose("余额货币", currencyOptions(home.currencies, code), code, Glyph.Database) { draft["balanceCurrency"] = it }
+                            Choose("余额货币", currencyOptions(home.currencies, code), code) { draft["balanceCurrency"] = it }
                         }
                     }
                     Divider(14.dp)
@@ -170,9 +170,9 @@ fun RenewalForm(model: AppModel, home: RenewletHome, id: String, onBack: () -> U
                     draft.Switch("到期前重复提醒", "repeatReminderEnabled")
                     if (draft.on("repeatReminderEnabled")) {
                         Divider(14.dp)
-                        ChooseRow("从什么时候开始", WINDOWS, draft.text("repeatReminderWindow"), Glyph.Bell) { draft["repeatReminderWindow"] = it }
+                        ChooseRow("从什么时候开始", WINDOWS, draft.text("repeatReminderWindow")) { draft["repeatReminderWindow"] = it }
                         Divider(14.dp)
-                        ChooseRow("间隔", INTERVALS, draft.text("repeatReminderInterval"), Glyph.Bell) { draft["repeatReminderInterval"] = it }
+                        ChooseRow("间隔", INTERVALS, draft.text("repeatReminderInterval")) { draft["repeatReminderInterval"] = it }
                     }
                     Divider(14.dp)
                     draft.Switch("排在最前面", "pinned")
@@ -199,7 +199,7 @@ fun RenewalForm(model: AppModel, home: RenewletHome, id: String, onBack: () -> U
 private fun ReminderRow(title: String, home: RenewletHome, draft: Draft, name: String, off: Boolean = true) {
     val days = draft.number(name) ?: -1
     val options = (listOf(-1, -2, 0, 1, 2, 3, 5, 7, 14, 30, days) - (if (off) emptySet() else setOf(-2))).distinct()
-    ChooseRow(title, options.map { "$it" to home.reminderText(it) }, "$days", Glyph.Bell) { draft[name] = it.toInt() }
+    ChooseRow(title, options.map { "$it" to home.reminderText(it) }, "$days") { draft[name] = it.toInt() }
 }
 
 /** 分摊的人；自己不在名单里，剩下的部分由自己付。 */
@@ -236,7 +236,7 @@ private fun Members(draft: Draft, home: RenewletHome, buyout: Boolean) {
             one.Text("名称", "name", "例如 小王", max = 80)
             if (custom) Side({ one.Text("金额", "customAmount", "0.00", KeyboardType.Decimal, max = 14) }) {
                 val code = one.text("currency").ifEmpty { draft.text("currency") }
-                Choose("货币", currencyOptions(home.currencies, code), code, Glyph.Database) { one["currency"] = it }
+                Choose("货币", currencyOptions(home.currencies, code), code) { one["currency"] = it }
             }
             DateField("加入时间（可选）", one.text("joinedDate"), true) { one["joinedDate"] = it }
             one.Text("备注（可选）", "note", "备注", max = 500)

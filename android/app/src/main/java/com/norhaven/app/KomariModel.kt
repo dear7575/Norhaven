@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.norhaven.app.data.objects
+import com.norhaven.app.data.parsing
 import com.norhaven.app.data.readable
 import org.json.JSONArray
 import org.json.JSONObject
@@ -26,7 +27,7 @@ class KomariModel(private val panel: PanelModel) {
     suspend fun load() {
         val service = panel.service?.takeIf { it.isKomari } ?: return
         val found = try {
-            Result.success((panel.read("tasks") as? JSONArray)?.objects().orEmpty())
+            Result.success(parsing { (panel.read("tasks") as? JSONArray)?.objects().orEmpty() })
         } catch (failure: IOException) {
             Result.failure(failure)
         }

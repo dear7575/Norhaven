@@ -13,6 +13,7 @@ import com.norhaven.app.data.RenewletHome
 import com.norhaven.app.data.Site
 import com.norhaven.app.data.SiteKind
 import com.norhaven.app.data.objects
+import com.norhaven.app.data.parsing
 import com.norhaven.app.data.shownName
 import com.norhaven.app.data.toPitMail
 import java.io.IOException
@@ -59,7 +60,7 @@ class BoardModel(private val model: AppModel, private val scope: CoroutineScope)
             if (jobs[service.id]?.isActive == true) continue
             jobs[service.id] = scope.launch {
                 try {
-                    val found = read(service) { path, query -> api.outside(service.id, "GET", path, query = query) }
+                    val found = parsing { read(service) { path, query -> api.outside(service.id, "GET", path, query = query) } }
                     facts = facts + (service.id to found)
                     errors = errors - service.id
                 } catch (error: IOException) {

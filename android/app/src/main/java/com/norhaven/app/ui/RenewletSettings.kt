@@ -3,10 +3,10 @@ package com.norhaven.app.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -106,16 +106,16 @@ private fun BasicForm(model: AppModel, home: RenewletHome, settings: JSONObject)
     val draft = rememberDraft(settings.toString()) { settings }
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Form(title = "花费") {
-            Choose("统计用的货币", currencyOptions(home.currencies, draft.text("defaultCurrency")), draft.text("defaultCurrency"), Glyph.Database) { draft["defaultCurrency"] = it }
+            Choose("统计用的货币", currencyOptions(home.currencies, draft.text("defaultCurrency")), draft.text("defaultCurrency")) { draft["defaultCurrency"] = it }
             draft.Text("每月预算", "monthlyBudget", "0", KeyboardType.Decimal, max = 14)
-            Choose("汇率来源", PROVIDERS, draft.text("exchangeRateProvider"), Glyph.Swap) { draft["exchangeRateProvider"] = it }
+            Choose("汇率来源", PROVIDERS, draft.text("exchangeRateProvider")) { draft["exchangeRateProvider"] = it }
         }
         Form(title = "提醒") {
             FieldGroup("默认提前几天") {
                 Field(draft.text("notificationReminderDays"), { draft["notificationReminderDays"] = it.filter(Char::isDigit).take(4) }, "3", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number), suffix = "天")
             }
             draft.Text("每天几点提醒", "notificationTimeLocal", "08:00", KeyboardType.Text, max = 5)
-            Choose("时区", rememberZones(), draft.text("timezone"), Glyph.Globe) { draft["timezone"] = it }
+            Choose("时区", rememberZones(), draft.text("timezone")) { draft["timezone"] = it }
             Card { draft.Switch("过期的也提醒", "showExpired") }
         }
         val body = JSONObject().apply { BASIC.forEach { name -> if (settings.has(name) && draft[name].toString() != settings.get(name).toString()) put(name, if (name == "notificationReminderDays") draft.number(name) ?: 0 else draft[name]) } }
@@ -257,11 +257,9 @@ fun ListsPage(model: AppModel, home: RenewletHome, onBack: () -> Unit) {
             val names = currencyOptions(items.map { it.getString("value") }, "").toMap()
             val shown = items.filter { names[it.getString("value")].orEmpty().contains(word.trim(), ignoreCase = true) }
             block(12.dp) { Label("关掉的货币不会出现在选项里。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3) }
-            itemsIndexed(shown, key = { _, item -> item.getString("value") }) { _, item ->
-                val value = item.getString("value")
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-                    Card { SwitchRow(names[value] ?: value, item.optBoolean("enabled", true)) { on -> items = items.map { if (it === item) JSONObject(it.toString()).put("enabled", on) else it } } }
-                }
+            item(key = "gap") { Spacer(Modifier.height(8.dp)) }
+            cardItems(shown, { it.getString("value") }, 14.dp) { item ->
+                SwitchRow(names[item.getString("value")] ?: item.getString("value"), item.optBoolean("enabled", true)) { on -> items = items.map { if (it === item) JSONObject(it.toString()).put("enabled", on) else it } }
             }
         } else block(12.dp) {
             Group(note = "按住右边的横线调整顺序，点名称可以修改。") {

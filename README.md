@@ -223,6 +223,4 @@ python app/main.py        # 需要先在根目录的 .env 里设置密码
 python -m pytest
 ```
 
-## 致谢
-
-感谢 WangXingFan 提供最初的项目基础，也感谢 [Linux.do](https://linux.do) 社区。
+学AI，就来 [L 社区](https://linux.do)。

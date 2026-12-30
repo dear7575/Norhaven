@@ -29,6 +29,7 @@ import com.norhaven.app.data.objects
 import com.norhaven.app.data.on
 import com.norhaven.app.data.parseTime
 import com.norhaven.app.data.shortTime
+import com.norhaven.app.data.spaced
 import com.norhaven.app.data.strings
 import com.norhaven.app.data.text
 import java.time.ZoneOffset
@@ -95,7 +96,7 @@ fun SitesPage(root: Root, npm: NpmModel) {
                         val note = leftText(cert) + if (cert.automatic) "，自动续期可能没成功" else "，要换新的"
                         val open = { panel.go("certificates", "${cert.id}") }
                         CardRow(cert.title, note, { IconTile(Glyph.Lock, Hue.PURPLE, 34.dp, palette.warning) }, onClick = open) {
-                            AppButton(if (cert.automatic) "续期" else "更换", compact = true, description = "续期 ${cert.title}", onClick = open)
+                            AppButton(if (cert.automatic) "续期" else "更换", compact = true, description = "${if (cert.automatic) "续期" else "更换"} ${cert.title}", onClick = open)
                         }
                     }
                 }
@@ -237,11 +238,11 @@ private fun SitePage(model: AppModel, npm: NpmModel, key: String, onBack: () -> 
             }
         }
     }
-    if (site != null && stopping) ConfirmDialog("停用 ${site.title}？", if (site.kind == SiteKind.STREAM) "停用后这个端口立刻连不上，配置会保留，随时可以重新启用。" else "停用后这个网址立刻打不开，配置会保留，随时可以重新启用。", "停用", { stopping = false }) {
-        panel.send("POST", "nginx/$key/disable", done = "已停用 ${site.title}")
+    if (site != null && stopping) ConfirmDialog(spaced("停用", site.title) + "？", if (site.kind == SiteKind.STREAM) "停用后这个端口立刻连不上，配置会保留，随时可以重新启用。" else "停用后这个网址立刻打不开，配置会保留，随时可以重新启用。", "停用", { stopping = false }) {
+        panel.send("POST", "nginx/$key/disable", done = spaced("已停用", site.title))
     }
-    if (site != null && deleting) ConfirmDialog("删除 ${site.title}？", "会从 Nginx Proxy Manager 里一起删除，不能恢复。如果只是暂时不用，可以先停用。", "删除", { deleting = false }) {
-        panel.send("DELETE", "nginx/$key", done = "已删除 ${site.title}").also { if (it == null) onBack() }
+    if (site != null && deleting) ConfirmDialog(spaced("删除", site.title) + "？", "会从 Nginx Proxy Manager 里一起删除，不能恢复。如果只是暂时不用，可以先停用。", "删除", { deleting = false }) {
+        panel.send("DELETE", "nginx/$key", done = spaced("已删除", site.title)).also { if (it == null) onBack() }
     }
 }
 
@@ -372,7 +373,7 @@ private fun CertPage(model: AppModel, npm: NpmModel, id: Int, onBack: () -> Unit
             }
         }
     }
-    if (cert != null && deleting) ConfirmDialog("删除 ${cert.title}？", "会从 Nginx Proxy Manager 里一起删除，不能恢复。", "删除", { deleting = false }) {
+    if (cert != null && deleting) ConfirmDialog(spaced("删除", cert.title) + "？", "会从 Nginx Proxy Manager 里一起删除，不能恢复。", "删除", { deleting = false }) {
         panel.send("DELETE", "nginx/certificates/$id", done = "已删除证书").also { if (it == null) onBack() }
     }
 }

@@ -9,6 +9,7 @@ import com.norhaven.app.data.PitFile
 import com.norhaven.app.data.PitHome
 import com.norhaven.app.data.PitMail
 import com.norhaven.app.data.objects
+import com.norhaven.app.data.parsing
 import com.norhaven.app.data.readable
 import com.norhaven.app.data.segment
 import com.norhaven.app.data.toPitDetail
@@ -32,7 +33,11 @@ enum class PitFilter(val value: String?, val label: String) { ALL(null, "全部"
 data class PitView(val address: String? = null, val filter: PitFilter = PitFilter.ALL, val keyword: String = "")
 
 /** 已经读到的邮件；[next] 是下一页从哪里开始，没有更多时为空。 */
-data class PitList(val items: List<PitMail> = emptyList(), val next: Int? = null, val loaded: Boolean = false)
+data class PitList(
+    val items: List<PitMail> = emptyList(), val next: Int? = null, val loaded: Boolean = false,
+    /** 与 [ListState] 里的意思相同。 */
+    val tailError: String? = null, val round: Int = 0,
+)
 
 /** 直接来自 Mailpit 的邮件，与“邮件”模块互不相干。 */
 class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
@@ -63,7 +68,7 @@ class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
     fun show(next: PitView) {
         if (next == view) return
         view = next
-        allList = PitList()
+        allList = PitList(round = allList.round + 1)
     }
 
     suspend fun load() {
@@ -72,41 +77,46 @@ class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
         // 输入停顿后再搜索。
         if (wanted.keyword.isNotEmpty() && !allList.loaded) delay(300)
         try {
-            coroutineScope {
-                val top = async { readHome { path, query -> panel.read(path, query) } }
-                val (items, next) = page(0, wanted)
-                val latest = top.await()
-                if (panel.service?.id != from) return@coroutineScope
-                allHome = latest
-                if (view == wanted) {
-                    // 静默刷新时保留已经翻出来的更早内容。
-                    val edge = items.lastOrNull()?.at
-                    val known = items.mapTo(HashSet()) { it.id }
-                    val older = if (next == null || edge == null) emptyList() else allList.items.drop(items.size).filter { it.id !in known && it.at?.isBefore(edge) == true }
-                    allList = PitList(items + older, if (older.isEmpty()) next else allList.next, true)
+            parsing {
+                coroutineScope {
+                    val top = async { readHome { path, query -> panel.read(path, query) } }
+                    val (items, next) = page(0, wanted)
+                    val latest = top.await()
+                    if (panel.service?.id != from) return@coroutineScope
+                    allHome = latest
+                    if (view == wanted) {
+                        // 静默刷新时保留已经翻出来的更早内容。
+                        val edge = items.lastOrNull()?.at
+                        val known = items.mapTo(HashSet()) { it.id }
+                        val older = if (next == null || edge == null) emptyList() else allList.items.drop(items.size).filter { it.id !in known && it.at?.isBefore(edge) == true }
+                        allList = PitList(items + older, if (older.isEmpty()) next else allList.next, true, round = allList.round + 1)
+                    }
+                    error = null
                 }
-                error = null
             }
         } catch (failure: IOException) {
             if (panel.service?.id == from) error = failure.readable()
         }
     }
 
-    /** 快滑到底时读取下一页；读不到时下次再试。 */
-    suspend fun more() {
-        val start = allList.next ?: return
-        if (turning) return
+    /** 快滑到底时读取下一页；上次没读到时等用户点重试。 */
+    suspend fun more(retry: Boolean = false) {
+        val next = allList.next ?: return
+        if (turning || allList.tailError != null && !retry) return
         turning = true
         val wanted = view
+        // 看“未读”时，读过的已经不在 Mailpit 的结果里，按还没读的条数接着往下读，才不会漏掉。
+        val start = if (wanted.filter == PitFilter.UNREAD) allList.items.count { it.unread } else next
+        allList = allList.copy(tailError = null)
         val from = panel.service?.id
         try {
             val (items, next) = page(start, wanted)
             if (view == wanted && panel.service?.id == from) {
                 val known = allList.items.mapTo(HashSet()) { it.id }
-                allList = allList.copy(items = allList.items + items.filter { it.id !in known }, next = next)
+                allList = allList.copy(items = allList.items + items.filter { it.id !in known }, next = next, round = allList.round + 1)
             }
         } catch (failure: IOException) {
-            error = failure.readable()
+            if (view == wanted && panel.service?.id == from) allList = allList.copy(tailError = failure.readable())
         } finally {
             turning = false
         }
@@ -115,7 +125,7 @@ class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
     private suspend fun page(start: Int, view: PitView): Pair<List<PitMail>, Int?> {
         val reply = panel.read("messages", mapOf("start" to "$start", "filter" to view.filter.value, "address" to view.address, "keyword" to view.keyword.trim().ifEmpty { null }))
         val found = reply as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")
-        return found.objects("items").map { it.toPitMail() } to if (found.isNull("next")) null else found.getInt("next")
+        return parsing { found.objects("items").map { it.toPitMail() } to if (found.isNull("next")) null else found.getInt("next") }
     }
 
     // ---------- 邮件 ----------
@@ -148,7 +158,7 @@ class MailpitModel(private val model: AppModel, private val panel: PanelModel) {
         model.later("已删除“${mail.subject}”", removed, mail.id, mail) {
             api.outside(service, "POST", "messages/delete", JSONObject().put("ids", JSONArray().put(mail.id)))
             if (panel.service?.id == service) {
-                allList = allList.copy(items = allList.items.filter { it.id != mail.id })
+                allList = allList.copy(items = allList.items.filter { it.id != mail.id }, next = allList.next?.let { maxOf(0, it - 1) })
                 if (mail.unread) allHome = allHome?.let { it.copy(unread = maxOf(0, it.unread - 1)) }
                 panel.reload()
             }

@@ -35,7 +35,7 @@ fun NoticeScreen(model: AppModel, list: LazyListState, top: Dp) {
     val hub = model.hub
     val state = hub.notices
     val days = remember(state.items) { state.items.groupBy { dayLabel(it.at) } }
-    OnListEnd(list) { hub.moreNotices() }
+    OnListEnd(list, state.round) { hub.moreNotices() }
     PullList(model, list, top) {
         if (state.error != null) item { EmptyState("没能读取通知", state.error, "重试") { hub.loadNotices(reset = state.items.isEmpty()) } }
         days.entries.forEachIndexed { index, (day, notices) ->
@@ -44,7 +44,7 @@ fun NoticeScreen(model: AppModel, list: LazyListState, top: Dp) {
         }
         when {
             state.items.isEmpty() && state.loading -> item(key = "first") { Loading() }
-            state.loading || state.hasMore -> item(key = "more") { Loading() }
+            state.loading || state.hasMore -> tail(state.tailError, hub::retryNotices)
             state.items.isEmpty() && state.error == null -> item {
                 when {
                     hub.keyword.isNotBlank() -> EmptyState("没有找到相关通知", "换个关键词试试。")
@@ -66,7 +66,7 @@ fun NoticeFilters(hub: HubModel) {
         if (hub.unread > 0) "${hub.unread} 条未读" else "没有未读",
         listOf(
             FilterGroup("类型", listOf(FilterOption("", "全部"), FilterOption("alert", "告警")), if (filter.alert) "alert" else "") { hub.choose(hub.filter.copy(alert = it.isNotEmpty())) },
-            FilterGroup("来源", listOf(FilterOption("", "全部来源")) + sources.map { FilterOption(it.id, it.name) }, filter.sourceId.orEmpty(), icon = Glyph.Bell) { hub.choose(hub.filter.copy(sourceId = it.ifEmpty { null })) },
+            FilterGroup("来源", listOf(FilterOption("", "全部来源")) + sources.map { FilterOption(it.id, it.name) }, filter.sourceId.orEmpty()) { hub.choose(hub.filter.copy(sourceId = it.ifEmpty { null })) },
         ),
         if (sources.isEmpty()) "全部" else "全部来源",
         quick = QuickFilter("未读", null, filter.unread) { hub.choose(filter.copy(unread = it)) },

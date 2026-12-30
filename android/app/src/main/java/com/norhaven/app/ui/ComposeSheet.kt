@@ -48,7 +48,7 @@ fun ComposeSheet(model: AppModel, onDismiss: () -> Unit) = FormSheet("写邮件"
     Card { SwitchRow("以 HTML 发送", draft.html) { model.mail.draft = draft.copy(html = it) } }
     SubmitButton("发送", enabled = MailModel.addresses(draft.to).isNotEmpty(), busy = busy, onDone = onDismiss) { model.mail.send(from) }
     if (picking) {
-        ChoiceSheet("发件人", null, Glyph.Inbox, senders.map { Choice(it.email, it.email, null) }, from, { picking = false }) {
+        ChoiceSheet("发件人", null, senders.map { Choice(it.email, it.email, null) }, from, { picking = false }) {
             model.mail.draft = draft.copy(from = it)
             picking = false
         }

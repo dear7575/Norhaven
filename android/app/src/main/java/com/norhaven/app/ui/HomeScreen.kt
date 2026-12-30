@@ -43,7 +43,9 @@ import com.norhaven.app.data.Notice
 import com.norhaven.app.data.byteText
 import com.norhaven.app.data.prettyCode
 import com.norhaven.app.data.shortTime
+import com.norhaven.app.data.spaced
 import com.norhaven.app.data.usageText
+import java.time.Instant
 import java.time.LocalTime
 
 fun greeting(hour: Int): String = when (hour) {
@@ -88,7 +90,7 @@ fun HomeScreen(model: AppModel, list: LazyListState, top: Dp) {
             if (ignored.isNotEmpty()) Group("已忽略", "解决后再次出现时，会重新提示。") {
                 ignored.forEachIndexed { index, issue ->
                     if (index > 0) Divider(14.dp)
-                    CardRow(issue.title, "") { AppButton("恢复", compact = true, description = "恢复 ${issue.title}") { model.unignore(issue) } }
+                    CardRow(issue.title, "") { AppButton("恢复", compact = true, description = spaced("恢复", issue.title)) { model.unignore(issue) } }
                 }
             }
         }
@@ -169,18 +171,29 @@ private fun BoardCardView(model: AppModel, card: BoardCard, issues: List<Trouble
 @Composable
 private fun BoardCard.Head(value: String, color: Color = palette.text3, onClick: () -> Unit) = CardHead(name, value, color, { CardTile(this, 28.dp) }, onClick)
 
-/** 还没读到或读取失败时，卡片里只有一行字。 */
+/** 还没读到或读取失败时，标题下面只有一行字。 */
 @Composable
-private fun CardNote(text: String?) = Label(text ?: "正在读取", Type.facts, Modifier.padding(horizontal = 14.dp, vertical = 12.dp), if (text == null) palette.text3 else palette.danger, lines = 3)
+private fun CardNote(text: String?) = Label(text ?: "正在读取", Type.facts, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), if (text == null) palette.text3 else palette.danger, lines = 3)
+
+/** 一封邮件，和列表里一样，时间在第一行末尾；新验证码的时间换成复制按钮。 */
+@Composable
+private fun MailCardRow(model: AppModel, sender: String, subject: String, at: Instant?, unread: Boolean, fresh: String?, onClick: () -> Unit) {
+    if (fresh != null) return CardRow(sender, subject, { Avatar(sender, 34.dp) }, onClick = onClick) {
+        AppButton("复制 ${prettyCode(fresh)}", compact = true, feel = Feel.DONE, description = "复制验证码 $fresh") { model.copy(fresh, "已复制 $fresh", secret = true) }
+    }
+    FactRow(sender, subject, shortTime(at), unread = unread, lead = { Avatar(sender, 34.dp) }, modifier = Modifier.tap(role = null, onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp))
+}
 
 @Composable
 private fun AlertCard(model: AppModel, card: BoardCard, issues: List<Trouble>, onIssues: () -> Unit) {
     val hub = model.hub
     if (hub.services == null && issues.isEmpty()) {
         // 正在读取时先不占位置，读不到再说明原因。
-        hub.servicesError?.let { InCard { CardNote(it) } }
+        hub.servicesError?.let { LostCard(it) }
         return
     }
+    // 服务器连不上时，手上的是旧内容，不能说一切正常。
+    if (issues.isEmpty()) hub.servicesError?.let { return LostCard(it) }
     InCard {
         val ignored = model.ignoredTroubles.size
         if (issues.isEmpty() && ignored > 0) CardHead("没有新的问题", "已忽略 $ignored 项", tile = { Glyph(Glyph.Check, 19.dp, tint = palette.good) }, onClick = onIssues)
@@ -193,6 +206,12 @@ private fun AlertCard(model: AppModel, card: BoardCard, issues: List<Trouble>, o
             }
         }
     }
+}
+
+@Composable
+private fun LostCard(reason: String) = InCard {
+    CardHead("没有读到最新情况", tile = { Glyph(Glyph.Alert, 19.dp, tint = palette.danger) })
+    CardNote(reason)
 }
 
 /** 左滑或长按可以忽略；[onOpen] 在打开之前执行，例如先关掉列表。 */
@@ -210,13 +229,13 @@ private fun TroubleRow(model: AppModel, trouble: Trouble, onOpen: () -> Unit = {
     }
     ActionRow(trouble.key, null, ignore, listOf(ignore), onClick = open) {
         when (trouble) {
-            is Trouble.Offline -> CardRowContent(trouble.title, lastSeen(trouble.node, trouble.service), { NodeTile(trouble.node, 34.dp) }, colors.danger) { Stamp(shortTime(trouble.node.lastSeen), false) }
+            is Trouble.Offline -> FactRow(trouble.title, lastSeen(trouble.node, trouble.service), shortTime(trouble.node.lastSeen), colors.danger, lead = { NodeTile(trouble.node, 34.dp) })
             is Trouble.Down -> trouble.service.let { service ->
                 CardRowContent(
                     trouble.title, if (service.isMail && service.needsLogin) "管理密码已更换" else service.error.orEmpty(),
                     { IconTile(service.look.icon, service.look.hue, 34.dp, if (service.needsLogin) colors.warning else colors.danger) }, if (service.needsLogin) colors.text else colors.danger,
                 ) {
-                    if (service.needsLogin) AppButton(if (service.isMail) "去填写" else "登录", compact = true, description = "登录 ${service.name}", onClick = open)
+                    if (service.needsLogin) AppButton(if (service.isMail) "去填写" else "登录", compact = true, description = spaced("登录", service.name), onClick = open)
                 }
             }
             is Trouble.Attention -> trouble.service.let { service ->
@@ -249,10 +268,7 @@ private fun MailCard(model: AppModel, card: BoardCard, module: Module) = InCard 
     if (home.loaded && shown.isEmpty()) Label("还没有邮件", Type.facts, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), palette.text3)
     shown.forEach { mail ->
         Divider(14.dp)
-        CardRow(mail.sender, mail.subject, { Avatar(mail.sender, 34.dp) }, onClick = { model.mail.open(mail.id) }) {
-            if (mail.id in fresh) AppButton("复制 ${prettyCode(mail.code.orEmpty())}", compact = true, feel = Feel.DONE, description = "复制验证码 ${mail.code}") { model.copy(mail.code.orEmpty(), "已复制 ${mail.code}", secret = true) }
-            else Stamp(shortTime(mail.at), mail.unread)
-        }
+        MailCardRow(model, mail.sender, mail.subject, mail.at, mail.unread, mail.code.takeIf { mail.id in fresh }) { model.mail.open(mail.id) }
     }
 }
 
@@ -301,8 +317,11 @@ private fun ScriptCard(model: AppModel, card: BoardCard, module: Module) = InCar
     card.Head(if (!source.menu) "" else if (source.online) "已连接" else "没有连上", if (source.menu && !source.online) palette.danger else palette.text3) { model.hub.showSource(source) }
     Divider(14.dp)
     val latest = model.hub.recent.firstOrNull { it.sourceId == source.id }
-    val title = latest?.title ?: if (source.lastAt != null) "最近一次通知" else "还没有收到通知"
-    val note = latest?.let { notice -> listOf(notice.body.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("，"), shortTime(notice.at)).filter { it.isNotEmpty() }.joinToString(" · ") } ?: shortTime(source.lastAt)
+    val lines = latest?.body.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }
+    // 标题和脚本同名时，卡片上面已经写了，直接显示内容。
+    val named = latest != null && latest.title == source.name && lines.isNotEmpty()
+    val title = if (named) lines.first() else latest?.title ?: if (source.lastAt != null) "最近一次通知" else "还没有收到通知"
+    val note = listOf(lines.drop(if (named) 1 else 0).joinToString("，"), shortTime(if (latest != null) latest.at else source.lastAt)).filter { it.isNotEmpty() }.joinToString(" · ")
     CardRow(title, note, onClick = latest?.let { { model.hub.open(it) } }) {
         if (source.menu) AppButton("打开菜单", compact = true, description = "打开${source.name}的菜单") { model.menu.open(source) }
     }
@@ -315,8 +334,9 @@ private fun ServiceCard(model: AppModel, card: BoardCard, module: Module) = InCa
     val facts = model.board.facts[service.id]
     val open = { model.enter(module) }
     if (service.error != null || facts == null) {
-        card.Head(if (service.needsLogin) "需要重新登录" else if (service.error != null) "连不上" else "", if (service.needsLogin) palette.warning else palette.danger, open)
-        CardNote(service.error ?: model.board.errors[service.id])
+        val failed = model.board.errors[service.id]
+        card.Head(if (service.needsLogin) "需要重新登录" else if (service.error != null) "连不上" else if (failed != null) "读取失败" else "", if (service.needsLogin) palette.warning else palette.danger, open)
+        CardNote(service.error ?: failed)
         return@InCard
     }
     when (facts) {
@@ -350,10 +370,7 @@ private fun ServiceCard(model: AppModel, card: BoardCard, module: Module) = InCa
             if (shown.isEmpty()) Label("还没有邮件", Type.facts, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), palette.text3)
             shown.forEach { mail ->
                 Divider(14.dp)
-                CardRow(mail.sender, mail.subject, { Avatar(mail.sender, 34.dp) }, onClick = { model.enter(service, "message/${mail.id}") }) {
-                    if (mail.id in fresh) AppButton("复制 ${prettyCode(mail.code.orEmpty())}", compact = true, feel = Feel.DONE, description = "复制验证码 ${mail.code}") { model.copy(mail.code.orEmpty(), "已复制 ${mail.code}", secret = true) }
-                    else Stamp(shortTime(mail.at), mail.unread)
-                }
+                MailCardRow(model, mail.sender, mail.subject, mail.at, mail.unread, mail.code.takeIf { mail.id in fresh }) { model.enter(service, "message/${mail.id}") }
             }
         }
         is CardFacts.Renewals -> {

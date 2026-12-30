@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,6 +27,7 @@ import com.norhaven.app.data.SiteKind
 import com.norhaven.app.data.objects
 import com.norhaven.app.data.on
 import com.norhaven.app.data.only
+import com.norhaven.app.data.spaced
 import com.norhaven.app.data.strings
 import com.norhaven.app.data.text
 import com.norhaven.app.domainText
@@ -66,6 +68,8 @@ fun SiteForm(model: AppModel, npm: NpmModel, key: String, onBack: () -> Unit) {
     val panel = model.panel
     val kind = SiteKind.entries.first { it.path == key.substringBefore('/') }
     val old = npm.site(key)
+    // 编辑期间可能在别处删掉了，不能当成新增。
+    val fresh = key.endsWith("/new")
     val draft = rememberDraft(key) {
         val start = old?.raw?.only(*fields(kind)) ?: blank(kind)
         // 后来版本才有的选项，新增时按服务里已有的站点判断。
@@ -105,7 +109,7 @@ fun SiteForm(model: AppModel, npm: NpmModel, key: String, onBack: () -> Unit) {
         return body to null
     }
 
-    PageFrame(if (old == null) "新增${kind.label}" else "编辑", onBack) {
+    PageFrame(if (fresh) "新增${kind.label}" else "编辑", onBack) {
         if (own) block(14.dp) { Label("App 正通过这个站点连接服务器，域名、转发地址、访问控制和证书不能在手机上随意改动，请在网页上操作。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.warning, lines = 4) }
         block(14.dp) {
             Form {
@@ -129,7 +133,7 @@ fun SiteForm(model: AppModel, npm: NpmModel, key: String, onBack: () -> Unit) {
         if (kind == SiteKind.PROXY) block(12.dp) {
             val access = listOf("0" to "公开") + npm.lists.map { "${it.optInt("id")}" to it.text("name").orEmpty() }
             Options(null, null,
-                { ChooseRow("访问限制", access, draft.text("access_list_id"), Glyph.Shield) { draft["access_list_id"] = it.toInt() } },
+                { ChooseRow("访问限制", access, draft.text("access_list_id")) { draft["access_list_id"] = it.toInt() } },
                 { draft.Switch("支持 WebSocket", "allow_websocket_upgrade") },
                 { draft.Switch("拦截常见攻击", "block_exploits") },
                 { draft.Switch("缓存静态文件", "caching_enabled") },
@@ -145,10 +149,10 @@ fun SiteForm(model: AppModel, npm: NpmModel, key: String, onBack: () -> Unit) {
                 val (body, problem) = build()
                 if (body == null) return@SubmitButton problem
                 var created: JSONObject? = null
-                val error = if (old == null) panel.send("POST", "nginx/${kind.path}", body, "已新增") { created = it as? JSONObject }
+                val error = if (fresh) panel.send("POST", "nginx/${kind.path}", body, "已新增") { created = it as? JSONObject }
                 else panel.send("PUT", "nginx/$key", body, "已保存") { created = it as? JSONObject }
                 // 配置有错时服务仍会保存，回到详情页能看到原因。
-                if (error == null) created?.optInt("id")?.takeIf { old == null && it > 0 }?.let { npm.load(); panel.swap(kind.path, "$it") } ?: onBack()
+                if (error == null) created?.optInt("id")?.takeIf { fresh && it > 0 }?.let { npm.load(); panel.swap(kind.path, "$it") } ?: onBack()
                 error
             }
         }
@@ -175,7 +179,7 @@ private fun SecureFields(draft: Draft, npm: NpmModel, kind: SiteKind) {
     val on = chosen != "0"
     Options(
         "HTTPS", if (chosen == "new") "保存时会申请证书，可能要一两分钟。域名要先解析到这台服务器，并能从公网访问 80 端口。申请即表示同意 Let's Encrypt 的服务条款。需要 DNS 验证时，请先到“证书”里申请。" else null,
-        { ChooseRow("证书", certs, chosen, Glyph.Lock) { draft["certificate_id"] = if (it == "new") it else it.toInt() } },
+        { ChooseRow("证书", certs, chosen) { draft["certificate_id"] = if (it == "new") it else it.toInt() } },
         if (on && !stream) ({ draft.Switch("强制 HTTPS", "ssl_forced") }) else null,
         if (on && !stream) ({ draft.Switch("HTTP/2", "http2_support") }) else null,
         if (on && !stream) ({ draft.Switch("HSTS", "hsts_enabled", "浏览器会记住只用 HTTPS 访问", draft.on("ssl_forced")) }) else null,
@@ -225,7 +229,7 @@ private fun LocationSheet(draft: Draft, index: Int, onDismiss: () -> Unit) = For
 @Composable
 fun CertForm(model: AppModel, onBack: () -> Unit) {
     val panel = model.panel
-    var way by remember { mutableStateOf("http") }
+    var way by rememberSaveable { mutableStateOf("http") }
     val draft = rememberDraft { JSONObject().put("key_type", "ecdsa") }
     val providers = rememberLoad { (panel.read("nginx/certificates/dns-providers") as? JSONArray)?.objects().orEmpty() }
     PageFrame("新增证书", onBack) {
@@ -244,7 +248,7 @@ fun CertForm(model: AppModel, onBack: () -> Unit) {
                     val known = providers.data.orEmpty()
                     // 旧版没有服务商列表，只能手动填写。
                     if (known.isEmpty()) draft.Text("域名服务商", "dns_provider", "例如 cloudflare")
-                    else Choose("域名服务商", known.map { it.text("id").orEmpty() to it.text("name").orEmpty() }, draft.text("dns_provider"), Glyph.Globe) { picked ->
+                    else Choose("域名服务商", known.map { it.text("id").orEmpty() to it.text("name").orEmpty() }, draft.text("dns_provider")) { picked ->
                         draft["dns_provider"] = picked
                         draft["dns_provider_credentials"] = known.first { it.text("id") == picked }.text("credentials").orEmpty()
                     }
@@ -370,7 +374,7 @@ fun AccessForm(model: AppModel, npm: NpmModel, id: String, onBack: () -> Unit) {
     var client by remember { mutableStateOf<Int?>(null) }
     var deleting by remember { mutableStateOf(false) }
     val used = npm.sites.orEmpty().filter { "${it.accessListId}" == id }
-    PageFrame(if (old == null) "新增访问控制" else "编辑访问控制", onBack) {
+    PageFrame(if (id == "new") "新增访问控制" else "编辑访问控制", onBack) {
         block(14.dp) { Form { draft.Text("名称", "name", "例如 仅自己") } }
         block {
             Group("账号密码") {
@@ -405,7 +409,7 @@ fun AccessForm(model: AppModel, npm: NpmModel, id: String, onBack: () -> Unit) {
                 when {
                     draft.text("name").isBlank() -> "请填写名称"
                     draft.list("items").isEmpty() && draft.list("clients").isEmpty() -> "请至少添加一个账号或一条 IP 规则"
-                    old == null -> panel.send("POST", "nginx/access-lists", body, "已新增")
+                    id == "new" -> panel.send("POST", "nginx/access-lists", body, "已新增")
                     else -> panel.send("PUT", "nginx/access-lists/$id", body, "已保存")
                 }
             }
@@ -427,7 +431,7 @@ fun AccessForm(model: AppModel, npm: NpmModel, id: String, onBack: () -> Unit) {
         }) { one -> if (one.text("address").isBlank()) "请填写 IP 或网段" else null }
     }
     if (deleting) ConfirmDialog(
-        "删除 ${old?.text("name")}？", if (used.isEmpty()) "没有站点在使用，删除后不能恢复。" else "${used.joinToString("、") { it.title }} 正在使用，删除后任何人都能访问。", "删除", { deleting = false },
+        spaced("删除", old?.text("name")) + "？", if (used.isEmpty()) "没有站点在使用，删除后不能恢复。" else "${used.joinToString("、") { it.title }} 正在使用，删除后任何人都能访问。", "删除", { deleting = false },
     ) { panel.send("DELETE", "nginx/access-lists/$id", done = "已删除").also { if (it == null) onBack() } }
 }
 
@@ -543,7 +547,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.UserFields(model: App
     if (!self) block {
         var deleting by remember { mutableStateOf(false) }
         Group { SettingRow("删除用户", Glyph.Trash, tint = palette.danger, feel = Feel.HEAVY) { deleting = true } }
-        if (deleting) ConfirmDialog("删除 ${user.text("name")}？", "这个用户不能再登录，创建的站点会保留。", "删除", { deleting = false }) {
+        if (deleting) ConfirmDialog(spaced("删除", user.text("name")) + "？", "这个用户不能再登录，创建的站点会保留。", "删除", { deleting = false }) {
             panel.send("DELETE", "users/$id", done = "已删除用户").also { if (it == null) onBack() }
         }
     }

@@ -184,6 +184,25 @@ def test_overview_counts_and_lost_accounts(api, hub, service, claw, outbox) -> N
     assert [(one["title"], one["alert"]) for one in outbox.pushed] == [("Claw 连接已断开", True)]
 
 
+def test_one_failing_check_does_not_stop_the_others(hub, monkeypatch) -> None:
+    monitor = HubMonitor(hub, hub.notices)
+    done: list[str] = []
+
+    def broken() -> None:
+        done.append("check")
+        raise RuntimeError("数据库忙")
+
+    def last() -> None:
+        done.append("clean")
+        monitor.stop_event.set()
+
+    monkeypatch.setattr(monitor, "check_once", broken)
+    monkeypatch.setattr(monitor, "check_menus", lambda: done.append("menus"))
+    monkeypatch.setattr(hub.repository, "delete_expired", last)
+    monitor._run()
+    assert done == ["check", "menus", "clean"]
+
+
 def test_own_logout_is_not_reported(api, hub, service, outbox) -> None:
     api.post(f"{service}/api/connections/c1/logout")
     HubMonitor(hub, hub.notices).check_once()

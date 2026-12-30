@@ -694,12 +694,12 @@ fun FormSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnS
 
 /** 面板里的单选行。 */
 @Composable
-fun ChoiceRow(text: String, note: String?, icon: ImageVector, selected: Boolean, onClick: () -> Unit) = Row(
+fun ChoiceRow(text: String, note: String?, icon: ImageVector?, selected: Boolean, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().heightIn(min = 52.dp).tap(feel = Feel.TICK, role = Role.RadioButton, onClick = onClick).semantics { this.selected = selected }.padding(horizontal = 14.dp, vertical = 9.dp),
     horizontalArrangement = Arrangement.spacedBy(11.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Box(Modifier.width(22.dp), Alignment.Center) { Glyph(icon, 18.dp, tint = palette.text) }
+    if (icon != null) Box(Modifier.width(22.dp), Alignment.Center) { Glyph(icon, 18.dp, tint = palette.text) }
     Column(Modifier.weight(1f), Arrangement.spacedBy(1.5.dp)) {
         Label(text, Type.row.copy(fontSize = 15.sp, lineHeight = 20.sp))
         if (note != null) Label(note, Type.facts.copy(fontSize = 12.5.sp, lineHeight = 17.sp), color = palette.text3)

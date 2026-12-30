@@ -72,7 +72,7 @@ fun usageColor(share: Double): Color = when {
     else -> palette.switchOn
 }
 
-fun percent(share: Double?) = if (share == null) "—" else "${(share * 100).roundToInt()}%"
+fun percent(share: Double?) = if (share == null || share.isNaN()) "—" else "${(share * 100).roundToInt()}%"
 
 /** 页面在屏幕上时，立即执行一次 [action]，之后每隔 [everyMs] 再执行。 */
 @Composable

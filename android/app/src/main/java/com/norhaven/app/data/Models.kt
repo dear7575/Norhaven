@@ -184,3 +184,6 @@ fun dayLabel(at: Instant?, today: LocalDate = LocalDate.now(), zone: ZoneId = Zo
 /** 六位或八位数字码中间留空，更容易看清；复制时始终使用原码。 */
 fun prettyCode(code: String): String =
     if (code.all(Char::isDigit) && code.length in listOf(6, 8)) code.chunked(code.length / 2).joinToString(" ") else code
+
+/** 动词后面接名称：中文名称直接连着，字母或数字开头的空一格。 */
+fun spaced(verb: String, name: String?): String = verb + (if ((name?.firstOrNull()?.code ?: 128) < 128) " " else "") + name.orEmpty()

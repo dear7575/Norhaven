@@ -19,8 +19,10 @@ import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
 import com.norhaven.app.data.TelegramSettings
 import com.norhaven.app.data.normalizeServer
+import com.norhaven.app.data.parsing
 import com.norhaven.app.data.readable
 import com.norhaven.app.data.segment
+import com.norhaven.app.data.spaced
 import com.norhaven.app.notify.Hub
 import com.norhaven.app.notify.MailService
 import com.norhaven.app.notify.Notifier
@@ -61,8 +63,19 @@ data class ListState<T>(
     val loading: Boolean = false,
     val loaded: Boolean = false,
     val error: String? = null,
+    /** 下一页没有读到的原因，显示在列表最下面。 */
+    val tailError: String? = null,
+    /** 每读完一次加一，页面据此判断还要不要接着读。 */
+    val round: Int = 0,
 ) {
     val hasMore get() = loaded && offset < total
+
+    /** 可以去读下一页；上次没读到时要等用户点重试。 */
+    val canGrow get() = hasMore && !loading && tailError == null
+
+    /** 从 [offset] 开始的那一页没有读到。 */
+    fun failed(offset: Int, reason: String): ListState<T> =
+        if (offset > 0) copy(loading = false, tailError = reason, round = round + 1) else copy(loading = false, loaded = true, error = reason, round = round + 1)
 
     /** 去掉已经删除的一项。 */
     fun without(gone: (T) -> Boolean): ListState<T> =
@@ -282,8 +295,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         Widgets.redraw(getApplication())
     }
 
-    /** 从桌面图标菜单进来时，先关掉正在进行的搜索。 */
-    var closeSearch by mutableStateOf(false)
+    /** 刚从 App 外面进来，要关掉正在进行的搜索和打开着的面板。 */
+    var fromOutside by mutableStateOf(false)
 
     /** 桌面图标菜单里的项目，没有添加的模块不出现；服务列表还没读到时先都放上。 */
     val shortcuts: List<Shortcut>
@@ -295,15 +308,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-    /** 执行桌面图标菜单里的一项。 */
-    fun run(shortcut: Shortcut) {
+    /** 从 App 外面打开一项内容之前，先关掉盖在上面的页面和正在进行的搜索，否则会被挡住。 */
+    fun closeLayers() {
         mail.closeDetail()
         settings = null
+        levelOf = null
         hub.openNode = null
         hub.opened = null
         menu.close()
         panel.backTo(0)
-        closeSearch = true
+        fromOutside = true
+    }
+
+    /** 执行桌面图标菜单里的一项。 */
+    fun run(shortcut: Shortcut) {
+        closeLayers()
         when (shortcut) {
             // 桌面上可能还留着以前的菜单，没有这个模块时带去添加。
             Shortcut.CODE, Shortcut.UNREAD -> if (!mail.on) {
@@ -404,7 +423,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun deleteNode(node: Node): String? {
         val service = hub.admins.firstOrNull { it.id == node.serviceId } ?: return "登录后才能删除"
         if (panel.service?.id != service.id) panel.open(service)
-        return panel.send("DELETE", "nodes/${segment(node.id)}", done = "已删除 ${node.name}")
+        return panel.send("DELETE", "nodes/${segment(node.id)}", done = spaced("已删除", node.name))
     }
 
     /** 切换到一个模块的第一页；脚本有菜单时打开菜单，没有时看它的通知。 */
@@ -471,12 +490,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun openMail(kind: String, id: String, mail: String) {
         val known = hub.services?.firstOrNull { it.id == id }
         if (hub.services != null && known?.enabled != true) return show("${if (kind == HubService.MAIL) "邮件" else if (kind == "renewlet") "续费" else "这个 Mailpit"}已停用或移除")
-        this.mail.closeDetail()
-        settings = null
-        hub.openNode = null
-        hub.opened = null
-        menu.close()
-        closeSearch = true
+        closeLayers()
         if (kind == HubService.MAIL) {
             this.mail.recall(id)
             tab = Tab.INBOX
@@ -566,7 +580,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun removeDevice(device: PushDevice): String? = action { api ->
         api.deletePush(device.id)
         server = server.copy(devices = server.devices?.filter { it.id != device.id })
-        show("已移除 ${device.label}")
+        show(spaced("已移除", device.label))
     }
 
     // ---------- 设置 ----------
@@ -676,7 +690,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     internal suspend fun attempt(block: suspend CoroutineScope.() -> Unit) {
         try {
-            coroutineScope(block)
+            parsing { coroutineScope(block) }
         } catch (error: IOException) {
             failure(error)
         }
@@ -687,7 +701,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val api = api() ?: return "请先登录"
         val work = viewModelScope.async {
             try {
-                block(api)
+                parsing { block(api) }
                 null
             } catch (error: IOException) {
                 failure(error)

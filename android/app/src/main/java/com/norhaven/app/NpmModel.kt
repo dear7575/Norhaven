@@ -8,6 +8,7 @@ import com.norhaven.app.data.Cert
 import com.norhaven.app.data.Site
 import com.norhaven.app.data.SiteKind
 import com.norhaven.app.data.objects
+import com.norhaven.app.data.parsing
 import com.norhaven.app.data.readable
 import com.norhaven.app.data.strings
 import com.norhaven.app.data.text
@@ -50,17 +51,19 @@ class NpmModel(private val model: AppModel, private val panel: PanelModel) {
     suspend fun load() {
         val from = panel.service?.id
         try {
-            coroutineScope {
-                val found = SiteKind.entries.map { kind -> async { rows("nginx/${kind.path}").map { Site(kind, it) } } }
-                val certificates = async { rows("nginx/certificates").map(::Cert) }
-                val access = async { rows("nginx/access-lists", "items,clients") }
-                val all = found.flatMap { it.await() }
-                // 读取期间可能已经换了服务。
-                if (panel.service?.id != from) return@coroutineScope
-                sites = all.sortedWith(compareBy({ it.kind }, { it.title.lowercase() }))
-                certs = certificates.await().sortedBy { it.expires }
-                lists = access.await()
-                error = null
+            parsing {
+                coroutineScope {
+                    val found = SiteKind.entries.map { kind -> async { rows("nginx/${kind.path}").map { Site(kind, it) } } }
+                    val certificates = async { rows("nginx/certificates").map(::Cert) }
+                    val access = async { rows("nginx/access-lists", "items,clients") }
+                    val all = found.flatMap { it.await() }
+                    // 读取期间可能已经换了服务。
+                    if (panel.service?.id != from) return@coroutineScope
+                    sites = all.sortedWith(compareBy({ it.kind }, { it.title.lowercase() }))
+                    certs = certificates.await().sortedBy { it.expires }
+                    lists = access.await()
+                    error = null
+                }
             }
         } catch (failure: IOException) {
             if (panel.service?.id == from) error = failure.readable()

@@ -574,7 +574,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         assertTrue("在线时不能删除", rule.onAllNodesWithText("删除").fetchSemanticsNodes().isEmpty())
         tap("断开")
         waitFor("需要时可以重新绑定")
-        submit("断开", "已断开 主连接")
+        submit("断开", "已断开主连接")
         waitUntil { rule.onAllNodesWithText("刷新连接").fetchSemanticsNodes().isEmpty() }
         tap("old@163.com")
         tap("删除")
@@ -666,12 +666,12 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         tap("添加账号")
         type("例如主账号", "工作")
         type("从 DuckDuckGo 扩展的请求里复制", "token-for-test-only")
-        submit("保存", "已添加 工作")
+        submit("保存", "已添加工作")
         waitUntil { rule.onAllNodesWithText("Bearer Token").fetchSemanticsNodes().isEmpty() }
         tap("备用账号")
         tap("删除账号")
         waitFor("已生成的地址仍会继续转发")
-        submit("删除", "已删除 备用账号")
+        submit("删除", "已删除备用账号")
         assertEquals(listOf("main", "added"), fake.accounts.map { it.getString("id") })
 
         rule.runOnIdle {

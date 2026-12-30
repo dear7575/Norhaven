@@ -21,6 +21,7 @@ import com.norhaven.app.data.MailboxSummary
 import com.norhaven.app.data.NetworkSettings
 import com.norhaven.app.data.SyncSettings
 import com.norhaven.app.data.TelegramSettings
+import com.norhaven.app.data.spaced
 import java.io.IOException
 import java.time.Duration
 import java.time.Instant
@@ -344,9 +345,16 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     }
 
     fun moreInbox() {
-        if (allInbox.loading || !allInbox.hasMore || inboxJob?.isActive == true) return
+        if (!allInbox.canGrow || inboxJob?.isActive == true) return
         allInbox = allInbox.copy(loading = true)
-        inboxJob = work.launch { fetchInbox(allInbox.offset) }
+        // 看“未读”时，读过的已经不在服务器的结果里，按还没读的条数接着往下读，才不会漏掉。
+        val from = if (filter.kind == FilterKind.UNREAD) allInbox.items.count { it.unread } else allInbox.offset
+        inboxJob = work.launch { fetchInbox(from) }
+    }
+
+    fun retryInbox() {
+        allInbox = allInbox.copy(tailError = null)
+        moreInbox()
     }
 
     private suspend fun fetchInbox(offset: Int) {
@@ -367,13 +375,15 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
             val total = if (onlyCodes) minOf(page.total, CODE_SCAN) else page.total
             allInbox = if (offset == 0) {
                 val merged = mergeHead(items, allInbox.items)
-                ListState(merged, if (merged.size > items.size) allInbox.offset else page.items.size, total, loaded = true)
+                ListState(merged, if (merged.size > items.size) allInbox.offset else page.items.size, total, loaded = true, round = allInbox.round + 1)
             } else {
                 val known = allInbox.items.mapTo(HashSet()) { it.id }
-                allInbox.copy(items = allInbox.items + items.filter { it.id !in known }, offset = offset + page.items.size, total = total, loading = false, error = null)
+                // 这一页是空的，说明后面没有了。
+                val end = if (page.items.isEmpty()) offset else total
+                allInbox.copy(items = allInbox.items + items.filter { it.id !in known }, offset = offset + page.items.size, total = end, loading = false, error = null, round = allInbox.round + 1)
             }
         } catch (error: IOException) {
-            allInbox = allInbox.copy(loading = false, loaded = true, error = failure(error))
+            allInbox = allInbox.failed(offset, failure(error))
         }
     }
 
@@ -503,9 +513,14 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     }
 
     fun moreDuck() {
-        if (allDuck.loading || !allDuck.hasMore || duckJob?.isActive == true) return
+        if (!allDuck.canGrow || duckJob?.isActive == true) return
         allDuck = allDuck.copy(loading = true)
         duckJob = work.launch { fetchDuck(allDuck.offset) }
+    }
+
+    fun retryDuck() {
+        allDuck = allDuck.copy(tailError = null)
+        moreDuck()
     }
 
     private suspend fun fetchDuck(offset: Int) {
@@ -514,9 +529,13 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
             val page = api.duckAddresses(duckAccount, duckKeyword, PAGE, offset)
             val before = if (offset == 0) emptyList() else allDuck.items
             val known = before.mapTo(HashSet()) { it.id }
-            allDuck = ListState(before + page.items.filter { it.id !in known }, offset + page.items.size, page.total, loaded = true)
+            val end = if (offset > 0 && page.items.isEmpty()) offset else page.total
+            // 静默刷新时保留已经翻出来的更早内容。
+            val edge = page.items.lastOrNull()?.id
+            val older = if (offset == 0 && edge != null) allDuck.items.filter { it.id < edge } else emptyList()
+            allDuck = ListState(before + page.items.filter { it.id !in known } + older, if (older.isEmpty()) offset + page.items.size else allDuck.offset, end, loaded = true, round = allDuck.round + 1)
         } catch (error: IOException) {
-            allDuck = allDuck.copy(loading = false, loaded = true, error = failure(error))
+            allDuck = allDuck.failed(offset, failure(error))
         }
     }
 
@@ -554,7 +573,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     suspend fun addDuckAccount(label: String, token: String): String? = action { api ->
         api.addDuckAccount(label, token)
         refreshDuckAccounts(api)
-        app.show("已添加 ${label.trim()}")
+        app.show(spaced("已添加", label.trim()))
     }
 
     suspend fun updateDuckToken(account: DuckAccount, token: String): String? = action { api ->
@@ -566,7 +585,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     suspend fun deleteDuckAccount(account: DuckAccount): String? = action { api ->
         api.deleteDuckAccount(account.id)
         refreshDuckAccounts(api)
-        app.show("已删除 ${account.label}")
+        app.show(spaced("已删除", account.label))
     }
 
     private suspend fun refreshDuckAccounts(api: MailApi) {
@@ -626,7 +645,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     suspend fun deleteMailbox(box: Mailbox): String? = action { api ->
         api.deleteMailbox(box.id)
         fetchMailboxes(api)
-        app.show(if (box.fromMailpit) "已移除 ${box.email}" else "已删除 ${box.email}")
+        app.show(if (box.fromMailpit) spaced("已移除", box.email) else spaced("已删除", box.email))
     }
 
     suspend fun saveRules(box: Mailbox, level: Int, receiveAll: Boolean, sendAll: Boolean): String? = action { api ->
@@ -652,7 +671,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
     suspend fun disconnect(connection: Connection): String? = action { api ->
         api.disconnect(connection.id)
         afterConnection(api)
-        app.show("已断开 ${connection.name}")
+        app.show(spaced("已断开", connection.name))
     }
 
     suspend fun deleteConnection(connection: Connection): String? = action { api ->
@@ -660,7 +679,7 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
         if (filter.connectionId == connection.id) chooseFilter(ALL)
         afterConnection(api)
         reload()
-        app.show("已删除 ${connection.name}")
+        app.show(spaced("已删除", connection.name))
     }
 
     private suspend fun afterConnection(api: MailApi) {

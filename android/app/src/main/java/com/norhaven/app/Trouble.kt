@@ -11,7 +11,7 @@ sealed interface Trouble {
 
     data class Down(val service: HubService) : Trouble {
         override val key get() = "down:${service.id}:${if (service.needsLogin) "login" else "lost"}"
-        override val title get() = service.name + (if (service.name.last().code < 128) " " else "") + if (service.needsLogin) "需要重新登录" else "连不上"
+        override val title get() = service.name + (if ((service.name.lastOrNull()?.code ?: 0) in 1..127) " " else "") + if (service.needsLogin) "需要重新登录" else "连不上"
     }
 
     data class Attention(val issue: Issue, val service: HubService) : Trouble {

@@ -134,12 +134,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openFrom(intent: Intent) {
-        if (model.session == null) return
+        // 从最近任务回来时系统会带上原来的内容，不重复打开。
+        if (model.session == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
         if (notice > 0) model.hub.open(notice)
         intent.getStringExtra(EXTRA_SERVICE)?.let { model.openMail(intent.getStringExtra(EXTRA_KIND).orEmpty(), it, intent.getStringExtra(EXTRA_MAIL).orEmpty()) }
-        // 从最近任务回来时系统会带上原来的内容，不重复执行。
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Shortcut.of(intent)?.let { shortcut = it }
+        Shortcut.of(intent)?.let { shortcut = it }
     }
 
     private fun refreshSystem() {

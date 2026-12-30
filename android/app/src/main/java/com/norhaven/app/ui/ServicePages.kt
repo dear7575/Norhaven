@@ -44,6 +44,7 @@ import com.norhaven.app.data.LoginForm
 import com.norhaven.app.data.LoginReply
 import com.norhaven.app.data.Store
 import com.norhaven.app.data.shortTime
+import com.norhaven.app.data.spaced
 import java.security.Key
 
 /** 添加或修改一个服务的连接；是哪个由 [HubModel.editingService] 和 [HubModel.newKind] 决定。 */
@@ -57,7 +58,7 @@ fun ServicePage(model: AppModel, onBack: () -> Unit) {
     val kind = remember { found?.kind ?: model.hub.newKind.ifEmpty { Module.KOMARI } }
     var code by remember { mutableStateOf<Pair<LoginForm, LoginReply>?>(null) }
     Nested(model, code?.first, { code = null }, { modifier ->
-        PageFrame(old?.name ?: if (kind == HubService.MAIL) "添加邮件" else "添加 ${SERVICES[kind]?.label.orEmpty()}", onBack, modifier) {
+        PageFrame(old?.name ?: if (kind == HubService.MAIL) "添加邮件" else spaced("添加", SERVICES[kind]?.label.orEmpty()), onBack, modifier) {
             block(14.dp) {
                 when (kind) {
                     "komari" -> KomariAccess(model, old, onBack) { form, reply -> code = form to reply }

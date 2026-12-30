@@ -65,7 +65,7 @@ private class LiveSettings(private val model: AppModel, private val work: Corout
     @Composable
     fun Pick(title: String, name: String, options: List<Pair<String, String>>, number: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector = Glyph.Layers, other: (String) -> String = { it }) {
         val value = text(name).let { if (number) it.removeSuffix(".0") else it }
-        ChooseRow(title, if (value.isEmpty() || options.any { it.first == value }) options else options + (value to other(value)), value, icon) { set(name, if (number) it.toInt() else it) }
+        ChooseRow(title, if (value.isEmpty() || options.any { it.first == value }) options else options + (value to other(value)), value) { set(name, if (number) it.toInt() else it) }
     }
 }
 
@@ -307,7 +307,8 @@ fun KomariLogsPage(model: AppModel, onBack: () -> Unit) {
                     }
                 }
             }
-            if (rows.size < total) item { Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) { TextAction("显示更早的") { pages++ } } }
+            if (load.error != null) tail(load.error, load::again)
+            else if (rows.size < total) item { Box(Modifier.fillMaxWidth().padding(top = 8.dp), Alignment.Center) { TextAction("显示更早的") { pages++ } } }
         }
     }
 }

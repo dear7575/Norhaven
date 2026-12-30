@@ -316,7 +316,7 @@ def _flag(value: Any) -> bool | None:
 def _number(value: Any, default: int = 0) -> int:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 

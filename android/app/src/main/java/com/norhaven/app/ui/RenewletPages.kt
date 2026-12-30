@@ -188,7 +188,7 @@ private fun RenewalFilters(renewlet: RenewletModel, home: RenewletHome) {
         "全部项目",
         listOf(
             FilterGroup("状态", states, renewlet.filter.name) { renewlet.filter = RenewalFilter.valueOf(it) },
-            FilterGroup("分类", listOf(FilterOption("", "全部", items.size)) + used.takeIf { it.size > 1 }.orEmpty(), renewlet.category, icon = Glyph.Tag) { renewlet.category = it },
+            FilterGroup("分类", listOf(FilterOption("", "全部", items.size)) + used.takeIf { it.size > 1 }.orEmpty(), renewlet.category) { renewlet.category = it },
             FilterGroup("排序", RenewalSort.entries.map { FilterOption(it.name, it.label) }, renewlet.sort.name, sort = true) { renewlet.sort = RenewalSort.valueOf(it) },
         ),
         count = items.size, top = 14.dp,
@@ -380,8 +380,8 @@ private fun RenewalPage(model: AppModel, home: RenewletHome, id: String, onBack:
 @Composable
 private fun RenewSheet(model: AppModel, home: RenewletHome, item: Renewal, onDismiss: () -> Unit) = FormSheet("${item.name} 已续费？", onDismiss) { busy ->
     val old = item.due ?: return@FormSheet
-    var price by remember { mutableStateOf(item.raw.text("price").orEmpty()) }
-    var restart by remember { mutableStateOf(false) }
+    var price by rememberSaveable { mutableStateOf(item.raw.text("price").orEmpty()) }
+    var restart by rememberSaveable { mutableStateOf(false) }
     val raw = item.raw
     val fresh = nextBilling(home.today, item.cycle, raw.optInt("customDays"), raw.text("customCycleUnit").orEmpty(), home.today)
     val next = (if (restart) fresh else item.renewTo) ?: return@FormSheet

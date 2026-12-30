@@ -37,6 +37,7 @@ import com.norhaven.app.AppModel
 import com.norhaven.app.PanelModel
 import com.norhaven.app.Tab
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.parsing
 import com.norhaven.app.data.readable
 import java.io.IOException
 import java.time.ZoneId
@@ -145,7 +146,7 @@ fun <T> rememberLoad(vararg keys: Any?, read: suspend () -> T): Load<T> {
     LaunchedEffect(tries, *keys) {
         load.error = null
         try {
-            load.data = read()
+            load.data = parsing { read() }
         } catch (error: IOException) {
             load.error = error.readable()
         }
@@ -250,10 +251,10 @@ fun Draft.Switch(title: String, name: String, note: String? = null, enabled: Boo
 
 /** 点开后单选的输入框；[options] 为值和名称。 */
 @Composable
-fun Choose(title: String, options: List<Pair<String, String>>, value: String, icon: ImageVector = Glyph.Layers, onPick: (String) -> Unit) {
+fun Choose(title: String, options: List<Pair<String, String>>, value: String, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     FieldGroup(title) { PickField(options.firstOrNull { it.first == value }?.second ?: value.ifEmpty { "请选择" }) { open = true } }
-    if (open) ChoiceSheet(title, null, icon, options.map { (id, text) -> Choice(id, text, null) }, value, { open = false }) { picked ->
+    if (open) ChoiceSheet(title, null, options.map { (id, text) -> Choice(id, text, null) }, value, { open = false }) { picked ->
         picked?.let(onPick)
         open = false
     }
@@ -263,15 +264,15 @@ fun Choose(title: String, options: List<Pair<String, String>>, value: String, ic
 @Composable
 fun WhichService(services: List<HubService>, picked: String, onPick: (String) -> Unit) {
     if (services.size <= 3) return Segments(services.map { it.id to it.name }, picked, onPick)
-    Card { ChooseRow("正在查看", services.map { it.id to it.name }, picked, Glyph.Server, onPick) }
+    Card { ChooseRow("正在查看", services.map { it.id to it.name }, picked, onPick) }
 }
 
 /** 设置行里的单选，右侧显示当前值。 */
 @Composable
-fun ChooseRow(title: String, options: List<Pair<String, String>>, value: String, icon: ImageVector = Glyph.Layers, onPick: (String) -> Unit) {
+fun ChooseRow(title: String, options: List<Pair<String, String>>, value: String, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     SettingRow(title, value = options.firstOrNull { it.first == value }?.second ?: value.ifEmpty { "未设置" }, go = Go.NEXT) { open = true }
-    if (open) ChoiceSheet(title, null, icon, options.map { (id, text) -> Choice(id, text, null) }, value, { open = false }) { picked ->
+    if (open) ChoiceSheet(title, null, options.map { (id, text) -> Choice(id, text, null) }, value, { open = false }) { picked ->
         picked?.let(onPick)
         open = false
     }

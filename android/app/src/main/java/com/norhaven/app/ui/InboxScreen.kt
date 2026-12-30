@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.norhaven.app.AppModel
@@ -54,8 +55,9 @@ fun InboxScreen(model: AppModel, list: LazyListState, top: Dp) {
     val state = mail.inbox
     val days = remember(state.items) { state.items.groupBy { dayLabel(it.at) } }
     LaunchedEffect(Unit) { if (mail.days.isEmpty()) mail.loadDays() }
-    OnListEnd(list) { mail.moreInbox() }
-    PullList(model, list, top) {
+    OnListEnd(list, state.round) { mail.moreInbox() }
+    // 新验证码会悬浮在底栏上面，多留一截，最后一行才不会被盖住。
+    PullList(model, list, top, if (mail.home.codes.isEmpty()) 0.dp else 60.dp) {
         // 搜索时只留结果；只看一个邮箱时，不显示全部邮箱的统计。
         if (mail.keyword.isBlank()) {
             item(key = "head") { InboxHead(model) }
@@ -64,7 +66,8 @@ fun InboxScreen(model: AppModel, list: LazyListState, top: Dp) {
                 if (mail.home.codes.isNotEmpty()) item(key = "codes") { InCard { CodesCard(model, mail.home.codes) } }
             }
         }
-        item(key = "chips") { InboxFilters(mail) }
+        // 一封邮件都没有时，没有可以筛选的。
+        if (state.items.isNotEmpty() || mail.home.recent.isNotEmpty() || mail.filter != MailModel.ALL || mail.scope != null || mail.keyword.isNotBlank()) item(key = "chips") { InboxFilters(mail) }
         if (state.error != null) item { EmptyState("没能读取邮件", state.error, "重试") { mail.loadInbox(reset = state.items.isEmpty()) } }
         days.entries.forEachIndexed { index, (day, mails) ->
             // 最上面一般就是今天的，不用再写一遍。
@@ -74,7 +77,7 @@ fun InboxScreen(model: AppModel, list: LazyListState, top: Dp) {
         when {
             // 首次加载和底部翻页分开标识，否则加载完后列表会跟着“加载中”一起跳到底部。
             state.items.isEmpty() && state.loading -> item(key = "first") { Loading() }
-            state.loading || state.hasMore -> item(key = "more") { Loading() }
+            state.loading || state.hasMore -> tail(state.tailError, mail::retryInbox)
             state.items.isEmpty() && state.error == null -> item {
                 when {
                     mail.keyword.isNotBlank() -> EmptyState("没有找到相关邮件", "换个关键词试试。")
@@ -154,7 +157,7 @@ private fun InboxFilters(mail: MailModel) {
         "收件箱",
         listOf(
             FilterGroup("内容", filters.map { FilterOption(id(it), it.label) }, id(if (unread) MailModel.ALL else mail.filter)) { picked -> mail.chooseFilter(filters.first { id(it) == picked }) },
-            FilterGroup("邮箱", listOf(FilterOption("", "全部邮箱")) + mail.mailboxes.map { FilterOption(it.key, it.email) }, mail.scope?.key.orEmpty(), icon = Glyph.Inbox) { picked -> mail.chooseScope(mail.mailboxes.firstOrNull { it.key == picked }) },
+            FilterGroup("邮箱", listOf(FilterOption("", "全部邮箱")) + mail.mailboxes.map { FilterOption(it.key, it.email) }, mail.scope?.key.orEmpty()) { picked -> mail.chooseScope(mail.mailboxes.firstOrNull { it.key == picked }) },
         ),
         "全部邮箱",
         quick = QuickFilter("未读", mail.scopeUnread.takeIf { it > 0 }, unread) { mail.chooseFilter(if (it) MailModel.UNREAD else MailModel.ALL) },
@@ -183,11 +186,20 @@ fun PullList(model: AppModel, list: LazyListState, top: Dp, extra: Dp = 0.dp, co
     ) { LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = top, bottom = dockSpace(model.dockTabs.size > 1) + extra), content = content) }
 }
 
-/** 快滑到底时加载下一页。 */
+/** 列表最下面：正在读取更早的内容，没有读到时可以重试。 */
+fun LazyListScope.tail(error: String?, onRetry: () -> Unit) = item(key = "more") {
+    if (error == null) return@item Loading()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 18.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        Label(error, Type.facts, color = palette.text3, lines = 3, align = TextAlign.Center)
+        AppButton("重试", compact = true, onClick = onRetry)
+    }
+}
+
+/** 快滑到底时加载下一页。[round] 是读过几次：读完后仍然在底部时，即使列表没有变长也要接着读。 */
 @Composable
-fun OnListEnd(list: LazyListState, onEnd: () -> Unit) {
+fun OnListEnd(list: LazyListState, round: Int, onEnd: () -> Unit) {
     val latest by rememberUpdatedState(onEnd)
-    LaunchedEffect(list) {
+    LaunchedEffect(list, round) {
         snapshotFlow { list.layoutInfo.let { info -> info.totalItemsCount to (info.visibleItemsInfo.lastOrNull()?.index ?: 0) } }
             .distinctUntilChanged()
             .filter { (total, last) -> total > 0 && last >= total - 8 }

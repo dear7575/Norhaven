@@ -234,7 +234,7 @@ fun CreateMailboxSheet(model: AppModel, onDismiss: () -> Unit) = FormSheet("新�
         }
     }
     if (picking) {
-        ChoiceSheet("所属账号", null, Glyph.Link, connections.orEmpty().map { Choice(it.id, it.name, it.rootEmail) }, connection?.id, { picking = false }) {
+        ChoiceSheet("所属账号", null, connections.orEmpty().map { Choice(it.id, it.name, it.rootEmail) }, connection?.id, { picking = false }) {
             chosen = it
             picking = false
         }

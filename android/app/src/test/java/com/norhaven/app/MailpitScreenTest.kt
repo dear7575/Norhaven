@@ -93,7 +93,7 @@ class MailpitScreenTest(theme: String) : ScreenCase(theme) {
         rule.onNodeWithContentDescription("搜索").performClick()
         rule.onNode(hasSetTextAction()).performTextInput("verification")
         waitUntil { model.panel.mailpit.list.loaded && model.panel.mailpit.list.items.size == 1 }
-        rule.runOnIdle { model.closeSearch = true }
+        rule.runOnIdle { model.fromOutside = true }
         waitUntil { model.panel.mailpit.view.keyword.isEmpty() }
         settle()
         rule.onNodeWithContentDescription("全部标为已读").performClick()

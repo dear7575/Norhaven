@@ -16,6 +16,7 @@ import com.norhaven.app.data.NoticePage
 import com.norhaven.app.data.NoticeSource
 import com.norhaven.app.data.OTHER_AREA
 import com.norhaven.app.data.ServiceAction
+import com.norhaven.app.data.spaced
 import com.norhaven.app.notify.Notifier
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -204,7 +205,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         val others = services.orEmpty()
         services = if (old == null) others + saved else others.map { if (it.id == saved.id) saved else it }
         refresh()
-        model.show(if (old == null) "已添加 ${saved.name}" else "已保存")
+        model.show(if (old == null) spaced("已添加", saved.name) else "已保存")
     }
 
     /** 登录并保存服务；[onCode] 在还需要验证码时调用。 */
@@ -223,7 +224,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         if (saved.isMail) model.mail.follow(saved)
         refresh()
         if (saved.kind == "mailpit") regroup()
-        model.show(if (old == null) "已接入 ${saved.name}" else if (old.isKomari && !old.signed) "已登录 ${saved.name}" else "已重新登录 ${saved.name}")
+        model.show(if (old == null) spaced("已接入", saved.name) else if (old.isKomari && !old.signed) spaced("已登录", saved.name) else spaced("已重新登录", saved.name))
     }
 
     /** 在服务里做了修改后，重新读取它的概况。 */
@@ -247,10 +248,11 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     fun enable(targets: List<HubService>, on: Boolean) {
         fun mark(ids: Set<String>, value: Boolean) {
             services = services?.map { if (it.id in ids) it.copy(enabled = value) else it }
-            services?.let(model::followService)
         }
         servicesJob?.cancel()
         mark(targets.mapTo(HashSet()) { it.id }, on)
+        // 启用时等服务器保存好、重新读到它以后再去读内容，太早会读取失败。
+        if (!on) services?.let(model::followService)
         scope.launch {
             for (service in targets) {
                 val error = model.action { it.enableService(service.id, on) }
@@ -270,7 +272,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         services?.let(model::followService)
         refresh()
         if (service.kind == "mailpit") regroup()
-        model.show("已移除 ${service.name}")
+        model.show(spaced("已移除", service.name))
     }
 
     /** “邮件”里要不要包括 Mailpit 的，由服务器在读取概况时判断，所以等它读完。 */
@@ -336,9 +338,16 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     }
 
     fun moreNotices() {
-        if (allNotices.loading || !allNotices.hasMore || noticesJob?.isActive == true) return
+        if (!allNotices.canGrow || noticesJob?.isActive == true) return
         allNotices = allNotices.copy(loading = true)
-        noticesJob = scope.launch { fetch(allNotices.offset) }
+        // 看“未读”时，读过的已经不在服务器的结果里，按还没读的条数接着往下读，才不会漏掉。
+        val from = if (filter.unread) allNotices.items.count { it.unread } else allNotices.offset
+        noticesJob = scope.launch { fetch(from) }
+    }
+
+    fun retryNotices() {
+        allNotices = allNotices.copy(tailError = null)
+        moreNotices()
     }
 
     private suspend fun fetch(offset: Int) {
@@ -352,9 +361,11 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
             // 静默刷新时保留已经翻出来的更早内容。
             val edge = merged.lastOrNull()?.id
             val older = if (offset == 0 && edge != null) allNotices.items.filter { it.id < edge } else emptyList()
-            allNotices = ListState(merged + older, if (older.isEmpty()) offset + page.items.size else allNotices.offset, page.total, loaded = true)
+            // 往后读到的一页是空的，说明没有更早的了。
+            val end = if (offset > 0 && page.items.isEmpty()) offset else page.total
+            allNotices = ListState(merged + older, if (older.isEmpty()) offset + page.items.size else allNotices.offset, end, loaded = true, round = allNotices.round + 1)
         } catch (error: IOException) {
-            allNotices = allNotices.copy(loading = false, loaded = true, error = model.failure(error))
+            allNotices = allNotices.failed(offset, model.failure(error))
         }
     }
 
@@ -365,6 +376,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
 
     /** 从系统通知打开。 */
     fun open(id: Long) {
+        model.closeLayers()
         model.tab = Tab.NOTICES
         val known = (allNotices.items + allRecent).firstOrNull { it.id == id }
         if (known != null) return open(known)
@@ -449,7 +461,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         sources = sources.orEmpty() + added
         model.editingModule = "menu-${added.id}"
         model.openSettings(SettingsPage.MODULE)
-        model.show("已添加 ${added.name}")
+        model.show(spaced("已添加", added.name))
     }
 
     /** 先改界面，保存失败再恢复。 */
@@ -495,7 +507,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         api.deleteSource(source.id)
         sources = sources?.filter { it.id != source.id }
         if (filter.sourceId == source.id) choose(ALL)
-        model.show("已移除 ${source.name}")
+        model.show(spaced("已移除", source.name))
     }
 
     private fun keep(value: NoticeSource) {

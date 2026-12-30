@@ -37,6 +37,7 @@ import com.norhaven.app.data.NodeHistory
 import com.norhaven.app.data.Ping
 import com.norhaven.app.data.byteText
 import com.norhaven.app.data.readable
+import com.norhaven.app.data.spaced
 import com.norhaven.app.data.spanText
 import com.norhaven.app.data.speedText
 import com.norhaven.app.data.usageText
@@ -154,7 +155,7 @@ private fun NodeFilters(hub: HubModel) {
         "全部节点",
         listOf(
             FilterGroup("地区", listOf(FilterOption("", "全部", hub.groupNodes.size)) + areas.map { (area, count) -> FilterOption(area, area, count) }.takeIf { areas.size > 1 }.orEmpty(), hub.area.orEmpty()) { hub.showArea(it.ifEmpty { null }) },
-            FilterGroup("分组", listOf(FilterOption("", "全部", hub.nodes.size)) + hub.nodeGroups.takeIf { it.size > 1 }.orEmpty().map { (name, count) -> FilterOption(name, name, count) }, hub.group.orEmpty(), icon = Glyph.Server) { hub.group = it.ifEmpty { null } },
+            FilterGroup("分组", listOf(FilterOption("", "全部", hub.nodes.size)) + hub.nodeGroups.takeIf { it.size > 1 }.orEmpty().map { (name, count) -> FilterOption(name, name, count) }, hub.group.orEmpty()) { hub.group = it.ifEmpty { null } },
             FilterGroup("排序", listOf(FilterOption("", "默认")) + NodeSort.entries.map { FilterOption(it.name, it.label) }, hub.sort?.name.orEmpty(), sort = true) { picked -> hub.sort = NodeSort.entries.firstOrNull { it.name == picked } },
         ),
         if (areas.size > 1) "全部地区" else "全部",
@@ -288,7 +289,7 @@ fun NodePage(model: AppModel, node: Node, onBack: () -> Unit) {
             Group(note = "对“${source.name}”的全部节点有效。") { SettingRow("离线提醒", value = source.level.label, go = Go.NEXT) { model.levelOf = source.id } }
         }
     }
-    if (deleting) ConfirmDialog("删除 ${node.name}？", "会从 Komari 里删除这个节点和它的监控记录，不能恢复。服务器上的程序要自己卸载。", "删除", { deleting = false }) {
+    if (deleting) ConfirmDialog(spaced("删除", node.name) + "？", "会从 Komari 里删除这个节点和它的监控记录，不能恢复。服务器上的程序要自己卸载。", "删除", { deleting = false }) {
         model.deleteNode(node).also { if (it == null) onBack() }
     }
 }

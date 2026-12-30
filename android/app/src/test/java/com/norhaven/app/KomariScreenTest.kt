@@ -236,7 +236,7 @@ class KomariScreenTest(theme: String) : ScreenCase(theme) {
         find("删除")
         rule.onAllNodesWithText("删除").onLast().performClick()
         waitFor("历史记录会从 Komari 里删除")
-        submit("删除", "已删除 上海移动")
+        submit("删除", "已删除上海移动")
         waitUntil { komari.tasks.none { it.getString("name") == "上海移动" } }
     }
 

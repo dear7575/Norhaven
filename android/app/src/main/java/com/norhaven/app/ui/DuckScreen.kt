@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Dp
@@ -39,7 +38,7 @@ import kotlinx.coroutines.launch
 fun DuckScreen(model: AppModel, list: LazyListState, top: Dp) {
     val state = model.mail.duck
     var editing by remember { mutableStateOf<DuckAddress?>(null) }
-    OnListEnd(list) { model.mail.moreDuck() }
+    OnListEnd(list, state.round) { model.mail.moreDuck() }
     PullList(model, list, top) {
         if (state.error != null) item { EmptyState("没能读取地址", state.error, "重试") { model.mail.loadDuck(reset = true) } }
         if (state.items.isNotEmpty() || model.mail.duckAccount != null) item(key = "count") { DuckFilters(model.mail) }
@@ -47,7 +46,7 @@ fun DuckScreen(model: AppModel, list: LazyListState, top: Dp) {
         when {
             // 首次加载和底部翻页分开标识，否则加载完后列表会跟着“加载中”一起跳到底部。
             state.items.isEmpty() && state.loading -> item(key = "first") { Loading() }
-            state.loading || state.hasMore -> item(key = "more") { Loading() }
+            state.loading || state.hasMore -> tail(state.tailError, model.mail::retryDuck)
             state.items.isEmpty() && state.error == null -> item {
                 when {
                     model.mail.duckKeyword.isNotBlank() -> EmptyState("没有找到相关地址", "换个关键词试试。")
@@ -64,7 +63,7 @@ fun DuckScreen(model: AppModel, list: LazyListState, top: Dp) {
 @Composable
 private fun DuckFilters(mail: MailModel) = FilterBar(
     "Duck 地址 ${mail.duck.total}",
-    listOf(FilterGroup("账号", listOf(FilterOption("", "全部账号")) + mail.duckAccounts.takeIf { it.size > 1 }.orEmpty().map { FilterOption(it.id, it.label) }, mail.duckAccount.orEmpty(), icon = Glyph.Shield) { mail.chooseDuckAccount(it.ifEmpty { null }) }),
+    listOf(FilterGroup("账号", listOf(FilterOption("", "全部账号")) + mail.duckAccounts.takeIf { it.size > 1 }.orEmpty().map { FilterOption(it.id, it.label) }, mail.duckAccount.orEmpty()) { mail.chooseDuckAccount(it.ifEmpty { null }) }),
     "全部账号", top = 10.dp,
 )
 
@@ -87,11 +86,12 @@ private fun DuckRow(model: AppModel, item: DuckAddress, onEdit: () -> Unit, onDe
     }) {
         Avatar(item.address, 34.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label(item.address, Type.row, Modifier.weight(1f))
+            // 地址是要看清的内容，单独占一行，时间放在下面。
+            Label(item.address, Type.row)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(listOfNotNull(item.forwardTo, item.note).joinToString(" · ").ifEmpty { "点按复制" }, Type.facts, Modifier.weight(1f), colors.text3)
                 Label(shortTime(item.at), Type.facts.digits, color = colors.text3)
             }
-            Label(listOfNotNull(item.forwardTo, item.note).joinToString(" · ").ifEmpty { "点按复制" }, Type.facts, color = colors.text3)
         }
         if (item.hasPassword) Glyph(Glyph.Lock, 14.dp, "已保存密码", colors.faint)
         Glyph(Glyph.Copy, 16.dp, tint = colors.faint)
@@ -145,7 +145,7 @@ fun CreateDuckSheet(model: AppModel, onDismiss: () -> Unit) {
         }
     }
     if (pickingAccount) {
-        ChoiceSheet("使用的账号", null, Glyph.Shield, accounts.map { Choice(it.id, it.label, null) }, account?.id, { pickingAccount = false }) {
+        ChoiceSheet("使用的账号", null, accounts.map { Choice(it.id, it.label, null) }, account?.id, { pickingAccount = false }) {
             chosen = it
             pickingAccount = false
         }
@@ -156,16 +156,16 @@ data class Choice(val id: String, val text: String, val note: String?)
 
 /** 单选面板：[none] 为“全部”一类的首项，选中时回传 null；选项较多时可以搜索。 */
 @Composable
-fun ChoiceSheet(title: String, none: String?, icon: ImageVector, options: List<Choice>, selected: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) = Sheet(title, onDismiss) {
-    var keyword by remember { mutableStateOf("") }
+fun ChoiceSheet(title: String, none: String?, options: List<Choice>, selected: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) = Sheet(title, onDismiss) {
+    var keyword by rememberSaveable { mutableStateOf("") }
     val shown = options.filter { keyword.isBlank() || it.text.contains(keyword.trim(), ignoreCase = true) }
     if (options.size > 8) Field(keyword, { keyword = it }, "搜索", minHeight = 42.dp, leading = Glyph.Search, clearable = true)
-    if (none != null && keyword.isBlank()) Card(radius = 16.dp) { ChoiceRow(none, null, Glyph.Layers, selected == null) { onPick(null) } }
+    if (none != null && keyword.isBlank()) Card(radius = 16.dp) { ChoiceRow(none, null, null, selected == null) { onPick(null) } }
     if (shown.isEmpty()) EmptyState(if (options.isEmpty()) "还没有可选的内容" else "没有找到") else Card(radius = 16.dp) {
         LazyColumn(Modifier.heightIn(max = 440.dp)) {
             itemsIndexed(shown, key = { _, it -> it.id }) { index, choice ->
-                if (index > 0) Divider(47.dp)
-                ChoiceRow(choice.text, choice.note, icon, choice.id == selected) { onPick(choice.id) }
+                if (index > 0) Divider(14.dp)
+                ChoiceRow(choice.text, choice.note, null, choice.id == selected) { onPick(choice.id) }
             }
         }
     }
@@ -175,6 +175,6 @@ fun ChoiceSheet(title: String, none: String?, icon: ImageVector, options: List<C
 @Composable
 fun MailboxSheet(title: String, none: String, mailboxes: List<Mailbox>, selected: Mailbox?, onDismiss: () -> Unit, onPick: (Mailbox?) -> Unit) {
     ChoiceSheet(
-        title, none, Glyph.Inbox, mailboxes.map { Choice(it.key, it.email, if (it.fromMailpit) null else "Claw") }, selected?.key, onDismiss,
+        title, none, mailboxes.map { Choice(it.key, it.email, if (it.fromMailpit) null else "Claw") }, selected?.key, onDismiss,
     ) { picked -> onPick(mailboxes.firstOrNull { it.key == picked }) }
 }

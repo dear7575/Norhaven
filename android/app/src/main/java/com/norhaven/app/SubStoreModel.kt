@@ -8,6 +8,7 @@ import com.norhaven.app.data.Share
 import com.norhaven.app.data.StoreItem
 import com.norhaven.app.data.StoreKind
 import com.norhaven.app.data.objects
+import com.norhaven.app.data.parsing
 import com.norhaven.app.data.readable
 import com.norhaven.app.data.segment
 import com.norhaven.app.data.shareLink
@@ -61,18 +62,20 @@ class SubStoreModel(private val model: AppModel, private val panel: PanelModel) 
     suspend fun load() {
         val from = panel.service?.id
         try {
-            coroutineScope {
-                val found = StoreKind.entries.map { kind -> kind to async { rows(kind.path).map { StoreItem(kind, it) } } }
-                val artifacts = async { rows("artifacts") }
-                val tokens = async { rows("tokens").map(::Share) }
-                val all = found.associate { (kind, wait) -> kind to wait.await() }
-                // 读取期间可能已经换了服务。
-                if (panel.service?.id != from) return@coroutineScope
-                items = all
-                tasks = artifacts.await()
-                shares = tokens.await()
-                if (tag !in tags) tag = null
-                error = null
+            parsing {
+                coroutineScope {
+                    val found = StoreKind.entries.map { kind -> kind to async { rows(kind.path).map { StoreItem(kind, it) } } }
+                    val artifacts = async { rows("artifacts") }
+                    val tokens = async { rows("tokens").map(::Share) }
+                    val all = found.associate { (kind, wait) -> kind to wait.await() }
+                    // 读取期间可能已经换了服务。
+                    if (panel.service?.id != from) return@coroutineScope
+                    items = all
+                    tasks = artifacts.await()
+                    shares = tokens.await()
+                    if (tag !in tags) tag = null
+                    error = null
+                }
             }
         } catch (failure: IOException) {
             if (panel.service?.id == from) error = failure.readable()
@@ -86,7 +89,7 @@ class SubStoreModel(private val model: AppModel, private val panel: PanelModel) 
         return try {
             val found = panel.read("flows", mapOf("fresh" to if (fresh) "true" else null)) as? JSONObject
             if (panel.service?.id == from && found != null) {
-                flows = found.keys().asSequence().associateWith { Flow(found.getJSONObject(it)) }
+                flows = parsing { found.keys().asSequence().associateWith { Flow(found.getJSONObject(it)) } }
                 flowAt = Instant.now()
             }
             null
@@ -101,7 +104,8 @@ class SubStoreModel(private val model: AppModel, private val panel: PanelModel) 
     val updatedAt get() = flows.values.mapNotNull { it.at }.maxOrNull() ?: flowAt.takeIf { flows.isNotEmpty() }
 
     suspend fun refreshFlow(name: String): String? = try {
-        (panel.read("sub/flow/${segment(name)}") as? JSONObject)?.let { flows = flows + (name to Flow(it)) }
+        val from = panel.service?.id
+        (panel.read("sub/flow/${segment(name)}") as? JSONObject)?.let { if (panel.service?.id == from) flows = parsing { flows + (name to Flow(it)) } }
         null
     } catch (failure: IOException) {
         failure.readable()

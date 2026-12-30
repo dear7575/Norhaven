@@ -52,6 +52,7 @@ import com.norhaven.app.data.labelOf
 import com.norhaven.app.data.objects
 import com.norhaven.app.data.only
 import com.norhaven.app.data.segment
+import com.norhaven.app.data.spaced
 import com.norhaven.app.data.strings
 import com.norhaven.app.data.text
 import com.norhaven.app.data.trafficUsed
@@ -91,7 +92,7 @@ fun NewNodeSheet(model: AppModel, onDismiss: () -> Unit) = FormSheet("新增节�
     var name by rememberSaveable { mutableStateOf("") }
     FieldGroup("名称") { Field(name, { name = it.take(100) }, "例如 大阪 01") }
     val admins = model.hub.admins
-    if (admins.size > 1) Choose("添加到", admins.map { it.id to it.name }, model.panel.service?.id.orEmpty(), Glyph.Server) { id -> admins.firstOrNull { it.id == id }?.let { model.panel.open(it) } }
+    if (admins.size > 1) Choose("添加到", admins.map { it.id to it.name }, model.panel.service?.id.orEmpty()) { id -> admins.firstOrNull { it.id == id }?.let { model.panel.open(it) } }
     SubmitButton("新增", enabled = name.isNotBlank(), busy = busy, onDone = onDismiss) {
         model.panel.send("POST", "nodes", JSONObject().put("name", name.trim())) { reply -> (reply as? JSONObject)?.text("uuid")?.let { model.panel.go("install", it) } }
     }
@@ -128,8 +129,8 @@ private fun NodeFields(model: AppModel, node: JSONObject, onBack: () -> Unit) = 
     Box(Modifier.padding(top = 12.dp)) { Card { draft.Switch("对访客隐藏", "hidden", "不登录的人看不到这个节点") } }
     Box(Modifier.padding(top = 20.dp)) {
         Form("价格留空时不显示。自动续费只是把到期时间往后推一个周期，不会真的付款。", "续费") {
-            if (!draft.on("free")) Side({ draft.Text("价格", "price", "0", KeyboardType.Decimal, max = 12) }, { Choose("货币", (CURRENCY_SIGNS + (draft.text("currency") to draft.text("currency"))).distinctBy { it.first }, draft.text("currency"), Glyph.Database) { draft["currency"] = it } })
-            Choose("付款周期", BILLING_CYCLES + ("custom" to "自定义天数"), draft.text("cycle"), Glyph.Calendar) { draft["cycle"] = it }
+            if (!draft.on("free")) Side({ draft.Text("价格", "price", "0", KeyboardType.Decimal, max = 12) }, { Choose("货币", (CURRENCY_SIGNS + (draft.text("currency") to draft.text("currency"))).distinctBy { it.first }, draft.text("currency")) { draft["currency"] = it } })
+            Choose("付款周期", BILLING_CYCLES + ("custom" to "自定义天数"), draft.text("cycle")) { draft["cycle"] = it }
             if (draft.text("cycle") == "custom") draft.Text("每几天付一次", "days", "30", KeyboardType.Number, "天", 4)
             ExpiryField(draft)
             Card(fill = palette.field) {
@@ -202,7 +203,7 @@ private fun InstallPage(model: AppModel, id: String, onBack: () -> Unit) {
             }
             block(12.dp) {
                 val count = flags.size + if (mirror.isBlank()) 0 else 1
-                Group(null, "运行后会自动连上，不用刷新。节点会连接 $host，如果那台服务器打不开这个地址，请在“更多 → 站点设置”里填写节点连接用的地址。") {
+                Group(null, "运行后会自动连上，不用刷新。节点会连接 $host，如果那台服务器打不开这个地址，请在“设置 → 站点设置”里填写节点连接用的地址。") {
                     SettingRow("安装选项", value = if (count == 0) "默认" else "已选 $count 项", go = Go.NEXT) { choosing = true }
                 }
             }
@@ -267,7 +268,7 @@ private fun TrafficPage(model: AppModel, id: String, onBack: () -> Unit) {
                 Group("额度") {
                     SettingRow("流量上限", value = if (limit > 0) byteText(limit) else "不限", go = Go.NEXT) { editing = "limit" }
                     Divider(14.dp)
-                    ChooseRow("计算方式", TRAFFIC_TYPES, type, Glyph.Swap) { change("traffic_limit_type" to it) }
+                    ChooseRow("计算方式", TRAFFIC_TYPES, type) { change("traffic_limit_type" to it) }
                 }
             }
             block {
@@ -277,7 +278,7 @@ private fun TrafficPage(model: AppModel, id: String, onBack: () -> Unit) {
                     else -> null
                 }) {
                     Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = if (mode in setOf("agent", "manual")) 14.dp else 4.dp)) { Segments(TRAFFIC_MODES, mode) { if (it != mode) change("mode" to it) } }
-                    if (mode == "monthly") ChooseRow("每月几号", (1..31).map { "$it" to "$it 日" }, "${data.optInt("reset_day", 1)}", Glyph.Calendar) { change("reset_day" to it.toInt()) }
+                    if (mode == "monthly") ChooseRow("每月几号", (1..31).map { "$it" to "$it 日" }, "${data.optInt("reset_day", 1)}") { change("reset_day" to it.toInt()) }
                     if (mode == "fixed_days") {
                         SettingRow("每几天重置", value = "${data.optInt("interval_days", 30)} 天", go = Go.NEXT) { editing = "days" }
                         Divider(14.dp)
@@ -285,7 +286,7 @@ private fun TrafficPage(model: AppModel, id: String, onBack: () -> Unit) {
                     }
                     if (mode == "monthly" || mode == "fixed_days") {
                         Divider(14.dp)
-                        ChooseRow("时区", listOf("" to "跟随 Komari") + zones, data.text("timezone").orEmpty(), Glyph.Globe) { change("timezone" to it) }
+                        ChooseRow("时区", listOf("" to "跟随 Komari") + zones, data.text("timezone").orEmpty()) { change("timezone" to it) }
                     }
                 }
             }
@@ -445,14 +446,14 @@ private fun TaskForm(model: AppModel, id: String, onBack: () -> Unit) {
                     SubmitButton("保存", enabled = draft.text("name").isNotBlank() && draft.text("target").isNotBlank(), busy = busy, onDone = onBack) {
                         val seconds = draft.number("interval")?.takeIf { it > 0 } ?: return@SubmitButton "间隔不正确"
                         val body = draft.json().put("interval", seconds).put("name", draft.text("name").trim()).put("target", draft.text("target").trim())
-                        if (old == null) panel.send("POST", "tasks", body, "已新增") else panel.send("PUT", "tasks/$id", body, "已保存")
+                        if (id == "new") panel.send("POST", "tasks", body, "已新增") else panel.send("PUT", "tasks/$id", body, "已保存")
                     }
                 }
             }
         }
     }
-    if (deleting && old != null) ConfirmDialog("删除 ${old.text("name")}？", "这项监测和它的历史记录会从 Komari 里删除，不能恢复。", "删除", { deleting = false }) {
-        panel.send("DELETE", "tasks/$id", done = "已删除 ${old.text("name")}").also { if (it == null) onBack() }
+    if (deleting && old != null) ConfirmDialog(spaced("删除", old.text("name")) + "？", "这项监测和它的历史记录会从 Komari 里删除，不能恢复。", "删除", { deleting = false }) {
+        panel.send("DELETE", "tasks/$id", done = spaced("已删除", old.text("name"))).also { if (it == null) onBack() }
     }
 }
 

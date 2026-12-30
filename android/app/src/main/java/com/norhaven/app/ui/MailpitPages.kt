@@ -50,7 +50,7 @@ fun PitInboxPage(root: Root, pit: MailpitModel) {
     val list = pit.list
     val view = pit.view
     val days = remember(list.items) { list.items.groupBy { dayLabel(it.at) } }
-    OnListEnd(root.list) { work.launch { pit.more() } }
+    OnListEnd(root.list, list.round) { work.launch { pit.more() } }
     RootPage(root) {
         if (view.keyword.isBlank()) {
             item(key = "head") { PitHead(pit) }
@@ -69,13 +69,14 @@ fun PitInboxPage(root: Root, pit: MailpitModel) {
                 }
             }
         }
-        item(key = "chips") {
+        // 一封邮件都没有时，没有可以筛选的。
+        if ((pit.home?.total ?: 0) > 0 || view.filter != PitFilter.ALL || view.address != null) item(key = "chips") {
             val unread = view.filter == PitFilter.UNREAD
             FilterBar(
                 "收件箱",
                 listOf(
                     FilterGroup("内容", listOf(PitFilter.ALL, PitFilter.CODE).map { FilterOption(it.name, it.label) }, if (unread) PitFilter.ALL.name else view.filter.name) { pit.show(pit.view.copy(filter = PitFilter.valueOf(it))) },
-                    FilterGroup("地址", listOf(FilterOption("", "全部地址")) + pit.home?.addresses.orEmpty().map { FilterOption(it.address, it.address, it.total) }, view.address.orEmpty(), icon = Glyph.At) { pit.show(pit.view.copy(address = it.ifEmpty { null })) },
+                    FilterGroup("地址", listOf(FilterOption("", "全部地址")) + pit.home?.addresses.orEmpty().map { FilterOption(it.address, it.address, it.total) }, view.address.orEmpty()) { pit.show(pit.view.copy(address = it.ifEmpty { null })) },
                 ),
                 "全部地址",
                 quick = QuickFilter("未读", pit.unread.takeIf { it > 0 }, unread) { pit.show(view.copy(filter = if (it) PitFilter.UNREAD else PitFilter.ALL)) },
@@ -89,7 +90,7 @@ fun PitInboxPage(root: Root, pit: MailpitModel) {
                 MailRow(mail.id, mail.sender, mail.subject, mail.code, mail.at, mail.unread, { pit.remove(mail) }, onCopy = mail.code?.let { { model.copyCode(it) } }) { model.panel.go("message", mail.id) }
             }
         }
-        if (list.next != null) item(key = "more") { Loading() }
+        if (list.next != null) tail(list.tailError) { work.launch { pit.more(retry = true) } }
         if (list.items.isEmpty()) item {
             when {
                 view.keyword.isNotBlank() -> EmptyState("没有找到相关邮件", "换个关键词试试。")
