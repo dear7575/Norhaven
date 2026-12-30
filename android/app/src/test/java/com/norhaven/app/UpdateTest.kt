@@ -33,16 +33,22 @@ class UpdateTest(theme: String) : ScreenCase(theme) {
 
     private fun none(text: String) = assertTrue("不该出现“$text”", rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty())
 
-    /** 系统自带的文件共享按“/”比较路径，在 Windows 上认不出文件，换成只按文件名找的。 */
-    private fun shareOnWindows() {
-        if (File.separatorChar == '/') return
-        val kind = Class.forName("androidx.core.content.FileProvider\$PathStrategy")
-        val strategy = java.lang.reflect.Proxy.newProxyInstance(kind.classLoader, arrayOf(kind)) { _, method, args ->
-            if (method.name == "getUriForFile") Uri.parse("content://${app.packageName}.files/update/${(args[0] as File).name}") else File(folder, (args[0] as Uri).lastPathSegment!!)
-        }
+    /**
+     * 文件共享会一直记着第一次用的文件夹，而每个测试的文件夹都不同，先清掉再核对共享的是现在这个。
+     * 它按“/”比较路径，在 Windows 上认不出文件，那时换成只按文件名找的。
+     */
+    private fun freshSharing() {
+        val authority = "${app.packageName}.files"
         @Suppress("UNCHECKED_CAST")
         val cache = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<String, Any>
-        cache["${app.packageName}.files"] = strategy
+        cache.remove(authority)
+        val made = FileProvider::class.java.declaredMethods.first { it.name == "getPathStrategy" }.apply { isAccessible = true }.invoke(null, app, authority, 0)!!
+        assertEquals("只共享放安装包的文件夹", mapOf("update" to folder.canonicalFile), made.javaClass.getDeclaredField("mRoots").apply { isAccessible = true }.get(made))
+        if (File.separatorChar == '/') return
+        val kind = Class.forName("androidx.core.content.FileProvider\$PathStrategy")
+        cache[authority] = java.lang.reflect.Proxy.newProxyInstance(kind.classLoader, arrayOf(kind)) { _, method, args ->
+            if (method.name == "getUriForFile") Uri.parse("content://$authority/update/${(args[0] as File).name}") else File(folder, (args[0] as Uri).lastPathSegment!!)
+        }
     }
 
     /** 离开后再打开 App。 */
@@ -124,7 +130,7 @@ class UpdateTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `下载新版本并交给系统安装`() {
-        shareOnWindows()
+        freshSharing()
         publish("9.0.0")
         start()
         waitFor("以后再说")
