@@ -313,6 +313,7 @@ class NpmClient(Outside):
             found.append({
                 "kind": "site", "target": f"proxy-hosts/{site['id']}", "name": title_of(site), "note": note, "state": state,
                 "value": "配置出错" if broken else {"bad": "已过期", "warn": "快到期"}.get(state, "正常"), "host": str(site.get("forward_host") or ""),
+                "domains": [str(name).lower() for name in site.get("domain_names") or []],
             })
         return found
 

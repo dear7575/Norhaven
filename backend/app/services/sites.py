@@ -278,6 +278,15 @@ class SitesClient(Outside):
                     continue
         return found
 
+    def linkables(self) -> list[dict[str, Any]]:
+        """监测的网址，可以关联到服务器。"""
+
+        return [
+            {"kind": "watch", "target": str(site["id"]), "name": site["name"], "note": site["url"].removeprefix("tcp://"), "value": "打不开" if site["state"] == "down" else "",
+             "state": "bad" if site["state"] == "down" else "ok", "host": "", "domain": (urlsplit(site["url"]).hostname or "").lower()}
+            for site in self.store.sites(self.service_id) if site["enabled"]
+        ]
+
     # ---------- App 的操作 ----------
 
     def send(self, rule: Rule, segments: list[str], query: dict[str, str], body: Any) -> Any:
@@ -426,6 +435,9 @@ class SiteMonitor:
         self.next: dict[int, float] = {}
         self.fails: dict[int, int] = {}
         self.cleaned = 0.0
+        # 告警合并填在这里：服务器离线引起的，不再单独提醒。
+        self.hold: Callable[..., bool] = lambda *_args: False
+        self.over: Callable[..., bool] = lambda *_args: False
 
     def start(self) -> None:
         """启动后台检查。"""
@@ -487,16 +499,23 @@ class SiteMonitor:
             self.cleaned = now
             self.store.clean(int(now))
 
+    def _about(self, service: dict[str, Any], site: dict[str, Any]) -> dict[str, Any]:
+        return {"type": "site", "service": service["id"], "id": str(site["id"]), "name": site["name"]}
+
+    def _merged(self, service: dict[str, Any], site: dict[str, Any], result: Result, down: bool) -> bool:
+        key = f"{service['id']}/{site['id']}"
+        return self.hold("site", key, site["name"], f"{site['name']} 打不开", result.error, self._about(service, site)) if down else self.over("site", key)
+
     def _tell(self, service: dict[str, Any], found: list[tuple[dict[str, Any], Result, bool]], now: int) -> None:
         source = self.hub.repository.ensure_source(service_source_id(service["id"]), service["kind"], service["name"])
         for down in (True, False):
-            group = [(site, result) for site, result, state in found if state == down]
+            group = [(site, result) for site, result, state in found if state == down and not self._merged(service, site, result, down)]
             if len(group) > MERGE_ABOVE:
                 notices = [(f"{len(group)} 个网址{'打不开' if down else '恢复了'}", "、".join(site["name"] for site, _ in group), None)]
             else:
                 notices = [
                     (f"{site['name']} {'打不开' if down else '恢复了'}", result.error if down else f"打不开了 {duration_text(now - site['since'])}",
-                     {"type": "site", "service": service["id"], "id": str(site["id"]), "name": site["name"]})
+                     self._about(service, site))
                     for site, result in group
                 ]
             for title, body, about in notices:

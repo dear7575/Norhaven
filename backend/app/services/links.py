@@ -80,7 +80,7 @@ class LinkService:
     def everything(self) -> dict[str, Any]:
         """全部节点，和可以关联到节点的内容。"""
 
-        services = [service for service in self.hub.repository.services() if service["enabled"] and service["kind"] in {"komari", "npm", "renewlet"}]
+        services = [service for service in self.hub.repository.services() if service["enabled"] and service["kind"] in {"komari", "npm", "renewlet", "docker", "sites"}]
         with ThreadPoolExecutor(max_workers=8) as executor:
             read = dict(zip((service["id"] for service in services), executor.map(self._read, services), strict=True))
         saved = self.saved()
@@ -103,11 +103,23 @@ class LinkService:
                 key = f"script/{source['id']}"
                 item = {"kind": "script", "target": source["id"], "name": source["name"], "note": "", "value": "", "state": "ok", "host": ""}
                 objects.append({**item, "id": key, "service": "", "serviceKind": "script", "local": False} | self._place(key, item, nodes, saved, ""))
+        self._follow(objects, saved)
         for item in objects:
-            item.pop("host")
+            for name in ("host", "domain", "domains"):
+                item.pop(name, None)
             # 节点已经删除的关联不显示。
             item["node"] = item["node"] if item["node"] in known else ""
         return {"nodes": [{key: node[key] for key in ("id", "name", "online")} for node in nodes], "objects": objects, "homes": homes}
+
+    @staticmethod
+    def _follow(objects: list[dict[str, Any]], saved: dict[str, str]) -> None:
+        """监测的网址和反向代理里的站点是同一个域名时，算在同一台服务器上。"""
+
+        places: dict[str, dict[str, Any]] = {name: item for item in objects for name in item.get("domains") or []}
+        for item in objects:
+            site = places.get(item.get("domain") or "")
+            if site and item["id"] not in saved:
+                item |= {"node": site["node"], "suggested": site["suggested"], "reason": "和反向代理里的站点相同" if site["suggested"] else ""}
 
     @staticmethod
     def _place(key: str, item: dict[str, Any], nodes: list[dict[str, Any]], saved: dict[str, str], home: str) -> dict[str, str]:

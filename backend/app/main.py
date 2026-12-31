@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from app import __version__
 from app.api.backup import router as backup_router
+from app.api.docker import router as docker_router
 from app.api.devices import router as devices_router
 from app.api.events import router as events_router
 from app.api.health import router as health_router
@@ -36,7 +37,9 @@ from app.db.device_repository import device_repository
 from app.db.settings_repository import settings_repository
 from app.services.backup import backup_service
 from app.services.brief import brief_service
+from app.services.docker import docker_service
 from app.services.hub import hub_monitor
+from app.services.incidents import incident_service
 from app.services.mail_monitor import mail_monitor
 from app.services.notices import notice_service
 from app.services.sites import site_monitor
@@ -61,14 +64,16 @@ async def lifespan(_app: FastAPI):
         raise
     web_push_service.start()
     notice_service.start()
-    hub_monitor.steps = [watchdog.check_quiet, brief_service.run_due, backup_service.run_due]
+    hub_monitor.steps = [docker_service.check, incident_service.refresh, watchdog.check_quiet, brief_service.run_due, backup_service.run_due]
     hub_monitor.start()
     site_monitor.start()
+    incident_service.start()
     mail_monitor.start()
     try:
         yield
     finally:
         mail_monitor.shutdown()
+        incident_service.shutdown()
         site_monitor.shutdown()
         hub_monitor.shutdown()
         notice_service.shutdown()
@@ -91,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(events_router)
     app.include_router(devices_router)
     app.include_router(watch_router)
+    app.include_router(docker_router)
     app.include_router(phone_router)
     app.include_router(links_router)
     app.include_router(backup_router)

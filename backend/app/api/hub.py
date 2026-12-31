@@ -10,6 +10,7 @@ from pydantic import BaseModel, BeforeValidator, Field
 
 from app.core.credentials import encryption_enabled
 from app.services.hub import hub_service
+from app.services.incidents import incident_service
 from app.services.outside import LoginRequired, ServiceError
 
 
@@ -39,9 +40,9 @@ class ServiceLogin(BaseModel):
     """用账号或密钥登录服务的请求；带 id 表示重新登录已有的服务。"""
 
     id: str | None = Field(default=None, max_length=40)
-    kind: Literal["clawemail", "npm", "substore", "renewlet", "mailpit", "komari", "sites"]
+    kind: Literal["clawemail", "npm", "substore", "renewlet", "mailpit", "komari", "sites", "docker"]
     name: str = Field(min_length=1, max_length=40)
-    # 网址监测没有自己的地址。
+    # 网址监测和容器没有自己的地址。
     baseUrl: str = Field(default="", max_length=500)
     account: str = Field(default="", max_length=254)
     password: str = Field(default="", max_length=200)
@@ -92,7 +93,7 @@ def _run(action) -> Any:
 def get_overview(fresh: bool = False) -> dict[str, Any]:
     """读取全部服务及其状态；encryption 表示能否保存账号登录信息。"""
 
-    return {"items": hub_service.overview(fresh), "encryption": encryption_enabled(), "alerts": hub_service.alerts.firing()}
+    return {"items": hub_service.overview(fresh), "encryption": encryption_enabled(), "alerts": hub_service.alerts.firing(), "incidents": hub_service.alerts.repository.incidents()}
 
 
 @router.get("/services")
@@ -232,6 +233,13 @@ def pause_node(service_id: str, node_id: str, body: NodePause) -> dict[str, Any]
 
     until = int(hub_service.alerts.clock()) + body.seconds if body.seconds > 0 else body.seconds
     return _run(lambda: hub_service.alerts.pause(service_id, node_id, until))
+
+
+@router.get("/incidents/{incident_id}")
+def get_incident(incident_id: int) -> dict[str, Any]:
+    """一次服务器离线的经过和受影响的内容。"""
+
+    return _run(lambda: incident_service.describe(incident_id))
 
 
 def _hosts(request: Request) -> set[str]:

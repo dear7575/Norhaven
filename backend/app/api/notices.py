@@ -28,7 +28,7 @@ IGNORED_METHODS = {
 }
 SEND_METHODS = {"sendmessage", "sendrichmessage"}
 EDIT_METHODS = {"editmessagetext", "editmessagereplymarkup"}
-INBOUND_PATH = re.compile(r"^/api/(?:(?:tg/bot|notify/)[^/]+(?=/|$)|watch/(?:install|pack)$)")
+INBOUND_PATH = re.compile(r"^/api/(?:(?:tg/bot|notify/)[^/]+(?=/|$)|watch/(?:install|pack)$|docker/(?:install$|agent/))")
 
 
 def is_inbound(path: str) -> bool:
