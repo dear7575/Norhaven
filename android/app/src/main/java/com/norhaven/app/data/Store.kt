@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
+import java.time.Instant
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -103,6 +104,33 @@ class Store(context: Context) {
     fun widgetPick(id: Int): String? = prefs.getString("widget-$id", null)
 
     fun pickWidget(id: Int, value: String?) = prefs.edit { putString("widget-$id", value) }
+
+    /** 添加了哪些模块；下拉栏和分享时用，不用等服务器。 */
+    var kinds: Set<String>
+        get() = prefs.getStringSet("kinds", null).orEmpty()
+        set(value) = prefs.edit { putStringSet("kinds", value) }
+    val mailService: String get() = mail?.substringBefore('\n').orEmpty()
+
+    /** 这台手机暂停提醒到什么时候，没有暂停时为空；手机时间往回调了也不会一直停着。 */
+    fun pausedUntil(now: Instant = Instant.now()): Instant? =
+        Instant.ofEpochMilli(prefs.getLong("pausedUntil", 0)).takeIf { it.isAfter(now) && it.isBefore(now.plusSeconds(PAUSE_SECONDS + 60)) }
+
+    fun pause(on: Boolean) = prefs.edit { if (on) putLong("pausedUntil", Instant.now().plusSeconds(PAUSE_SECONDS).toEpochMilli()) else remove("pausedUntil") }
+
+    /** 网盘里文件的排序：recent、name 或 size。 */
+    var driveSort: String
+        get() = prefs.getString("driveSort", null) ?: "recent"
+        set(value) = prefs.edit { putString("driveSort", value) }
+
+    /** 一个网盘里上次打开的文件夹。 */
+    fun driveFolder(service: String): String? = prefs.getString("drive-$service", null)
+
+    fun openDrive(service: String, folder: String) = prefs.edit { putString("drive-$service", folder) }
+
+    /** 最近往一个网盘的哪些文件夹里存过，新的在前。 */
+    fun drivePlaces(service: String): List<String> = prefs.getString("drive-places-$service", null).orEmpty().split('\n').filter { it.isNotEmpty() }
+
+    fun usePlace(service: String, folder: String) = prefs.edit { putString("drive-places-$service", (listOf(folder) + drivePlaces(service)).distinct().take(3).joinToString("\n")) }
 
     /** 停在节点页面时每隔几秒刷新。 */
     var nodeSeconds: Int
@@ -223,6 +251,7 @@ class Store(context: Context) {
         remove("token")
         remove("widgets")
         remove("lastNoticeId")
+        remove("kinds")
     }
 
     internal fun encrypt(value: String): String {
@@ -258,6 +287,7 @@ class Store(context: Context) {
     }
 
     private companion object {
+        const val PAUSE_SECONDS = 3600L
         const val KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "norhaven-session"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

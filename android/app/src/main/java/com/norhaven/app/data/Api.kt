@@ -11,12 +11,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -33,6 +36,9 @@ class ApiException(val code: Int, message: String) : IOException(message) {
     /** 地址能打开，但后面的 Norhaven 没有运行，由前面的反向代理回答。 */
     val down get() = code in 502..504 && message == serverError(code)
 }
+
+/** 手机自己取不到，可以改由服务器转发。 */
+class OutOfReach(message: String) : IOException(message)
 
 private fun serverError(code: Int) = "服务器返回错误（$code）"
 
@@ -267,6 +273,71 @@ class Api(private val session: Session, private val kept: Kept? = null) {
     /** 下载邮件里的附件。 */
     suspend fun downloadFile(service: String, mail: String, file: String, target: OutputStream) = download("/api/hub/services/${segment(service)}/files/${segment(mail)}/${segment(file)}", target)
 
+    /**
+     * 把 [open] 打开的内容传到网盘的 [path]，不先读进内存；[size] 为空表示不知道多大。
+     * 返回最后的名称，以及网盘还要接着传时的任务编号。
+     */
+    suspend fun upload(service: String, path: String, size: Long?, open: () -> InputStream, onProgress: (Long) -> Unit): Pair<String, String?> = onIo {
+        val content = object : RequestBody() {
+            override fun contentType() = BINARY
+            override fun contentLength() = size ?: -1
+
+            // 断开后不自动重发，免得同一个文件传两份。
+            override fun isOneShot() = true
+            override fun writeTo(sink: BufferedSink) {
+                open().use { source ->
+                    val buffer = ByteArray(64 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        sink.write(buffer, 0, count)
+                        done += count
+                        onProgress(done)
+                    }
+                }
+            }
+        }
+        val address = url("/api/hub/services/${segment(service)}/content") { addQueryParameter("path", path) }
+        val reply = execute(patient.newCall(signed(address).put(content).build())).use { it.body.string() }
+        read(reply) { it.getString("name") to it.text("task") }
+    }
+
+    /** 从网盘下载 [link]：平时手机直接去取，不带登录信息；[relay] 表示改由服务器转发 [path]。 */
+    suspend fun downloadDrive(service: String, path: String, link: DriveLink, relay: Boolean, target: OutputStream, onProgress: (Long) -> Unit) = onIo {
+        val opened = if (relay) execute(patient.newCall(signed(url("/api/hub/services/${segment(service)}/content") { addQueryParameter("path", path) }).build())) else openAway(link.url)
+        var done = 0L
+        opened.use { response ->
+            val source = response.body.byteStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = try {
+                    source.read(buffer)
+                } catch (_: IOException) {
+                    throw ApiException(0, "下载中断了，请重试")
+                }
+                if (count < 0) break
+                target.write(buffer, 0, count)
+                done += count
+                onProgress(done)
+            }
+        }
+        // 有的网盘出错时也说成功，给的却是一个网页。
+        if (link.size > 0 && done != link.size) throw if (relay) ApiException(0, "没有下载完整，请重试") else OutOfReach("网盘没有给出完整的文件")
+    }
+
+    private fun openAway(address: String): Response {
+        val target = address.toHttpUrlOrNull() ?: throw OutOfReach("网盘没有给出下载地址")
+        val response = try {
+            github.newCall(Request.Builder().url(target).build()).execute()
+        } catch (_: IOException) {
+            throw OutOfReach("手机连不上网盘")
+        }
+        if (response.isSuccessful) return response
+        response.close()
+        throw OutOfReach("网盘没有给出文件（${response.code}）")
+    }
+
     /** 把 [path] 的内容写进 [target]。 */
     internal suspend fun download(path: String, target: OutputStream) = onIo {
         execute(slow.newCall(request("GET", url(path)))).use { it.body.byteStream().copyTo(target) }
@@ -333,9 +404,10 @@ class Api(private val session: Session, private val kept: Kept? = null) {
         (session.baseUrl + path).toHttpUrlOrNull()?.newBuilder()?.apply(block)?.build()
             ?: throw ApiException(0, "服务器地址无效")
 
-    private fun request(method: String, url: HttpUrl, body: Any? = null): Request = Request.Builder()
-        .url(url)
+    private fun signed(url: HttpUrl) = Request.Builder().url(url)
         .run { if (session.token.isNotEmpty()) header("x-device-token", session.token) else header("x-admin-password", session.password) }
+
+    private fun request(method: String, url: HttpUrl, body: Any? = null): Request = signed(url)
         .method(method, (body ?: if (method == "POST") JSONObject() else null)?.toString()?.toRequestBody(JSON))
         .build()
 
@@ -358,6 +430,7 @@ class Api(private val session: Session, private val kept: Kept? = null) {
 
     companion object {
         private val JSON = "application/json".toMediaType()
+        private val BINARY = "application/octet-stream".toMediaType()
 
         // 不跟随跳转，避免把密码带到其他网站。
         private val base = OkHttpClient.Builder()
@@ -367,6 +440,9 @@ class Api(private val session: Session, private val kept: Kept? = null) {
 
         // 同步邮箱、生成地址要等上游响应，读取时间放宽。
         private val slow = base.newBuilder().readTimeout(90, TimeUnit.SECONDS).build()
+
+        // 传文件时，服务器要等网盘收完才回答；手机网络慢时，一小块也可能要传很久。
+        private val patient = base.newBuilder().readTimeout(150, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).build()
 
         // 服务器每 50 秒发一次心跳，两次都没收到就视为连接已断。
         private val stream = base.newBuilder().readTimeout(110, TimeUnit.SECONDS).build()
@@ -419,7 +495,7 @@ const val UNREADABLE = "返回的内容无法识别，可能是版本有变化"
 
 /** 把异常转成能看懂的提示。 */
 fun Throwable.readable(): String = when (this) {
-    is ApiException -> message.orEmpty()
+    is ApiException, is OutOfReach -> message.orEmpty()
     is java.net.UnknownHostException -> "找不到服务器，请检查地址和网络"
     is java.net.SocketTimeoutException -> "服务器响应超时，请稍后再试"
     is javax.net.ssl.SSLException -> "无法建立安全连接，请检查服务器的 HTTPS 证书"

@@ -18,6 +18,8 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.norhaven.app.MainActivity
+import com.norhaven.app.Transfer
+import com.norhaven.app.TransferState
 import com.norhaven.app.Module
 import com.norhaven.app.AppIcon
 import com.norhaven.app.R
@@ -45,6 +47,9 @@ const val EXTRA_BUTTON = "button"
 /** 打开总览。 */
 const val EXTRA_HOME = "home"
 
+/** 打开网盘的传输页。 */
+const val EXTRA_TRANSFERS = "transfers"
+
 /** 复制到剪贴板；[secret] 为真时系统预览里不显示内容。 */
 fun copyText(context: Context, text: String, secret: Boolean = false) {
     val clip = ClipData.newPlainText("Norhaven", text)
@@ -61,6 +66,8 @@ fun copyText(context: Context, text: String, secret: Boolean = false) {
 object Notifier {
     const val KEEP_ALIVE_ID = 1
     private const val SIGNED_OUT_ID = 2
+    const val TRANSFER_ID = 5
+    const val TRANSFERRED_ID = 6
     private const val NOTICE_SUMMARY_ID = 4
     private const val NOTICE_TAG = "notice"
     private const val SAMPLE = Int.MAX_VALUE.toLong()
@@ -69,6 +76,7 @@ object Notifier {
     private const val NOTICE = "notice"
     private const val QUIET = "notice-quiet"
     private const val KEEP_ALIVE = "keep-alive"
+    private const val TRANSFER = "transfer"
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -98,6 +106,49 @@ object Notifier {
                 setShowBadge(false)
             }
         )
+        manager.createNotificationChannel(
+            NotificationChannel(TRANSFER, "上传和下载", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "网盘正在传的文件和进度"
+                setShowBadge(false)
+            }
+        )
+    }
+
+    private fun transfers(context: Context) = NotificationCompat.Builder(context, TRANSFER)
+        .setSmallIcon(icon(context))
+        .setSilent(true)
+        .setContentIntent(activity(context) { setData(Uri.parse("norhaven:transfers")).putExtra(EXTRA_TRANSFERS, true) })
+
+    /** 正在传的文件；锁屏上不写文件名。 */
+    fun transfer(context: Context, live: List<Transfer>): Notification {
+        val now = live.lastOrNull { it.state != TransferState.WAITING } ?: live.lastOrNull()
+        val title = if (now == null) "正在准备" else "正在${if (now.up) "上传" else "下载"}${if (live.size > 1) "，还有 ${live.size - 1} 个" else ""}"
+        return transfers(context)
+            .setContentTitle(title)
+            .setContentText(now?.name)
+            .setProgress(100, ((now?.share ?: 0.0) * 100).toInt(), now == null || now.share == 0.0)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, if (live.size > 1) "全部取消" else "取消", PendingIntent.getService(context, 0, TransferService.cancelIntent(context), PendingIntent.FLAG_IMMUTABLE))
+            .build()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun showTransfer(context: Context, live: List<Transfer>) {
+        val manager = NotificationManagerCompat.from(context)
+        if (live.isNotEmpty() && manager.areNotificationsEnabled()) manager.notify(TRANSFER_ID, transfer(context, live))
+    }
+
+    /** App 不在屏幕上时，传完说一声。 */
+    @SuppressLint("MissingPermission")
+    fun showTransferred(context: Context, items: List<Transfer>) {
+        val manager = NotificationManagerCompat.from(context)
+        if (items.isEmpty() || !manager.areNotificationsEnabled()) return
+        val failed = items.count { it.state == TransferState.FAILED }
+        manager.notify(TRANSFERRED_ID, transfers(context).setContentTitle(if (failed > 0) "$failed 个文件没有传成" else "${items.size} 个文件传好了").setAutoCancel(true).build())
     }
 
     fun keepAlive(context: Context, online: Boolean): Notification = NotificationCompat.Builder(context, KEEP_ALIVE)
@@ -127,6 +178,7 @@ object Notifier {
             .setWhen(mail.at?.toEpochMilli() ?: System.currentTimeMillis())
             .setShowWhen(true)
             .setPriority(if (channel == QUIET) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setSilent(paused(context))
             .setCategory(NotificationCompat.CATEGORY_EMAIL)
             .setGroup(NOTICE)
             .setAutoCancel(true)
@@ -144,7 +196,7 @@ object Notifier {
             )
         }
         if (mail.code != null) {
-            if (island) {
+            if (island && !paused(context)) {
                 // 安卓 16 的实时通知：状态栏胶囊里直接显示验证码，各品牌的“岛”也使用这个接口。
                 builder.setOngoing(true).setRequestPromotedOngoing(true)
                     .setShortCriticalText(if (codeOnLockScreen) prettyCode(mail.code) else "验证码")
@@ -209,6 +261,7 @@ object Notifier {
             .setWhen(notice.at?.toEpochMilli() ?: System.currentTimeMillis())
             .setShowWhen(true)
             .setPriority(if (channel == QUIET) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setSilent(paused(context))
             .setGroup(NOTICE)
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -245,6 +298,9 @@ object Notifier {
             }
         }
     }
+
+    /** 从下拉栏暂停了提醒：照样进通知栏，只是不响、不弹出。 */
+    private fun paused(context: Context) = Store(context).pausedUntil() != null
 
     private val VALUE = Regex(" ?\\d+%$")
 

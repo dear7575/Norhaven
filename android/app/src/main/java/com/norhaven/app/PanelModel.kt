@@ -32,12 +32,19 @@ class PanelModel(private val model: AppModel) {
     val mailpit = MailpitModel(model, this)
     val monitor = MonitorModel(this)
     val docker = DockerModel(model, this)
+    val drive = DriveModel(model, this)
 
     fun open(target: HubService, issue: String = "") {
         if (service?.id != target.id) clear()
         service = target
         pages = if (issue.isEmpty()) emptyList() else listOf(Spot(issue.substringBefore('/'), issue.substringAfter('/', "").ifEmpty { null }))
     }
+
+    /** 分享过来、要填进新增页面的内容。 */
+    var given: Shared? = null
+
+    /** 只填一次，再打开新增页面时是空的。 */
+    fun takeGiven(): Shared? = given.also { given = null }
 
     fun go(page: String, id: String? = null) {
         pages = pages + Spot(page, id)
@@ -81,6 +88,7 @@ class PanelModel(private val model: AppModel) {
         mailpit.clear()
         monitor.clear()
         docker.clear()
+        drive.clear()
     }
 
     fun reload() {
@@ -115,6 +123,6 @@ class PanelModel(private val model: AppModel) {
 
     companion object {
         /** 每个都单独作为一个模块的服务；几个 Komari 合成一个，不在这里。 */
-        val KINDS = setOf("npm", "substore", "renewlet", "mailpit", "sites", "docker")
+        val KINDS = setOf("npm", "substore", "renewlet", "mailpit", "sites", "docker", "openlist")
     }
 }

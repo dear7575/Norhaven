@@ -100,6 +100,10 @@ object Glyph {
     val Stop = line("M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z")
     val Moon = line("M19 14.200A7.500 7.500 0 0 1 9.800 5a7.500 7.500 0 1 0 9.200 9.200Z")
 
+    val Folder = line("M4 8V6.500A1.500 1.500 0 0 1 5.500 5h4l2 2.500h7A1.500 1.500 0 0 1 20 9v8.500a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500Z")
+    val Transfer = line("M8 19V6M4.500 9.500 8 6l3.500 3.500", "M16 5v13M12.500 14.500 16 18l3.500-3.500")
+    val Sound = line("M9 17.500V6.500l9-2v11", "M9 17.500a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0Z", "M18 15.500a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0Z")
+
     private fun line(vararg paths: String, width: Float = 1.7f): ImageVector =
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
             paths.forEach {

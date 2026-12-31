@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 只把下载好的安装包交给系统安装器，其他文件都不共享。 -->
+<!-- 只共享下载好的安装包，以及从网盘里点了“打开”的文件。 -->
 <paths>
     <cache-path name="update" path="update/" />
+    <cache-path name="open" path="open/" />
 </paths>

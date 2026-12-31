@@ -72,7 +72,7 @@ fun FilterBar(title: String, groups: List<FilterGroup>, all: String = "全部", 
         if (useful.isNotEmpty()) {
             val on = active.isNotEmpty()
             val picked = active.map { group -> group.options.firstOrNull { it.id == group.picked } ?: FilterOption(group.picked, "已筛选") }
-            val text = if (picked.size == 1) picked[0].text + picked[0].count?.let { " $it" }.orEmpty() else if (on) picked.joinToString(" · ") { it.text } else if (useful.all { it.sort }) "排序" else all + count?.let { " $it" }.orEmpty()
+            val text = if (picked.size == 1) picked[0].text + picked[0].count?.let { " $it" }.orEmpty() else if (on) picked.joinToString(" · ") { it.text } else if (useful.all { it.sort }) useful.singleOrNull()?.let { one -> one.options.firstOrNull { it.id == one.picked }?.text } ?: "排序" else all + count?.let { " $it" }.orEmpty()
             Pill(on, "筛选，现在是$text", Role.DropdownList, if (on) ({ active.forEach { it.onPick(it.options.first().id) } }) else null, { open = true }) {
                 Label(text, Type.pill.digits, Modifier.weight(1f, fill = false), pillText(on))
                 if (!on) Glyph(Glyph.Down, 12.dp, tint = palette.text3)

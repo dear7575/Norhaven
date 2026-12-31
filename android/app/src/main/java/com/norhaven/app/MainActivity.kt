@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationManagerCompat
 import com.norhaven.app.notify.EXTRA_BUTTON
 import com.norhaven.app.notify.EXTRA_HOME
+import com.norhaven.app.notify.EXTRA_TRANSFERS
 import com.norhaven.app.notify.EXTRA_KIND
 import com.norhaven.app.notify.EXTRA_MAIL
 import com.norhaven.app.notify.EXTRA_NOTICE
@@ -153,11 +154,13 @@ class MainActivity : ComponentActivity() {
         // 从最近任务回来时系统会带上原来的内容，不重复打开。
         if (model.session == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
-        toItem = notice > 0 || intent.hasExtra(EXTRA_SERVICE) || intent.hasExtra(EXTRA_HOME) || Shortcut.of(intent) != null
+        toItem = notice > 0 || intent.hasExtra(EXTRA_SERVICE) || intent.hasExtra(EXTRA_HOME) || intent.hasExtra(EXTRA_TRANSFERS) || Shortcut.of(intent) != null || Shared.given(intent) != null
         if (notice > 0) model.hub.open(notice, intent.getStringExtra(EXTRA_BUTTON))
         if (intent.hasExtra(EXTRA_HOME)) model.openHome()
+        if (intent.hasExtra(EXTRA_TRANSFERS)) model.openTransfers()
         intent.getStringExtra(EXTRA_SERVICE)?.let { model.openMail(intent.getStringExtra(EXTRA_KIND).orEmpty(), it, intent.getStringExtra(EXTRA_MAIL).orEmpty()) }
         Shortcut.of(intent)?.let { shortcut = it }
+        Shared.given(intent)?.let { model.shared = it }
     }
 
     private fun refreshSystem() {

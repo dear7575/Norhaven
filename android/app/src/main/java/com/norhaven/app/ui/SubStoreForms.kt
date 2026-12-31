@@ -87,6 +87,7 @@ private fun FormBody(model: AppModel, store: SubStoreModel, kind: StoreKind, old
     val panel = model.panel
     val draft = rememberDraft(kind, old) {
         JSONObject(start.toString()).apply {
+            if (old.isEmpty()) panel.takeGiven()?.let { if (it.nodes) put("source", "local").put("content", it.text) else put("name", it.host).put("url", it.link) }
             put("displayName", shownName(this).takeIf { it != text("name") }.orEmpty())
             put("tagText", strings("tag").joinToString("，"))
             put("process", JSONArray(optJSONArray("process").orEmpty().objects().onEach { if (it.isNull("id")) it.put("id", UUID.randomUUID().toString()) }))

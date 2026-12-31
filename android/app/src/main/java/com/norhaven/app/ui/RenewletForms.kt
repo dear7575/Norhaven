@@ -95,6 +95,7 @@ fun RenewalForm(model: AppModel, home: RenewletHome, id: String, onBack: () -> U
     if (id.isNotEmpty() && old == null) return PageFrame("编辑", onBack) { item { EmptyState("这个项目已被删除") } }
     val draft = rememberDraft(id) {
         JSONObject((old ?: newRenewal(home)).toString()).apply {
+            if (old == null) model.panel.takeGiven()?.let { put("name", it.name).put("website", it.link) }
             put("tagText", strings("tags").joinToString("，"))
             put("fixedTerm", text("oneTimeTermCount") != null)
             val sharing = optJSONObject("costSharing") ?: JSONObject()

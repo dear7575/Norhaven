@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.norhaven.app.AppModel
+import com.norhaven.app.DriveModel
 import com.norhaven.app.DetailState
 import com.norhaven.app.data.Attachment
 import com.norhaven.app.data.Mail
@@ -72,6 +73,9 @@ fun DetailScreen(model: AppModel, state: DetailState, onDelete: (Mail) -> Unit) 
                             detail != null -> {
                                 MailBody(state.id, detail.html, detail.text)
                                 detail.attachments.forEach { AttachmentRow(it) { model.mail.download(state.id, it) } }
+                                if (detail.attachments.isNotEmpty() && DriveModel.of(model).isNotEmpty()) model.mail.service?.let { service ->
+                                    Card(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) { KeepRow(model, service.id, "${state.id}", detail.attachments.map { Part(it.partId, it.name, it.size) }) }
+                                }
                             }
                             state.error != null -> EmptyState("打不开这封邮件", state.error, "重试") { model.mail.loadDetail(state.id) }
                             else -> Loading()

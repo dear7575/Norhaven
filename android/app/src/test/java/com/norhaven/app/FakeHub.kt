@@ -88,6 +88,16 @@ class FakeHub(private val now: Instant) {
         source("svc-d1", "docker", "容器", "ring", null, 60)
     }
 
+    val drive = FakeDrive(now)
+
+    /** 示例服务器自己的地址，网盘的下载地址也指到这里。 */
+    var address = ""
+
+    fun addDrive() {
+        services += JSONObject("""{"id":"o1","kind":"openlist","name":"网盘","baseUrl":"https://drive.example.com","hasSecret":true,"account":"norhaven","method":"account"}""")
+        source("svc-o1", "openlist", "网盘", "ring", null, 60)
+    }
+
     /** 东京 02 离线，影响两个网址和一台机器的小程序；[over] 时已经恢复。 */
     fun addIncident(over: Boolean = false) {
         fun at(seconds: Long) = now.minusSeconds(seconds).epochSecond
@@ -151,7 +161,7 @@ class FakeHub(private val now: Instant) {
         loginLost = false
         renewlet.readonly("", "")
         val kind = body.optString("kind", waiting)
-        if (services.none { it.getString("kind") == kind }) if (kind == "npm") addNpm() else if (kind == "komari") addKomari() else if (kind == "mailpit") addMailpit() else addRenewlet()
+        if (services.none { it.getString("kind") == kind }) if (kind == "npm") addNpm() else if (kind == "komari") addKomari() else if (kind == "mailpit") addMailpit() else if (kind == "openlist") addDrive() else addRenewlet()
         if (kind == "komari") signKomari()
         val target = services.first { it.getString("kind") == kind }
         if (body.has("name")) target.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))
@@ -172,6 +182,7 @@ class FakeHub(private val now: Instant) {
                 .put("issues", JSONArray(down.map { JSONObject().put("key", "site:${it.getString("id")}").put("title", "${it.getString("name")} 打不开").put("detail", it.getString("error")).put("target", "sites/${it.getString("id")}") }))
         }
         if (service.getString("kind") == "docker") return item.put("state", "ok").put("summary", containers.summary).put("issues", containers.issues)
+        if (service.getString("kind") == "openlist") return if (loginLost) item.put("state", "login").put("error", "登录已到期，需要输入验证码") else item.put("state", "ok").put("summary", "3 个存储").put("issues", JSONArray())
         if (service.getString("kind") == "mailpit") return item.put("state", "ok").put("summary", pit.summary).put("counts", pit.counts)
         if (service.getString("kind") == "renewlet") {
             item.put("state", "ok").put("summary", "6 项使用中 · 30 天内 5 项要付").put("issues", renewlet.issues())
@@ -275,6 +286,7 @@ class FakeHub(private val now: Instant) {
             "mailpit" -> pit.answer(method, path, body, query)
             "sites" -> watched.answer(method, path, body)
             "docker" -> containers.answer(method, path, body, query)
+            "openlist" -> drive.answer(method, path, body, address, query)
             else -> store.answer(method, path, if (raw.startsWith("[")) JSONArray(raw) else body, query)
         }
 
@@ -292,6 +304,7 @@ class FakeHub(private val now: Instant) {
             path.startsWith("/api/hub/services/login/") -> if (body.getString("code") == "123456") entered(JSONObject()) else error("验证码不正确")
             path.startsWith("/api/hub/jobs/") -> JSONObject().put("data", npm.jobs.getValue(part[4]))
             "/files/" in path -> ok
+            path.endsWith("/saves") || "/saves/" in path -> drive.answerSaves(method, part.getOrNull(6)?.toLong(), body)
             path.endsWith("/actions") -> items(actions)
             "/api/" in path.substringAfter("/services/", "") -> when (val reply = outside(method, part[4], path.substringAfter("/services/").substringAfter("/api/"), body, raw, query)) {
                 is String -> error(reply)

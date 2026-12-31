@@ -237,8 +237,9 @@ private fun BreakGroup(detail: MonitorDetail) = Group("断开记录") {
 @Composable
 private fun SiteFormPage(model: AppModel, old: Monitored?, onBack: () -> Unit) {
     val panel = model.panel
-    var url by rememberSaveable { mutableStateOf(old?.url.orEmpty()) }
-    var name by rememberSaveable { mutableStateOf(old?.name.orEmpty()) }
+    val given = remember { if (old == null) panel.takeGiven() else null }
+    var url by rememberSaveable { mutableStateOf(old?.url ?: given?.link.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(old?.name ?: given?.name?.takeIf { it != given.host }.orEmpty()) }
     var every by rememberSaveable { mutableStateOf("${old?.every ?: 60}") }
     var keyword by rememberSaveable { mutableStateOf(old?.keyword.orEmpty()) }
     var slow by rememberSaveable { mutableStateOf("${old?.slow ?: 5000}") }

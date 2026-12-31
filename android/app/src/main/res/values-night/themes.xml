@@ -3,5 +3,10 @@
     <style name="Theme.Norhaven" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window</item>
     </style>
+    <style name="Theme.Norhaven.Share">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
     <color name="window">#0C0D0F</color>
 </resources>

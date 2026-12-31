@@ -232,38 +232,41 @@ private fun AccountForm(
     var name by nameState
     var url by urlState
     var account by rememberSaveable(kind) { mutableStateOf(old?.account.orEmpty()) }
-    var method by rememberSaveable(kind) { mutableStateOf(old?.method?.takeIf { it.isNotEmpty() && kind != "komari" } ?: "account") }
+    var method by rememberSaveable(kind) { mutableStateOf(old?.method?.takeIf { it.isNotEmpty() && it != "code" && kind != "komari" } ?: "account") }
     var password by remember(kind) { mutableStateOf("") }
     var token by remember(kind) { mutableStateOf("") }
     val busy = remember { mutableStateOf(false) }
     val byToken = method == "token"
     val renewlet = kind == "renewlet"
     val komari = kind == "komari"
+    val openlist = kind == "openlist"
+    // 用验证码登录 OpenList 的，也是账号登录。
+    val oldMethod = old?.method?.let { if (it == "code") "account" else it }
     val savedShare = old?.shareUrl?.takeIf { it != old.baseUrl }.orEmpty()
     var share by rememberSaveable(kind) { mutableStateOf(savedShare) }
     // 只改名称时不用重新登录。
-    val renameOnly = old != null && !old.needsLogin && password.isEmpty() && token.isEmpty() && url == old.baseUrl && method == old.method && share.trim() == savedShare
+    val renameOnly = old != null && !old.needsLogin && password.isEmpty() && token.isEmpty() && url == old.baseUrl && method == oldMethod && share.trim() == savedShare
     // 服务器上已经有密码，地址和账号没变时不用再填。
-    val passwordKept = (renewlet || komari) && old != null && old.method == "account" && url == old.baseUrl && account == old.account
+    val passwordKept = (renewlet || komari || openlist) && old != null && old.method == "account" && url == old.baseUrl && account == old.account
     Box(Modifier.alpha(if (ready == true) 1f else 0.5f)) {
-        Form(if (renewlet) RENEWLET_NOTE else if (komari) KOMARI_NOTE else if (byToken) TOKEN_NOTE else "密码只用来登录一次，不会保存；登录状态加密保存在你的服务器上，手机里不留。") {
+        Form(if (renewlet) RENEWLET_NOTE else if (komari) KOMARI_NOTE else if (openlist) OPENLIST_NOTE else if (byToken) TOKEN_NOTE else "密码只用来登录一次，不会保存；登录状态加密保存在你的服务器上，手机里不留。") {
             old?.error?.let { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), if (old.needsLogin) palette.warning else palette.danger, lines = 4) }
             FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 ${look.short}") }
-            if (pick != null) pick() else Segments(listOf("account" to "账号登录", "token" to if (renewlet) "只读 Token" else "Token"), method) { method = it }
-            AddressField("地址", url, if (komari) "https://status.example.com" else "https://${kind}.example.com") { url = it }
-            if (byToken) FieldGroup("Token") { SecretField(token, { token = it }, if (old != null) "重新登录时填写" else if (renewlet) "以 rlt_ 开头" else "粘贴 Token") }
+            if (pick != null) pick() else Segments(listOf("account" to "账号登录", "token" to if (renewlet) "只读 Token" else if (openlist) "令牌" else "Token"), method) { method = it }
+            AddressField("地址", url, if (komari) "https://status.example.com" else if (openlist) "https://drive.example.com" else "https://${kind}.example.com") { url = it }
+            if (byToken) FieldGroup(if (openlist) "令牌" else "Token") { SecretField(token, { token = it }, if (old != null) "重新登录时填写" else if (renewlet) "以 rlt_ 开头" else if (openlist) "以 openlist- 开头" else "粘贴 Token") }
             else {
-                if (komari) FieldGroup("用户名") { Field(account, { account = it }, "admin") } else FieldGroup("邮箱") { Field(account, { account = it }, "admin@example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email)) }
+                if (komari || openlist) FieldGroup("用户名") { Field(account, { account = it }, "admin") } else FieldGroup("邮箱") { Field(account, { account = it }, "admin@example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email)) }
                 FieldGroup("密码") { SecretField(password, { password = it }, if (passwordKept) "已保存，没改过就不用填" else if (old != null && (!komari || old.signed)) "重新登录时填写" else "密码") }
             }
-            if (renewlet) {
-                AddressField("对外的域名（可选）", share, "https://renewlet.example.com") { share = it }
-                Label("上面填内网地址时才需要，日历订阅和公开状态页的链接会用这个域名。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3, lines = 3)
+            if (renewlet || openlist) {
+                AddressField("对外的域名（可选）", share, "https://$kind.example.com") { share = it }
+                Label(if (openlist) "上面填内网地址时才需要，手机下载文件时用这个域名。" else "上面填内网地址时才需要，日历订阅和公开状态页的链接会用这个域名。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3, lines = 3)
             }
             val filled = if (byToken) token.isNotBlank() else account.isNotBlank() && (password.isNotEmpty() || passwordKept)
             if (renameOnly) SubmitButton("保存", enabled = name.isNotBlank() && name != old.name, busy = busy, onDone = onBack) { model.hub.rename(old, name) }
             else {
-                val form = LoginForm(kind, name, url, if (byToken) "" else account, if (byToken) "" else password, if (byToken) token else "", if (renewlet) share else null)
+                val form = LoginForm(kind, name, url, if (byToken) "" else account, if (byToken) "" else password, if (byToken) token else "", if (renewlet || openlist) share else null)
                 var waiting by remember { mutableStateOf(false) }
                 SubmitButton(if (old == null || komari && !old.signed) "登录" else "重新登录", enabled = ready == true && filled && name.isNotBlank() && url.isNotBlank(), busy = busy, onDone = { if (!waiting) onBack() }) {
                     waiting = false
@@ -280,6 +283,8 @@ private fun AccountForm(
 private const val RENEWLET_NOTE = "用账号登录可以新增、修改和续费。只读 Token 只能查看，在 Renewlet 的设置里创建。\n密码只加密保存在你的服务器上，用来在登录到期后自动重新登录，手机里不留。"
 
 private const val KOMARI_NOTE = "密码加密保存在你的服务器上，用来到期后自动重新登录，手机里不留。开了两步验证时，下一步输入验证码，以后大约每 30 天要再输一次。"
+
+private const val OPENLIST_NOTE = "建议在 OpenList 里单独建一个用户，只给需要的权限。令牌在它的“设置 › 其他”里，权限和管理员一样。\n密码或令牌加密保存在你的服务器上，手机里不留。"
 
 private const val TOKEN_NOTE = "粘贴已有的 Token，服务器会换成 30 天有效的，并每天自动续期。加密保存在你的服务器上，手机里不留。"
 
@@ -319,7 +324,7 @@ private fun CodePage(model: AppModel, old: HubService?, form: LoginForm, reply: 
     val ticket = remember { reply?.ticket.orEmpty() }
     PageFrame("两步验证", onBack) {
         block(14.dp) {
-            Group(note = "在身份验证器里查看。登录后由服务器保持，不用每次都输。", padding = PaddingValues(14.dp)) {
+            Group(note = if (form.kind == "openlist") "在身份验证器里查看。OpenList 的登录大约两天到期，到期后要再输一次；不想每次输，可以改用令牌。" else "在身份验证器里查看。登录后由服务器保持，不用每次都输。", padding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconTile(Glyph.Shield, Hue.PURPLE, 50.dp)

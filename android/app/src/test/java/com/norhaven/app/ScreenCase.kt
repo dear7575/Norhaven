@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performScrollToNode
 import android.app.Application
 import android.content.ClipboardManager
+import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.core.content.FileProvider
 import com.norhaven.app.data.Api
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
@@ -40,10 +42,12 @@ import com.norhaven.app.ui.ClawTheme
 import com.norhaven.app.ui.SystemState
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import okhttp3.OkHttpClient
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 import java.time.Duration
 
 /** 界面测试的公用部分：连接示例服务器，查找、点按和截图。 */
@@ -139,6 +143,24 @@ abstract class ScreenCase(private val theme: String) {
     protected fun shot(name: String) {
         rule.waitForIdle()
         captureScreenRoboImage("build/shots/$theme-$name.png")
+    }
+
+    /**
+     * 文件共享会一直记着第一次用的文件夹，而每个测试的文件夹都不同，先清掉再核对共享的是现在这个。
+     * 它按“/”比较路径，在 Windows 上认不出文件，那时换成只按文件名找的。
+     */
+    protected fun freshSharing() {
+        val authority = "${app.packageName}.files"
+        @Suppress("UNCHECKED_CAST")
+        val cache = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<String, Any>
+        cache.remove(authority)
+        val made = FileProvider::class.java.declaredMethods.first { it.name == "getPathStrategy" }.apply { isAccessible = true }.invoke(null, app, authority, 0)!!
+        assertEquals("只共享这两个文件夹", listOf("update", "open").associateWith { File(app.cacheDir, it).canonicalFile }, made.javaClass.getDeclaredField("mRoots").apply { isAccessible = true }.get(made))
+        if (File.separatorChar == '/') return
+        val kind = Class.forName("androidx.core.content.FileProvider\$PathStrategy")
+        cache[authority] = java.lang.reflect.Proxy.newProxyInstance(kind.classLoader, arrayOf(kind)) { _, method, args ->
+            if (method.name == "getUriForFile") (args[0] as File).let { Uri.parse("content://$authority/${it.parentFile!!.name}/${it.name}") } else (args[0] as Uri).let { File(File(app.cacheDir, it.pathSegments[0]), it.lastPathSegment!!) }
+        }
     }
 
     protected fun clipboard() = app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()

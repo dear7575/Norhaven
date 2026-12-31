@@ -407,6 +407,15 @@ private fun ServiceCard(model: AppModel, card: BoardCard, module: Module) = InCa
                 MonitorLine(site) { model.enter(service, "sites/${site.id}") }
             }
         }
+        is CardFacts.Drive -> {
+            val folders = facts.root.items.filter { it.folder }
+            card.Head("${folders.size} 个${if (facts.root.mounts) "存储" else "文件夹"}", onClick = open)
+            // 快满的排在前面。
+            folders.sortedByDescending { it.total?.let { total -> (it.used ?: 0).toDouble() / total } ?: -1.0 }.take(card.count).forEach { item ->
+                Divider(14.dp)
+                StorageLine(item) { model.enter(service, "list/${item.path}") }
+            }
+        }
         is CardFacts.Boxes -> {
             val home = facts.home
             val broken = home.broken

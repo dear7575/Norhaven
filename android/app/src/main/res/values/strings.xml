@@ -25,4 +25,6 @@
     <string name="widget_sites_note">在用的站点和快到期的证书</string>
     <string name="widget_actions">快捷操作</string>
     <string name="widget_actions_note">一排常用按钮，可以放脚本</string>
+    <string name="tile_write">写邮件</string>
+    <string name="tile_pause">暂停提醒</string>
 </resources>
