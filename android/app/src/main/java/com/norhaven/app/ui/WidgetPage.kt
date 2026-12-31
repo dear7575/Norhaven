@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.norhaven.app.AppModel
 import com.norhaven.app.R
 import com.norhaven.app.data.spaced
+import com.norhaven.app.widget.Photo
 import com.norhaven.app.widget.Pick
 import com.norhaven.app.widget.PickOption
 import com.norhaven.app.widget.Picks
@@ -100,7 +101,7 @@ internal fun WidgetPage(model: AppModel, onBack: () -> Unit) {
     }
     var choosing by remember { mutableStateOf<Pair<WidgetKind, Int>?>(null) }
     PageFrame("桌面组件", onBack) {
-        block(14.dp) { SkinGroup(model.widgetSkin.usable(context), model::hangPhoto, model::dressWidgets) }
+        block(14.dp) { SkinGroup(model.widgetSkin.usable(context), model::hangPhoto, model::framePhoto, model::dressWidgets) }
         if (placed.isNotEmpty()) block {
             Group("已放到桌面的", "选好显示哪个节点、订阅或按钮。") {
                 val shot = remember(choosing, placed) { model.store.widgets?.let(Snapshot::of) }
@@ -181,7 +182,7 @@ private fun chosenText(picks: List<Pick>, shot: Snapshot?): String {
 // ---------- 背景 ----------
 
 @Composable
-private fun SkinGroup(skin: Skin, onPhoto: (Uri) -> Unit, onChange: (Skin) -> Unit) = Group("背景", if (skin.back == Skin.Back.PHOTO) "图片只存在这台手机里。" else null) {
+private fun SkinGroup(skin: Skin, onPhoto: (Uri) -> Unit, onFrame: (Skin) -> Unit, onChange: (Skin) -> Unit) = Group("背景", if (skin.pictured) "图片只存在这台手机里。" else null) {
     val context = LocalContext.current
     val album = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(onPhoto) }
     val pick = { album.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
@@ -189,18 +190,21 @@ private fun SkinGroup(skin: Skin, onPhoto: (Uri) -> Unit, onChange: (Skin) -> Un
     var clear by remember(skin.clear) { mutableIntStateOf(skin.clear) }
     val shown = skin.copy(clear = clear)
     SkinPreview(shown)
-    Box(Modifier.padding(14.dp)) { Segments(Skin.Back.entries.map { it.name to it.label }, skin.back.name) {
-        val next = skin.turn(Skin.Back.valueOf(it))
-        // 还没有图片时先去选一张，没有选就不变。
-        if (next.usable(context) == next) onChange(next) else pick()
-    } }
+    Box(Modifier.padding(14.dp)) { Segments(Skin.Back.entries.map { it.name to it.label }, skin.back.name) { onChange(skin.turn(Skin.Back.valueOf(it))) } }
     Divider(14.dp)
-    if (skin.back == Skin.Back.PHOTO) {
-        SettingRow("背景图片", Glyph.Picture, value = "换一张", go = Go.NEXT, onClick = pick)
+    if (skin.back == Skin.Back.FLOW) {
+        // 还没有图片时先去选一张，没有选就不变。
+        SwitchRow("使用图片", skin.image, Glyph.Picture) { on -> if (!on || Photo.has(context, skin.photo)) onChange(skin.picture(on)) else pick() }
         Divider(48.dp)
+        if (skin.image) {
+            SettingRow("调整区域", Glyph.Crop, go = Go.NEXT) { onFrame(skin) }
+            Divider(48.dp)
+            SettingRow("换一张图片", Glyph.Sync, go = Go.NEXT, onClick = pick)
+            Divider(48.dp)
+        }
     }
     val shades = shown.shades.map { (shade, label) -> shade.name to label }
-    val words = skin.back == Skin.Back.NONE || skin.back == Skin.Back.PHOTO
+    val words = skin.back == Skin.Back.NONE || skin.pictured
     ChooseRow(if (words) "文字颜色" else "颜色", shades, skin.shade.name.takeIf { now -> shades.any { it.first == now } } ?: shades.first().first, Glyph.Moon) { onChange(skin.copy(shade = Skin.Shade.valueOf(it))) }
     if (skin.back == Skin.Back.GLASS) {
         Divider(48.dp)

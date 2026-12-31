@@ -135,6 +135,7 @@ fun SettingsScreen(
                 }
             }
             SettingsPage.WIDGETS -> WidgetPage(model, back)
+            SettingsPage.PHOTO -> PhotoPage(model, back)
             SettingsPage.LOCK -> PageFrame("安全", back) {
                 block(14.dp) {
                     Group("应用锁定", if (system.canLock) "离开一分钟后再打开需要验证，最近任务里也不显示内容。可以使用指纹、面容或锁屏密码。" else "请先在手机系统里设置锁屏密码。") {

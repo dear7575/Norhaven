@@ -44,8 +44,10 @@ import com.norhaven.app.widget.SetupActivity
 import com.norhaven.app.widget.SitePart
 import com.norhaven.app.widget.Glass
 import com.norhaven.app.widget.Photo
+import com.norhaven.app.widget.Shape
 import com.norhaven.app.widget.Skin
 import com.norhaven.app.widget.Snapshot
+import com.norhaven.app.widget.Spot
 import com.norhaven.app.widget.Tone
 import com.norhaven.app.widget.WidgetKind
 import com.norhaven.app.widget.WidgetViews
@@ -328,8 +330,11 @@ class WidgetTest {
     @Test
     fun `背景设置存得住，乱写的按默认`() {
         val skin = Skin(Skin.Back.NONE, Skin.Shade.DARK, 40)
-        listOf(skin, Skin(clear = 0), Skin(clear = 73), Skin(clear = 90), Skin(Skin.Back.FLOW, Skin.Shade.DARK), Skin(Skin.Back.PHOTO, photo = 1_767_000_000_000)).forEach { assertEquals(it, Skin.of(it.save())) }
+        listOf(skin, Skin(clear = 0), Skin(clear = 73), Skin(clear = 90), Skin(Skin.Back.FLOW, Skin.Shade.DARK), Skin(Skin.Back.FLOW, image = true, photo = 1_767_000_000_000, square = Spot(120, 800, 250), wide = Spot(500, 40, 100)), Skin(photo = 9)).forEach { assertEquals(it, Skin.of(it.save())) }
         listOf(null, "", "x,y,z", "GLASS,SYSTEM,95").forEach { assertEquals(Skin(), Skin.of(it)) }
+        assertEquals("4.1.0 里选的图片接着用", Skin(Skin.Back.FLOW, image = true, photo = 7), Skin.of("PHOTO,SYSTEM,30,7"))
+        assertEquals("4.1.0 里换成了流光，不会变回图片", Skin(Skin.Back.FLOW, photo = 7), Skin.of("FLOW,SYSTEM,30,7"))
+        assertEquals("区域写坏了从正中开始", Skin(Skin.Back.FLOW, image = true, photo = 7), Skin.of("FLOW,SYSTEM,30,7,1,5000,2,100,1,2,9"))
         val bare = apply(sample, WidgetKind.SERVERS, skin = skin)
         assertEquals(View.GONE to View.GONE, bare.findViewById<View>(R.id.fill).visibility to bare.findViewById<View>(R.id.edge).visibility)
         val color = { shade: Skin.Shade -> apply(sample, WidgetKind.SERVERS, skin = Skin(shade = shade)).findViewById<TextView>(R.id.big).currentTextColor }
@@ -340,7 +345,7 @@ class WidgetTest {
     private fun hang(width: Int = 600, height: Int = 400, draw: (Canvas) -> Unit): Skin {
         val file = File(app.cacheDir, "pick.png")
         file.outputStream().use { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        return Skin(Skin.Back.PHOTO, photo = Photo.save(app, Uri.fromFile(file)))
+        return Skin(Skin.Back.FLOW, image = true, photo = Photo.save(app, Uri.fromFile(file)))
     }
 
     private fun back(view: View) = (view.findViewById<ImageView>(R.id.fill).drawable as BitmapDrawable).bitmap
@@ -357,9 +362,9 @@ class WidgetTest {
     @Test
     fun `流光和图片上的字看得清`() {
         val skins = listOf(
-            "浅紫" to Skin(Skin.Back.FLOW), "深夜" to Skin(Skin.Back.FLOW, Skin.Shade.DARK),
+            "浅色" to Skin(Skin.Back.FLOW), "深色" to Skin(Skin.Back.FLOW, Skin.Shade.DARK),
             "白图" to hang { it.drawColor(Color.WHITE) }, "黑图" to hang { it.drawColor(Color.BLACK) }, "灰图" to hang { it.drawColor(Color.GRAY) }, "晚霞" to hang(draw = ::sunset),
-        ).flatMap { (name, skin) -> if (skin.back == Skin.Back.PHOTO) skin.shades.map { "$name${it.second}" to skin.copy(shade = it.first) } else listOf(name to skin) }
+        ).flatMap { (name, skin) -> if (skin.image) skin.shades.map { "$name${it.second}" to skin.copy(shade = it.first) } else listOf(name to skin) }
         for ((name, skin) in skins) for (kind in listOf(WidgetKind.SERVERS, WidgetKind.BOARD, WidgetKind.ACTIONS)) {
             val image = back(apply(sample, kind, skin = skin))
             val words = apply(sample, WidgetKind.SERVERS, skin = skin).findViewById<TextView>(R.id.big).currentTextColor
@@ -374,7 +379,8 @@ class WidgetTest {
 
     @Test
     fun `玻璃只在边上弯，圆角外面是空的`() {
-        val base = Glass.flow(480, 320, night = false)
+        // 深浅相间的竖条，边上弯过去就对不齐了。
+        val base = Bitmap.createBitmap(480, 320, Bitmap.Config.ARGB_8888).also { image -> for (x in 0 until 480) for (y in 0 until 320) image.setPixel(x, y, if (x / 24 % 2 == 0) 0xFF7A8FB5.toInt() else 0xFFE8D9C4.toInt()) }
         val glass = Glass.card(base, 44f, 2f, dark = false)
         fun changed(x: Int, y: Int) = ColorUtils.setAlphaComponent(glass.getPixel(x, y), 255).let { now ->
             val was = ColorUtils.blendARGB(base.getPixel(x, y), Color.WHITE, Glass.veil(base, false))
@@ -382,18 +388,53 @@ class WidgetTest {
         }
         assertTrue("中间原样", (100..380 step 20).all { changed(it, 160) <= 2 })
         assertTrue("边上不一样", (60..260 step 10).count { changed(10, it) > 8 } > 5)
-        for (image in listOf(glass, Glass.edge(480, 320, 44f, 2f))) {
+        for (image in listOf(glass, Glass.flow(480, 320, 44f, 2f, night = false), Glass.edge(480, 320, 44f, 2f))) {
             assertEquals(listOf(0, 0, 0, 0), listOf(0 to 0, 479 to 0, 0 to 319, 479 to 319).map { Color.alpha(image.getPixel(it.first, it.second)) })
         }
         assertEquals("水晶玻璃中间不挡壁纸", 0, Color.alpha(Glass.edge(480, 320, 44f, 2f).getPixel(400, 200)))
     }
 
     @Test
-    fun `图片不在这台手机上时用玻璃`() {
-        val lost = Skin(Skin.Back.PHOTO, photo = 5)
+    fun `流光不带图片时中间是干净的底色`() {
+        for (night in listOf(false, true)) {
+            val image = Glass.flow(700, 340, 44f, 2f, night)
+            val inner = (80..620 step 20).flatMap { x -> (80..260 step 20).map { y -> image.getPixel(x, y) } }
+            fun spread(part: (Int) -> Int) = inner.maxOf(part) - inner.minOf(part)
+            assertTrue("没有光带和图案", listOf<(Int) -> Int>(Color::red, Color::green, Color::blue).all { spread(it) <= 12 })
+            val edge = (60..640 step 20).map { image.getPixel(it, 6) }
+            assertTrue("边上有颜色", edge.maxOf { maxOf(Color.red(it), Color.green(it), Color.blue(it)) - minOf(Color.red(it), Color.green(it), Color.blue(it)) } > 30)
+        }
+    }
+
+    /** 四种颜色各占一角的图，框住哪一角，组件上就只有那种颜色。 */
+    @Test
+    fun `组件只显示选中的那一块`() {
+        val all = hang(800, 800) { canvas ->
+            listOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW).forEachIndexed { at, color ->
+                val x = at % 2 * 400f
+                val y = at / 2 * 400f
+                canvas.drawRect(x, y, x + 400, y + 400, android.graphics.Paint().apply { this.color = color })
+            }
+        }
+        val skin = all.copy(shade = Skin.Shade.LIGHT, square = Spot(750, 250, 220), wide = Spot(250, 750, 220))
+        fun main(kind: WidgetKind, skin: Skin) = back(apply(sample, kind, skin = skin)).let { image ->
+            (image.width / 6 until image.width * 5 / 6 step 7).flatMap { x -> (image.height / 6 until image.height * 5 / 6 step 7).map { y -> image.getPixel(x, y) } }
+                .map { pixel -> listOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)).let { all -> all.map { it > all.min() + 4 } } }.toSet()
+        }
+        assertEquals("方形取右上角的绿", setOf(listOf(false, true, false)), main(WidgetKind.SERVERS, skin))
+        assertEquals("长条取左下角的蓝", setOf(listOf(false, false, true)), main(WidgetKind.BOARD, skin))
+        assertTrue("没有框过时用正中，四种都有", main(WidgetKind.SERVERS, all.copy(shade = Skin.Shade.LIGHT)).size >= 4)
+        for (spot in listOf(Spot(0, 0, 100), Spot(1000, 1000, 500), Spot(500, 0, 130))) for (shape in Shape.entries) {
+            val area = spot.area(1440, 480, shape.ratio)
+            assertTrue("$spot 超出了图片：$area", area.left >= 0 && area.top >= 0 && area.right <= 1440.01f && area.bottom <= 480.01f)
+        }
+    }
+
+    @Test
+    fun `图片不在这台手机上时用不带图片的流光`() {
+        val lost = Skin(Skin.Back.FLOW, image = true, photo = 5)
         val view = apply(sample, WidgetKind.SERVERS, skin = lost)
-        assertEquals(View.VISIBLE, view.findViewById<View>(R.id.edge).visibility)
-        assertEquals(lost.alpha, 255)
+        assertTrue(back(view).sameAs(back(apply(sample, WidgetKind.SERVERS, skin = Skin(Skin.Back.FLOW)))))
         val skin = hang(draw = ::sunset)
         val old = File(app.filesDir, "widget-photo-${skin.photo}.jpg")
         assertTrue(old.exists())

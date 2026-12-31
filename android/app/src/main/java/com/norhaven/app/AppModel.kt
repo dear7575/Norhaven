@@ -47,6 +47,7 @@ import com.norhaven.app.notify.Push
 import com.norhaven.app.notify.copyText
 import com.norhaven.app.widget.Photo
 import com.norhaven.app.widget.Skin
+import com.norhaven.app.widget.Spot
 import com.norhaven.app.widget.WidgetKind
 import com.norhaven.app.widget.WidgetViews
 import com.norhaven.app.widget.Widgets
@@ -71,7 +72,7 @@ import org.json.JSONObject
 
 /** 盖在模块上面的整页设置；[MAIN] 是 App 自己的设置，其他的从它、从模块自己的设置或从总览打开。 */
 enum class SettingsPage {
-    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
+    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, PHOTO, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
 
     /** 添加和管理模块，[MODULE] 是其中一个，[SERVICE] 和 [ACTIONS] 是某个服务的连接和操作记录，[ALERTS] 是 Komari 的告警规则。 */
     MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD, ALERTS,
@@ -409,17 +410,36 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         Widgets.redraw(getApplication())
     }
 
-    /** 把 [uri] 的图片缩小后存在手机里，用作组件背景。 */
+    /** 正在选用图片的哪一块；点“使用”之前，桌面上的组件不变。 */
+    var framing by mutableStateOf<Skin?>(null)
+        private set
+
+    fun framePhoto(skin: Skin) {
+        framing = skin
+        openSettings(SettingsPage.PHOTO)
+    }
+
+    /** 把 [uri] 的图片缩小后存在手机里，再去选用哪一块。 */
     fun hangPhoto(uri: Uri) {
         viewModelScope.launch {
             val id = try {
-                withContext(Dispatchers.IO) { Photo.save(getApplication(), uri) }
+                withContext(Dispatchers.IO) {
+                    // 上次选了又没有用的，先删掉。
+                    Photo.keep(getApplication(), widgetSkin.photo)
+                    Photo.save(getApplication(), uri)
+                }
             } catch (_: IOException) {
                 return@launch show("打不开这张图片，换一张试试")
             }
-            dressWidgets(widgetSkin.copy(back = Skin.Back.PHOTO, shade = Skin.Shade.SYSTEM, photo = id))
-            withContext(Dispatchers.IO) { Photo.keep(getApplication(), id) }
+            if (settings == SettingsPage.WIDGETS) framePhoto(widgetSkin.picture(true).copy(photo = id, square = Spot(), wide = Spot()))
         }
+    }
+
+    /** 选好了图片的区域，换到组件上。 */
+    fun usePhoto(skin: Skin) {
+        dressWidgets(skin)
+        if (settings == SettingsPage.PHOTO) leaveSettings()
+        viewModelScope.launch(Dispatchers.IO) { Photo.keep(getApplication(), skin.photo) }
     }
 
     /** 桌面组件是否隐藏内容。 */
