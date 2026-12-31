@@ -6,6 +6,11 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.drawable.BitmapDrawable
+import android.widget.ImageView
+import android.util.SizeF
+import android.os.Bundle
+import android.net.Uri
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -37,6 +42,8 @@ import com.norhaven.app.widget.Pick
 import com.norhaven.app.widget.RenewPart
 import com.norhaven.app.widget.SetupActivity
 import com.norhaven.app.widget.SitePart
+import com.norhaven.app.widget.Glass
+import com.norhaven.app.widget.Photo
 import com.norhaven.app.widget.Skin
 import com.norhaven.app.widget.Snapshot
 import com.norhaven.app.widget.Tone
@@ -104,8 +111,8 @@ class WidgetTest {
         else -> emptyList()
     }
 
-    private fun apply(shot: Snapshot?, kind: WidgetKind, short: Boolean = false, hidden: Boolean = false, ignored: Set<String> = emptySet(), signedIn: Boolean = true, busy: Boolean = false, level: Int = if (short) 0 else 1, wide: Boolean = false, picks: List<Pick> = emptyList(), skin: Skin = Skin()): View =
-        WidgetViews(app, shot, signedIn, ignored, hidden, skin, busy, now).of(kind, level, wide, picks).apply(app, FrameLayout(app))
+    private fun apply(shot: Snapshot?, kind: WidgetKind, short: Boolean = false, hidden: Boolean = false, ignored: Set<String> = emptySet(), signedIn: Boolean = true, busy: Boolean = false, level: Int = if (short) 0 else 1, wide: Boolean = false, picks: List<Pick> = emptyList(), skin: Skin = Skin(), size: SizeF = kind.usual): View =
+        WidgetViews(app, shot, signedIn, ignored, hidden, skin, busy, now).of(kind, level, wide, picks, size).apply(app, FrameLayout(app))
 
     private fun node(key: String, name: String, online: Boolean, base: Double?) = NodeState(
         "k1/$key", name, online, 42, 18.0, 0.61, 0.9, 1_258_291, 3_984_588,
@@ -321,12 +328,100 @@ class WidgetTest {
     @Test
     fun `背景设置存得住，乱写的按默认`() {
         val skin = Skin(Skin.Back.NONE, Skin.Shade.DARK, 40)
-        listOf(skin, Skin(clear = 0), Skin(clear = 73), Skin(clear = 90)).forEach { assertEquals(it, Skin.of(it.save())) }
+        listOf(skin, Skin(clear = 0), Skin(clear = 73), Skin(clear = 90), Skin(Skin.Back.FLOW, Skin.Shade.DARK), Skin(Skin.Back.PHOTO, photo = 1_767_000_000_000)).forEach { assertEquals(it, Skin.of(it.save())) }
         listOf(null, "", "x,y,z", "GLASS,SYSTEM,95").forEach { assertEquals(Skin(), Skin.of(it)) }
         val bare = apply(sample, WidgetKind.SERVERS, skin = skin)
         assertEquals(View.GONE to View.GONE, bare.findViewById<View>(R.id.fill).visibility to bare.findViewById<View>(R.id.edge).visibility)
         val color = { shade: Skin.Shade -> apply(sample, WidgetKind.SERVERS, skin = Skin(shade = shade)).findViewById<TextView>(R.id.big).currentTextColor }
         assertTrue("浅色配深字，深色配浅字", Color.luminance(color(Skin.Shade.LIGHT)) < 0.1f && Color.luminance(color(Skin.Shade.DARK)) > 0.8f)
+    }
+
+    /** 画一张图存成背景，返回带上它的外观。 */
+    private fun hang(width: Int = 600, height: Int = 400, draw: (Canvas) -> Unit): Skin {
+        val file = File(app.cacheDir, "pick.png")
+        file.outputStream().use { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return Skin(Skin.Back.PHOTO, photo = Photo.save(app, Uri.fromFile(file)))
+    }
+
+    private fun back(view: View) = (view.findViewById<ImageView>(R.id.fill).drawable as BitmapDrawable).bitmap
+
+    /** 晚霞和树影，亮的暗的都有。 */
+    private fun sunset(canvas: Canvas) {
+        val w = canvas.width.toFloat()
+        val h = canvas.height.toFloat()
+        canvas.drawPaint(android.graphics.Paint().apply { shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(0xFF2D4A73.toInt(), 0xFFE3A98B.toInt(), 0xFFFFE2B8.toInt()), null, Shader.TileMode.CLAMP) })
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF213A4E.toInt() }
+        for (i in 0..12) canvas.drawRect(w * i / 12 - 6, h * (0.35f + i * 5 % 4 * 0.12f), w * i / 12 + 14, h, paint)
+    }
+
+    @Test
+    fun `流光和图片上的字看得清`() {
+        val skins = listOf(
+            "浅紫" to Skin(Skin.Back.FLOW), "深夜" to Skin(Skin.Back.FLOW, Skin.Shade.DARK),
+            "白图" to hang { it.drawColor(Color.WHITE) }, "黑图" to hang { it.drawColor(Color.BLACK) }, "灰图" to hang { it.drawColor(Color.GRAY) }, "晚霞" to hang(draw = ::sunset),
+        ).flatMap { (name, skin) -> if (skin.back == Skin.Back.PHOTO) skin.shades.map { "$name${it.second}" to skin.copy(shade = it.first) } else listOf(name to skin) }
+        for ((name, skin) in skins) for (kind in listOf(WidgetKind.SERVERS, WidgetKind.BOARD, WidgetKind.ACTIONS)) {
+            val image = back(apply(sample, kind, skin = skin))
+            val words = apply(sample, WidgetKind.SERVERS, skin = skin).findViewById<TextView>(R.id.big).currentTextColor
+            val inner = (image.width / 8 until image.width * 7 / 8 step 5).flatMap { x -> (image.height / 6 until image.height * 5 / 6 step 5).map { y -> image.getPixel(x, y) } }
+            val clear = inner.count { ColorUtils.calculateContrast(words, ColorUtils.setAlphaComponent(it, 255)) >= 4.5 }
+            assertTrue("$name ${kind.label} 只有 $clear / ${inner.size} 处看得清", clear >= inner.size * 0.9)
+        }
+        assertEquals("白图配深色字，黑图配浅色字", listOf(true, false), listOf(Color.WHITE, Color.BLACK).map { fill ->
+            Color.luminance(apply(sample, WidgetKind.SERVERS, skin = hang { it.drawColor(fill) }).findViewById<TextView>(R.id.big).currentTextColor) < 0.1f
+        })
+    }
+
+    @Test
+    fun `玻璃只在边上弯，圆角外面是空的`() {
+        val base = Glass.flow(480, 320, night = false)
+        val glass = Glass.card(base, 44f, 2f, dark = false)
+        fun changed(x: Int, y: Int) = ColorUtils.setAlphaComponent(glass.getPixel(x, y), 255).let { now ->
+            val was = ColorUtils.blendARGB(base.getPixel(x, y), Color.WHITE, Glass.veil(base, false))
+            listOf<(Int) -> Int>(Color::red, Color::green, Color::blue).maxOf { kotlin.math.abs(it(now) - it(was)) }
+        }
+        assertTrue("中间原样", (100..380 step 20).all { changed(it, 160) <= 2 })
+        assertTrue("边上不一样", (60..260 step 10).count { changed(10, it) > 8 } > 5)
+        for (image in listOf(glass, Glass.edge(480, 320, 44f, 2f))) {
+            assertEquals(listOf(0, 0, 0, 0), listOf(0 to 0, 479 to 0, 0 to 319, 479 to 319).map { Color.alpha(image.getPixel(it.first, it.second)) })
+        }
+        assertEquals("水晶玻璃中间不挡壁纸", 0, Color.alpha(Glass.edge(480, 320, 44f, 2f).getPixel(400, 200)))
+    }
+
+    @Test
+    fun `图片不在这台手机上时用玻璃`() {
+        val lost = Skin(Skin.Back.PHOTO, photo = 5)
+        val view = apply(sample, WidgetKind.SERVERS, skin = lost)
+        assertEquals(View.VISIBLE, view.findViewById<View>(R.id.edge).visibility)
+        assertEquals(lost.alpha, 255)
+        val skin = hang(draw = ::sunset)
+        val old = File(app.filesDir, "widget-photo-${skin.photo}.jpg")
+        assertTrue(old.exists())
+        Photo.keep(app, 5)
+        assertFalse("换了就删掉原来的", old.exists())
+        val text = File(app.cacheDir, "a.txt").apply { writeText("不是图片") }
+        assertTrue(runCatching { Photo.save(app, Uri.fromFile(text)) }.exceptionOrNull() is java.io.IOException)
+    }
+
+    @Test
+    fun `大图先缩小，背景按组件大小画，拉大后重画`() {
+        val skin = hang(3000, 1000, ::sunset)
+        assertEquals(1440 to 480, Photo.read(app, skin.photo)!!.let { it.width to it.height })
+        store.widgetSkin = skin.save()
+        val id = place(WidgetKind.SERVERS)
+        fun resize(width: Int, height: Int): Pair<Int, Int> {
+            manager.updateAppWidgetOptions(id, Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, height)
+            })
+            WidgetKind.SERVERS.provider.getDeclaredConstructor().newInstance().onAppWidgetOptionsChanged(app, manager, id, Bundle())
+            runBlocking { background.coroutineContext.job.children.forEach { it.join() } }
+            return back(shown(id)).let { it.width to it.height }
+        }
+        assertEquals(320 to 340, resize(160, 170))
+        assertEquals(700 to 360, resize(350, 180))
+        val (width, height) = resize(390, 1600)
+        assertTrue("再大也不超过一屏", width * height <= app.resources.displayMetrics.let { it.widthPixels * it.heightPixels })
     }
 
     @Test
@@ -453,8 +548,8 @@ class WidgetTest {
 
     private fun gallery(name: String) {
         val trio = nodes.map { Pick(it.key) }
-        listOf("glass" to Skin(), "solid" to Skin(Skin.Back.SOLID), "none" to Skin(Skin.Back.NONE, if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT)).forEach { (label, skin) ->
-            fun one(kind: WidgetKind, x: Int, y: Int, w: Int = 171, h: Int = 170, level: Int = 1, picks: List<Pick> = emptyList()) = Shot(kind, x, y, w, h, apply(sample, kind, level = level, wide = w > 240, picks = picks, skin = skin))
+        listOf("glass" to Skin(), "solid" to Skin(Skin.Back.SOLID), "none" to Skin(Skin.Back.NONE, if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT), "clear" to Skin(clear = 75), "flow" to Skin(Skin.Back.FLOW, if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT), "photo" to hang(900, 1200, ::sunset).copy(shade = if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT)).forEach { (label, skin) ->
+            fun one(kind: WidgetKind, x: Int, y: Int, w: Int = 171, h: Int = 170, level: Int = 1, picks: List<Pick> = emptyList()) = Shot(kind, x, y, w, h, apply(sample, kind, level = level, wide = w > 240, picks = picks, skin = skin, size = SizeF(w.toFloat(), h.toFloat())))
             picture("$name-new-$label", 860, listOf(
                 one(WidgetKind.NOTICES, 16, 16), one(WidgetKind.PIT, 203, 16), one(WidgetKind.TREND, 16, 202, picks = trio), one(WidgetKind.TREND, 203, 202, picks = trio.drop(1).take(1)),
                 one(WidgetKind.NODE, 16, 388), one(WidgetKind.FLOW, 203, 388), one(WidgetKind.SITES, 16, 574), one(WidgetKind.CODE, 203, 574, h = 77), one(WidgetKind.ACTIONS, 16, 760, w = 358, h = 82),

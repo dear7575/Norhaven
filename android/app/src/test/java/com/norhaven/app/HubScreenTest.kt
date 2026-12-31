@@ -773,6 +773,48 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     private fun place(kind: WidgetKind) = shadowOf(AppWidgetManager.getInstance(app)).createWidget(kind.provider, R.layout.widget_wait)
 
     @Test
+    fun `组件背景换成流光或自己的图片`() {
+        openPage(SettingsPage.WIDGETS, "要处理的事和四个数字 · 4×2")
+        tap("流光")
+        settle()
+        assertEquals(Skin.Back.FLOW, model.widgetSkin.back)
+        waitFor("浅紫")
+        shot("widgets-flow")
+        press("浅紫")
+        settle()
+        press("深夜")
+        settle()
+        assertEquals(Skin.Shade.DARK, model.widgetSkin.shade)
+        shot("widgets-flow-night")
+        // 还没有图片，先打开相册；没有选就不变。
+        tap("图片")
+        fun answer(file: java.io.File?) {
+            val asked = shadowOf(rule.activity).nextStartedActivityForResult
+            rule.runOnUiThread { shadowOf(rule.activity).receiveResult(asked.intent, if (file == null) android.app.Activity.RESULT_CANCELED else android.app.Activity.RESULT_OK, file?.let { Intent().setData(android.net.Uri.fromFile(it)) }) }
+            settle()
+        }
+        answer(null)
+        assertEquals(Skin.Back.FLOW, model.widgetSkin.back)
+        tap("图片")
+        answer(java.io.File(app.cacheDir, "bad.png").apply { writeText("x") })
+        waitFor("打不开这张图片，换一张试试")
+        assertEquals(Skin.Back.FLOW, model.widgetSkin.back)
+        tap("图片")
+        val image = android.graphics.Bitmap.createBitmap(800, 600, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(image).drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 500f, 600f, intArrayOf(0xFF0E5A6B.toInt(), 0xFFEDB57A.toInt(), 0xFF7A2E4D.toInt()), null, android.graphics.Shader.TileMode.CLAMP) })
+        answer(java.io.File(app.cacheDir, "good.png").apply { outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } })
+        waitFor("背景图片")
+        assertEquals("字色重新自动挑", Skin.Back.PHOTO to Skin.Shade.SYSTEM, model.widgetSkin.back to model.widgetSkin.shade)
+        assertEquals(model.widgetSkin, Skin.of(Store(app).widgetSkin))
+        waitFor("图片只存在这台手机里。")
+        settle()
+        shot("widgets-photo")
+        tap("玻璃")
+        tap("图片")
+        assertEquals("选过的图片还在，不用再选", Skin.Back.PHOTO, model.widgetSkin.back)
+    }
+
+    @Test
     fun `设置里改组件背景，选走势显示哪些节点`() {
         val id = place(WidgetKind.TREND)
         openPage(SettingsPage.WIDGETS, "已放到桌面的")

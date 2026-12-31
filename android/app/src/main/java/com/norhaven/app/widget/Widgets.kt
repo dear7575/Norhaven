@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.util.SizeF
 import android.widget.RemoteViews
@@ -59,6 +60,9 @@ enum class WidgetKind(
             FLOW -> listOf("substore")
             RENEW -> listOf("renewlet")
         }
+
+    /** 桌面没有说多大时按这个画背景。 */
+    val usual get() = SizeF(if (width > 200f) 330f else 160f, if (this == CODE || this == ACTIONS) 76f else 160f)
 
     /** 可以选几个。 */
     val most get() = if (this == TREND) WidgetViews.USUAL_NODES else if (this == ACTIONS) QuickAction.MOST else 1
@@ -125,16 +129,25 @@ object Widgets {
         val scale = context.resources.configuration.fontScale.coerceAtLeast(1f)
         for (kind in placed) ids(context, kind).forEach { id ->
             val picks = if (kind.choose) picks(context, id) else emptyList()
+            val real = sizeOf(context, manager, id) ?: kind.usual
             val made = if (Build.VERSION.SDK_INT >= 31) RemoteViews(buildMap {
                 for (level in 0..kind.steps.size) for (wide in if (kind.spread) listOf(false, true) else listOf(false)) {
-                    put(SizeF(if (wide) WIDE else kind.width * 0.7f, if (level == 0) 40f else kind.steps[level - 1] * scale), views.of(kind, level, wide, picks))
+                    put(SizeF(if (wide) WIDE else kind.width * 0.7f, if (level == 0) 40f else kind.steps[level - 1] * scale), views.of(kind, level, wide, picks, real))
                 }
             }) else manager.getAppWidgetOptions(id).let { size ->
                 val height = size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
-                views.of(kind, kind.steps.count { height >= it * scale }, kind.spread && size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) >= WIDE, picks)
+                views.of(kind, kind.steps.count { height >= it * scale }, kind.spread && size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) >= WIDE, picks, real)
             }
             manager.updateAppWidget(id, made)
         }
+    }
+
+    /** 组件 [id] 现在的大小，桌面没有说时为空。竖屏时窄而高，横屏时宽而矮。 */
+    private fun sizeOf(context: Context, manager: AppWidgetManager, id: Int): SizeF? = manager.getAppWidgetOptions(id).let { size ->
+        val wide = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val width = size.getInt(if (wide) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+        val height = size.getInt(if (wide) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+        if (width > 0 && height > 0) SizeF(width.toFloat(), height.toFloat()) else null
     }
 
     internal val askLauncher = { manager: AppWidgetManager, name: ComponentName, done: PendingIntent -> manager.requestPinAppWidget(name, null, done) }
@@ -179,8 +192,9 @@ sealed class Widget : AppWidgetProvider() {
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
-        // 安卓 12 起由系统按大小挑选布局。
-        if (Build.VERSION.SDK_INT < 31) Widgets.draw(context)
+        // 玻璃的边按大小画，拉大拉小后要重画。
+        val pending: PendingResult? = goAsync()
+        Widgets.redraw(context).invokeOnCompletion { pending?.finish() }
     }
 
     override fun onDeleted(context: Context, ids: IntArray) = Store(context).let { store -> ids.forEach { store.pickWidget(it, null) } }

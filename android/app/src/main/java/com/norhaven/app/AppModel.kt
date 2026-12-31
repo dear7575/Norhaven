@@ -2,6 +2,7 @@ package com.norhaven.app
 
 import android.app.Application
 import android.content.ContentValues
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -43,6 +44,7 @@ import com.norhaven.app.notify.MailService
 import com.norhaven.app.notify.Notifier
 import com.norhaven.app.notify.Push
 import com.norhaven.app.notify.copyText
+import com.norhaven.app.widget.Photo
 import com.norhaven.app.widget.Skin
 import com.norhaven.app.widget.WidgetKind
 import com.norhaven.app.widget.WidgetViews
@@ -63,6 +65,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** 盖在模块上面的整页设置；[MAIN] 是 App 自己的设置，其他的从它、从模块自己的设置或从总览打开。 */
@@ -403,6 +406,19 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         widgetSkin = skin
         store.widgetSkin = skin.save()
         Widgets.redraw(getApplication())
+    }
+
+    /** 把 [uri] 的图片缩小后存在手机里，用作组件背景。 */
+    fun hangPhoto(uri: Uri) {
+        viewModelScope.launch {
+            val id = try {
+                withContext(Dispatchers.IO) { Photo.save(getApplication(), uri) }
+            } catch (_: IOException) {
+                return@launch show("打不开这张图片，换一张试试")
+            }
+            dressWidgets(widgetSkin.copy(back = Skin.Back.PHOTO, shade = Skin.Shade.SYSTEM, photo = id))
+            withContext(Dispatchers.IO) { Photo.keep(getApplication(), id) }
+        }
     }
 
     /** 桌面组件是否隐藏内容。 */

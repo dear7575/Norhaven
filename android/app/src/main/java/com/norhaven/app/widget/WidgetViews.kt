@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Path
 import android.net.Uri
+import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.DrawableRes
@@ -53,8 +54,8 @@ class WidgetViews(
 ) {
     private val paint = Paint(context, skin)
 
-    /** [level] 是高度够第几档，越高显示得越多；[wide] 表示有四格宽；[picks] 是这个组件里选了什么。 */
-    fun of(kind: WidgetKind, level: Int = 1, wide: Boolean = false, picks: List<Pick> = emptyList()): RemoteViews {
+    /** [level] 是高度够第几档，越高显示得越多；[wide] 表示有四格宽；[picks] 是这个组件里选了什么；[size] 是在桌面上的大小。 */
+    fun of(kind: WidgetKind, level: Int = 1, wide: Boolean = false, picks: List<Pick> = emptyList(), size: SizeF = kind.usual): RemoteViews {
         val shot = snapshot
         val message = when {
             !signedIn -> "登录 Norhaven 后显示"
@@ -62,14 +63,14 @@ class WidgetViews(
             shot.at == null -> shot.problem ?: "正在读取"
             else -> lacking(kind, shot)
         }
-        if (message != null || shot == null) return views(R.layout.widget_wait).apply {
+        if (message != null || shot == null) return views(R.layout.widget_wait, size).apply {
             setTextViewText(R.id.wait, message)
             setOnClickPendingIntent(android.R.id.background, open())
         }
         val nodes = if (kind == WidgetKind.TREND) shot.nodes!!.chosen(picks, LINE_ROWS[level]) else emptyList()
         val single = nodes.size == 1
         val layout = if (single) if (level == 0) R.layout.widget_trend_short else R.layout.widget_trend else if (level == 0) kind.short else kind.full
-        return views(layout).apply {
+        return views(layout, size).apply {
             when (kind) {
                 WidgetKind.BOARD -> board(shot, if (level == 0) 1 else 2)
                 WidgetKind.MAIL -> mail(shot, shot.mail!!, if (level == 0) 1 else 2)
@@ -87,7 +88,7 @@ class WidgetViews(
         }
     }
 
-    private fun views(layout: Int) = RemoteViews(context.packageName, layout).also(paint::cover)
+    private fun views(layout: Int, size: SizeF) = RemoteViews(context.packageName, layout).also { paint.cover(it, size) }
 
     /** 没有内容可显示时的说明。 */
     private fun lacking(kind: WidgetKind, shot: Snapshot): String? = when (kind) {
