@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 CACHE_SECONDS = 3
 # 站点、证书这类内容变化不快，不用每次打开都重新读取。
 STATUS_SECONDS = 60
+# 没有地址和账号，直接添加的模块。
+PLAIN = {"sites", "docker"}
 # 输入两步验证码的时限和次数。
 TICKET_SECONDS = 300
 TICKET_TRIES = 5
@@ -195,7 +197,7 @@ class HubService:
             ServiceError: 连接或登录失败。
         """
 
-        if kind == "sites":
+        if kind in PLAIN:
             return {"service": self._add_plain(service_id, kind, name)}
         if not encryption_enabled():
             raise ValueError("请先在服务器上设置 CREDENTIAL_ENCRYPTION_KEY，再用账号接入服务")
@@ -513,6 +515,9 @@ class HubMonitor:
         self.states: dict[str, dict[str, Any]] = {}
         self.menus = menus
         self.menu_misses: dict[str, int] = {}
+        # 告警合并填在这里：服务器离线引起的，不再单独提醒。
+        self.hold: Callable[..., bool] = lambda *_args: False
+        self.over: Callable[..., bool] = lambda *_args: False
 
     def start(self) -> None:
         """启动后台检查。"""
@@ -627,9 +632,11 @@ class HubMonitor:
             misses = 0 if self.menus.online(source_id) else self.menu_misses.get(source_id, 0) + 1
             before, self.menu_misses[source_id] = self.menu_misses.get(source_id, 0), misses
             try:
+                key, title, body = f"script/{source_id}", f"{source['name']} 连不上", "脚本已停止响应，它的提醒可能也发不出来。"
                 if misses == self.MENU_MISSES:
-                    self.notices.receive(source, f"{source['name']} 连不上", "脚本已停止响应，它的提醒可能也发不出来。", alert=True)
-                elif not misses and before >= self.MENU_MISSES:
+                    if not self.hold("script", key, source["name"], title, body, {"type": "script", "service": "", "id": source_id, "name": source["name"]}):
+                        self.notices.receive(source, title, body, alert=True)
+                elif not misses and before >= self.MENU_MISSES and not self.over("script", key):
                     self.notices.receive(source, f"{source['name']} 已恢复连接", "", alert=False)
             except NoticeRateError:
                 logger.warning("通知过于频繁，已跳过：source=%s", source_id)

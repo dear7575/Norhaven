@@ -1,0 +1,41 @@
+name: 容器小程序
+
+# 用真正的 Docker 检查更新、换回和卸载；只在相关文件变化时运行。
+on:
+  push:
+    paths:
+      - backend/agent/**
+      - backend/app/services/docker.py
+      - backend/app/api/docker.py
+      - backend/app/assets/norhaven-docker.sh
+      - backend/tests/real_docker.py
+      - Dockerfile
+      - .github/workflows/agent.yml
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      registry:
+        image: registry:3
+        ports:
+          - 5000:5000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.lock
+      - run: pip install --require-hashes -r backend/requirements.lock
+      - run: python backend/tests/real_docker.py
+      - name: 出错时的日志
+        if: failure()
+        run: |
+          docker ps -a
+          docker logs --tail 80 norhaven-agent || true
+          docker logs --tail 80 norhaven-server || true

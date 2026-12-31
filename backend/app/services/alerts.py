@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -26,6 +27,8 @@ SLACK_SECONDS = 5
 GAP_SECONDS = 300
 # 同时变化的节点超过这个数时合并成一条。
 MERGE_ABOVE = 3
+# 两处检查和告警合并可能同时修改进度，一次只让一处改。
+CHECKING = threading.RLock()
 LEVELS = {"", "ring", "silent", "list"}
 
 
@@ -101,6 +104,8 @@ class AlertService:
         self.repository = AlertRepository(repository.engine)
         self.notices = notices
         self.clock = clock
+        # 告警合并；没有时每件事各说各的。
+        self.incidents: Any = None
 
     # ---------- 规则 ----------
 
@@ -184,6 +189,38 @@ class AlertService:
     def check(self, service: dict[str, Any], nodes: list[dict[str, Any]], partial: bool = False) -> None:
         """比较一次；[partial] 表示这次可能没有读到全部节点。"""
 
+        with CHECKING:
+            self._check(service, nodes, partial)
+
+    def watching(self, service_id: str, node_id: str) -> bool:
+        """这个节点离线时会不会提醒：规则开着，也没有暂停。"""
+
+        rules = self.repository.rules(service_id)
+        own = rules.get(node_id, {})
+        return self._merge(rules.get("", {}), own)["offline"]["on"] and not self._paused(own, int(self.clock()))
+
+    def is_offline(self, service_id: str, node_id: str) -> bool:
+        """这个节点是不是已经算离线。"""
+
+        return bool((self.repository.states(service_id).get((node_id, "offline")) or {}).get("firing"))
+
+    def confirm_offline(self, service: dict[str, Any], node: dict[str, Any]) -> None:
+        """上面的网址也打不开了，互相印证，不用等到规则里的时间。"""
+
+        with CHECKING:
+            states, now = self.repository.states(service["id"]), int(self.clock())
+            before = states.get((node["id"], "offline"))
+            state = before or {"name": node["name"], "since": now, "value": 100.0}
+            state = {**state, "last": now, "firing": 1, "told": 1}
+            self.repository.replace_states(service["id"], {**states, (node["id"], "offline"): state})
+            if before and before["told"]:
+                # 已经说过离线了，只把新的并进去。
+                self.incidents.opened(service, node, state["since"])
+                return
+            rules = self.repository.rules(service["id"])
+            self._tell_started(service, "offline", [(node, state, self._merge(rules.get("", {}), rules.get(node["id"], {}))["offline"])], rules, now)
+
+    def _check(self, service: dict[str, Any], nodes: list[dict[str, Any]], partial: bool) -> None:
         service_id, now = service["id"], int(self.clock())
         known = (self.repository.watch(service_id) or {}).get("nodes") or set()
         rules, before = self.repository.rules(service_id), self.repository.states(service_id)
@@ -235,23 +272,29 @@ class AlertService:
 
     def _tell_started(self, service: dict[str, Any], metric: str, found: list, rules: dict[str, Any], now: int) -> None:
         label = METRICS[metric][0]
+        # 每台都要记下来，合并成一条时也一样。
+        opened = {}
+        if metric == "offline" and self.incidents:
+            opened = {node["id"]: self.incidents.opened(service, node, min(state["since"], _stamp(node.get("lastSeen")) or state["since"])) for node, state, _ in found}
         if len(found) > MERGE_ABOVE:
             title = f"{len(found)} 台节点离线" if metric == "offline" else f"{len(found)} 台节点{label}占用高"
             names = [node["name"] if metric == "offline" else f"{node['name']} {int(state['value'])}%" for node, state, _ in found]
             self._notify(service, title, "、".join(names), True)
             return
         for node, state, rule in found:
+            incident, affected = opened.get(node["id"], (None, ""))
             if metric == "offline":
                 start = min(state["since"], _stamp(node.get("lastSeen")) or state["since"])
-                title, body = f"{node['name']} 离线", f"已离线 {duration_text(now - start)}"
+                title, body = f"{node['name']} 离线", affected or f"已离线 {duration_text(now - start)}"
             else:
                 title = f"{node['name']} {label} {int(state['value'])}%"
                 body = f"已用 {size_text(node['trafficUsed'])}，共 {size_text(node['trafficLimit'])}" if metric == "traffic" else f"超过了 {rule['limit']}%"
                 if rule["seconds"]:
                     body = f"已持续 {duration_text(now - state['since'])}，{body}"
-            self._notify(service, title, body, True, node, rules)
+            self._notify(service, title, body, True, node, rules, incident=incident)
 
     def _tell_ended(self, service: dict[str, Any], metric: str, found: list, rules: dict[str, Any], now: int) -> None:
+        opened = {node["id"]: self.incidents.ended(service, node["id"]) for node, _ in found} if metric == "offline" and self.incidents else {}
         back = f"{METRICS[metric][0]}{' ' if metric == 'cpu' else ''}已恢复"
         if len(found) > MERGE_ABOVE:
             title = f"{len(found)} 台节点恢复在线" if metric == "offline" else f"{len(found)} 台节点{back}"
@@ -262,15 +305,17 @@ class AlertService:
             title, body = (f"{node['name']} 恢复在线", f"离线了 {lasted}") if metric == "offline" else (
                 f"{node['name']} {back}", f"现在 {int(state['value'])}%，持续了 {lasted}")
             # 暂停期间的恢复只安静地放进通知栏。
-            self._notify(service, title, body, False, node, rules, self._paused(rules.get(node["id"], {}), now))
+            self._notify(service, title, body, False, node, rules, self._paused(rules.get(node["id"], {}), now), opened.get(node["id"]))
 
     def _notify(self, service: dict[str, Any], title: str, body: str, alert: bool, node: dict[str, Any] | None = None,
-                rules: dict[str, Any] | None = None, silent: bool = False) -> None:
+                rules: dict[str, Any] | None = None, silent: bool = False, incident: int | None = None) -> None:
         source = self.hub_repository.ensure_source(service_source_id(service["id"]), service["kind"], service["name"])
         level = (rules or {}).get(node["id"], {}).get("level") if node else ""
         if level:
             source = {**source, "level": level, "own_level": level}
         about = {"type": "node", "service": service["id"], "id": node["id"], "name": node["name"]} if node else None
+        if about and incident:
+            about["incident"] = incident
         try:
             self.notices.receive(source, title, body, alert=alert, silent=silent, about=about)
         except NoticeRateError:

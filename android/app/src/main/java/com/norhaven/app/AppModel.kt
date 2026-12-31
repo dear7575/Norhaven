@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.norhaven.app.data.About
 import com.norhaven.app.data.Api
 import com.norhaven.app.data.ApiException
 import com.norhaven.app.data.HubService
@@ -477,6 +478,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         settings = null
         levelOf = null
         hub.openNode = null
+        hub.openIncident = null
         hub.opened = null
         menu.close()
         panel.backTo(0)
@@ -668,10 +670,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             service.isMail && service.viewable -> if (target == "accounts") openSettings(SettingsPage.CLAW_LINK) else tab = Tab.INBOX
             !service.viewable || service.kind !in PanelModel.KINDS -> editService(service.id)
             else -> {
-                panel.open(service, target)
-                tab = Tab.under(service.kind, target.substringBefore('/'))
+                // 只写 hosts 时，看的是机器列表。
+                panel.open(service, target.takeIf { it != "hosts" }.orEmpty())
+                tab = Tab.under(service.kind, target)
             }
         }
+    }
+
+    /** 通知或告警说的那一项怎样打开；不知道是什么、或模块已经移除时为空。 */
+    fun opener(about: About): (() -> Unit)? {
+        if (about.type == About.NODE) {
+            if (about.incident != null) return { hub.openIncident = about.incident }
+            return hub.nodes.firstOrNull { it.serviceId == about.service && it.id == about.id }?.let { node -> { hub.openNode = node } }
+        }
+        if (about.type == About.SCRIPT) return hub.scripts.firstOrNull { it.id == about.id && it.menu }?.let { script -> { menu.open(script) } }
+        val target = about.target ?: return null
+        return hub.services.orEmpty().firstOrNull { it.id == about.service && it.enabled }?.let { service -> { enter(service, target) } }
     }
 
     /** 从每日简报打开总览。 */
@@ -697,6 +711,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val known = hub.services?.firstOrNull { it.id == id }
         if (hub.services != null && known?.enabled != true) return show("${if (kind == HubService.MAIL) "邮件" else if (kind == "mailpit") "这个 Mailpit" else known?.name ?: "这个模块"}已停用或移除")
         closeLayers()
+        if (kind == Module.INCIDENT) {
+            tab = Tab.KOMARI
+            hub.openIncident = mail.toLongOrNull()
+            return
+        }
         if (kind == Module.KOMARI) {
             tab = Tab.KOMARI
             return hub.openWhenRead(mail)
@@ -714,6 +733,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (kind == "sites" && mail.isNotEmpty()) return enter(known ?: HubService(id, kind, SERVICE_NAMES[kind].orEmpty(), "", true), "sites/$mail")
+        if (kind == "docker" && mail.isNotEmpty()) return enter(known ?: HubService(id, kind, SERVICE_NAMES[kind].orEmpty(), "", true), About(kind, id, mail, "").target.orEmpty())
         if (kind != "mailpit") return enter(known ?: HubService(id, kind, SERVICE_NAMES[kind].orEmpty(), "", true))
         panel.open(known ?: HubService(id, "mailpit", "Mailpit", "", true), if (mail.isEmpty()) "" else "message/$mail")
         tab = Tab.PIT_INBOX
@@ -970,4 +990,4 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** 服务列表还没读到时，先用这个名称。 */
-private val SERVICE_NAMES = mapOf("npm" to "反向代理", "substore" to "Sub-Store", "renewlet" to "Renewlet", "sites" to "网址监测")
+private val SERVICE_NAMES = mapOf("npm" to "反向代理", "substore" to "Sub-Store", "renewlet" to "Renewlet", "sites" to "网址监测", "docker" to "容器")

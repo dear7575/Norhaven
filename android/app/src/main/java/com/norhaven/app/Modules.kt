@@ -17,6 +17,7 @@ enum class Tab(val kind: String, val label: String) {
     SUBS("substore", "订阅"), FILES("substore", "文件"), SHARES("substore", "分享"), SYNC("substore", "同步"), STORE_SET("substore", "设置"),
     RENEWALS("renewlet", "续费"), CALENDAR("renewlet", "日历"), STATS("renewlet", "统计"), RENEW_SET("renewlet", "设置"),
     WATCHED("sites", "网址"), WATCHED_SET("sites", "设置"),
+    CONTAINERS("docker", "容器"), MACHINES("docker", "机器"), DOCKER_SET("docker", "设置"),
     ;
 
     /** 属于用账号接入的服务，内容要从那个服务读取。 */
@@ -33,11 +34,12 @@ enum class Tab(val kind: String, val label: String) {
 
         fun settings(kind: String): Tab? = of(kind).takeIf { it.size > 1 }?.last()
 
-        /** 某个下级页面应当在哪个页面之上打开，例如证书详情在“证书”上面。 */
-        fun under(kind: String, page: String): Tab = when (page) {
+        /** [target] 应当在哪个页面之上打开，例如证书详情在“证书”上面。 */
+        fun under(kind: String, target: String): Tab = when (target.substringBefore('/')) {
             "certificates", "new-certificate" -> CERTS
             "access-lists" -> ACCESS
             "file" -> FILES
+            "hosts" -> if ("/containers/" in target) CONTAINERS else MACHINES
             else -> of(kind).first()
         }
     }
@@ -57,6 +59,9 @@ data class Module(val key: String, val kind: String, val name: String, val servi
         const val MAIL = "mail"
         const val KOMARI = "komari"
         const val SCRIPT = "script"
+
+        /** 不是模块：从通知打开一次离线的经过时用。 */
+        const val INCIDENT = "incident"
 
         val home = Module(HOME, HOME, "总览")
         val notices = Module(NOTICES, NOTICES, "通知")
@@ -109,6 +114,7 @@ data class BoardCard(val key: String, val name: String, val note: String, val mo
             "npm" to Kind(0, emptyList(), "站点和证书数量"),
             "substore" to Kind(3, listOf(1, 2, 3, 5), "# 条订阅的流量"),
             "renewlet" to Kind(2, listOf(1, 2, 3, 5), "最近要付的 # 项"),
+            "docker" to Kind(2, listOf(0, 1, 2, 3, 5), "运行数量和 # 个出问题或可更新的", "运行数量"),
             "sites" to Kind(2, listOf(0, 1, 2, 3, 5), "可用率和 # 个网址", "可用率和响应时间"),
             Module.SCRIPT to Kind(1, emptyList(), "最近的通知和菜单"),
         )

@@ -54,6 +54,12 @@ class AlertRepository:
 
         return self._all("SELECT * FROM alert_states WHERE firing = 1 ORDER BY since, name")
 
+    def incidents(self) -> list[dict[str, Any]]:
+        """正在离线的服务器各自的合并记录，App 从节点打开。"""
+
+        rows = self._all("SELECT * FROM incidents WHERE ended IS NULL AND closed = 0")
+        return [{"id": row["id"], "service": row["service_id"], "node": row["node_id"]} for row in rows]
+
     def replace_states(self, service_id: str, states: dict[tuple[str, str], dict[str, Any]]) -> None:
         """换成这次检查后的情况。"""
 

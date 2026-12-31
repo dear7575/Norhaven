@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -224,6 +225,7 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
         model.panel.store.keyword = ""
         model.panel.renewlet.keyword = ""
         model.panel.monitor.keyword = ""
+        model.panel.docker.keyword = ""
         model.panel.mailpit.run {
             show(view.copy(keyword = ""))
             addressKeyword = ""
@@ -272,17 +274,19 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
     val reading = model.mail.detail != null
     val setting = model.settings != null
     val node = hub.openNode
+    val incident = hub.openIncident
     val script = model.menu.source
     val panel = model.panel.pages.isNotEmpty()
     val detailPush = rememberPush(reading)
     val nodePush = rememberPush(node != null)
+    val incidentPush = rememberPush(incident != null)
     val menuPush = rememberPush(script != null)
     val panelPush = rememberPush(panel)
     val settingsPush = rememberPush(setting)
     val glass = rememberHazeState()
 
     CompositionLocalProvider(LocalGlass provides glass) {
-        Box(Modifier.fillMaxSize().beneath(detailPush, settingsPush, nodePush, menuPush, panelPush).then(if (reading || setting || node != null || script != null || panel) Modifier.clearAndSetSemantics {} else Modifier)) {
+        Box(Modifier.fillMaxSize().beneath(detailPush, settingsPush, nodePush, incidentPush, menuPush, panelPush).then(if (reading || setting || node != null || incident != null || script != null || panel) Modifier.clearAndSetSemantics {} else Modifier)) {
             // 顶栏浮在内容上面，内容从顶栏高度以下开始。
             val density = LocalDensity.current
             val status = WindowInsets.statusBars.getTop(density)
@@ -338,8 +342,15 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
     // 关闭动画期间仍显示刚才那个节点。
     var lastNode by remember { mutableStateOf(node) }
     if (node != null) lastNode = node
-    PushLayer(node != null, nodePush, { hub.openNode = null }, Modifier.beneath(detailPush, settingsPush, panelPush).then(if (reading || setting || panel) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting && !panel) {
+    PushLayer(node != null, nodePush, { hub.openNode = null }, Modifier.beneath(detailPush, settingsPush, incidentPush, panelPush).then(if (reading || setting || incident != null || panel) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting && incident == null && !panel) {
         lastNode?.let { NodePage(model, it) { hub.openNode = null } }
+    }
+
+    // 从节点页或通知打开；里面受影响的脚本和网址再盖在它上面。
+    var lastIncident by remember { mutableStateOf(incident) }
+    if (incident != null) lastIncident = incident
+    PushLayer(incident != null, incidentPush, { hub.openIncident = null }, Modifier.beneath(detailPush, settingsPush, menuPush, panelPush).then(if (reading || setting || script != null || panel) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting && script == null && !panel) {
+        lastIncident?.let { id -> key(id) { IncidentPage(model, id) { hub.openIncident = null } } }
     }
 
     // 脚本的菜单：返回时先逐级退回，退到首页后再关闭。
@@ -383,7 +394,7 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
     }
     hub.source(model.levelOf)?.let { LevelSheet(model, it) { model.levelOf = null } }
 
-    val covered = searching || creating != null || managing || switching || reading || setting || node != null || script != null || panel || hub.opened != null || hub.pressing != null || model.levelOf != null
+    val covered = searching || creating != null || managing || switching || reading || setting || node != null || incident != null || script != null || panel || hub.opened != null || hub.pressing != null || model.levelOf != null
     UpdatePrompt(model, clear = !covered, about = model.settings == SettingsPage.ABOUT && !reading)
 }
 
@@ -403,6 +414,7 @@ private fun createAction(model: AppModel, tab: Tab, open: (Creating) -> Unit): P
         Tab.ACCESS -> page("新增访问控制", "access-lists", "new")
         Tab.SUBS -> sheet("新增订阅", Creating.SUB)
         Tab.WATCHED -> page("添加网址", "new")
+        Tab.CONTAINERS, Tab.MACHINES -> page("添加机器", "new")
         Tab.FILES -> page("新增文件", "edit", "file/")
         Tab.SYNC -> page("新增同步任务", "edit-task")
         // 只读 Token 不能新增。
@@ -464,6 +476,7 @@ private fun TopBar(model: AppModel, system: SystemState, onSwitch: () -> Unit, o
             Tab.FILES -> store.of(StoreKind.FILE).size > 1
             Tab.RENEWALS -> model.panel.renewlet.home?.items.orEmpty().isNotEmpty()
             Tab.WATCHED -> model.panel.monitor.home?.items.orEmpty().size > 1
+            Tab.CONTAINERS -> model.panel.docker.home?.boxes.orEmpty().size > 1
             else -> false
         }
         if (search) RoundButton(Glyph.Search, "搜索", onClick = onSearch)
@@ -495,6 +508,7 @@ private fun SearchBar(model: AppModel, onStop: () -> Unit, onMore: () -> Unit) =
         Tab.SITES -> Triple(panel.npm.keyword, { text: String -> panel.npm.keyword = text }, "搜索域名或转发地址")
         Tab.RENEWALS -> Triple(panel.renewlet.keyword, { text: String -> panel.renewlet.keyword = text }, "搜索名称、备注或标签")
         Tab.WATCHED -> Triple(panel.monitor.keyword, { text: String -> panel.monitor.keyword = text }, "搜索名称或网址")
+        Tab.CONTAINERS -> Triple(panel.docker.keyword, { text: String -> panel.docker.keyword = text }, "搜索容器、镜像或机器")
         Tab.SUBS, Tab.FILES -> Triple(panel.store.keyword, { text: String -> panel.store.keyword = text }, "搜索名称")
         else -> Triple(hub.nodeKeyword, { text: String -> hub.nodeKeyword = text }, "搜索名称、地区或分组")
     }

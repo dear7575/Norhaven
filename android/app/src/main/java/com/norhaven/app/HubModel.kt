@@ -14,6 +14,7 @@ import com.norhaven.app.data.Node
 import com.norhaven.app.data.NodeHistory
 import com.norhaven.app.data.NodeTrend
 import com.norhaven.app.data.Notice
+import com.norhaven.app.data.OpenIncident
 import com.norhaven.app.data.NoticeLevel
 import com.norhaven.app.data.NoticePage
 import com.norhaven.app.data.NoticeSource
@@ -68,6 +69,13 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     /** 正在查看的节点，为空时没有打开。 */
     var openNode by mutableStateOf<Node?>(null)
 
+    /** 正在查看的一次离线。 */
+    var openIncident by mutableStateOf<Long?>(null)
+
+    /** 还没结束的离线。 */
+    var incidents by mutableStateOf<List<OpenIncident>>(emptyList())
+        private set
+
     /** 正在发生的告警。 */
     var alerts by mutableStateOf<List<Firing>>(emptyList())
         private set
@@ -113,6 +121,8 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         listOf(servicesJob, recentJob, noticesJob).forEach { it?.cancel() }
         services = null
         alerts = emptyList()
+        incidents = emptyList()
+        openIncident = null
         servicesError = null
         encryption = null
         trends = emptyMap()
@@ -157,6 +167,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
                 val first = services == null
                 services = overview.services
                 alerts = overview.alerts
+                incidents = overview.incidents
                 if (first && model.tab == Tab.HOME) model.board.load()
                 encryption = overview.encryption
                 servicesError = null
