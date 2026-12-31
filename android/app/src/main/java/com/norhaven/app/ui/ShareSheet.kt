@@ -32,6 +32,7 @@ private fun look(to: ShareTo, shared: Shared) = when (to) {
     ShareTo.SUB -> ShareLook("加进 Sub-Store", if (shared.nodes) "节点已填好" else "当作订阅链接", Glyph.Layers, Hue.GREEN)
     ShareTo.MAIL -> if (shared.link != null) ShareLook("用邮件发出去", "写邮件，链接已填好", Glyph.Mail, Hue.BLUE) else ShareLook("写成邮件", "文字已填好", Glyph.Mail, Hue.BLUE)
     ShareTo.BOOKMARK -> ShareLook("存成书签文件", "放进网盘", Glyph.Folder, Hue.TEAL)
+    ShareTo.AI -> ShareLook("问 AI", if (shared.files.isEmpty()) "带着这段内容开始聊天" else if (shared.files.size == 1) "带着这个文件开始聊天" else "带着这些文件开始聊天", Glyph.Spark, Hue.PURPLE)
     ShareTo.DRIVE -> ShareLook("传到网盘", "接着选放在哪里", Glyph.Folder, Hue.BLUE)
 }
 

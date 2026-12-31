@@ -19,8 +19,8 @@ android {
         minSdk = 29
         // 目标版本 37 起访问局域网需要额外授权，自建服务器常解析到内网地址，因此保持 36。
         targetSdk = 36
-        versionCode = 36
-        versionName = "4.5.1"
+        versionCode = 37
+        versionName = "4.6.0"
     }
 
     signingConfigs {

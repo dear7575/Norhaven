@@ -72,7 +72,7 @@ import org.json.JSONObject
 
 /** 盖在模块上面的整页设置；[MAIN] 是 App 自己的设置，其他的从它、从模块自己的设置或从总览打开。 */
 enum class SettingsPage {
-    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, PHOTO, TILES, RULES, RULE, CHAT, ASSISTANT, AI_MODEL, SENT, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
+    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, PHOTO, TILES, RULES, RULE, CHAT, ASSISTANT, AI_MODEL, NORHAVEN, PROMPT, USAGE, AI_ACTIONS, SENT, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
 
     /** 添加和管理模块，[MODULE] 是其中一个，[SERVICE] 和 [ACTIONS] 是某个服务的连接和操作记录，[ALERTS] 是 Komari 的告警规则。 */
     MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD, ALERTS,
@@ -729,6 +729,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val (to, what) = shared ?: return
         shared = null
         closeLayers()
+        if (to == ShareTo.AI) return assistant.take(what)
         val service = hub.services?.firstOrNull { it.kind == to.kind && it.enabled } ?: return show("这个模块已停用或移除")
         if (to == ShareTo.DRIVE || to == ShareTo.BOOKMARK) {
             storing = what

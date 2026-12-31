@@ -303,8 +303,8 @@ class HubService:
             if other["id"] != service_id and other["kind"] in self.kinds and account_of(other) is not None
         ]
 
-    def send(self, service_id: str, method: str, segments: list[str], query: dict[str, str], body: Any, hosts: set[str], automatic: bool = False) -> dict[str, Any]:
-        """执行 App 发来的操作，修改操作留下记录；[automatic] 表示是自动处理的规则做的，记录里会写明。"""
+    def send(self, service_id: str, method: str, segments: list[str], query: dict[str, str], body: Any, hosts: set[str], by: str = "") -> dict[str, Any]:
+        """执行 App 发来的操作，修改操作留下记录；[by] 是谁做的，记录里会写明；用户自己做的不写。"""
 
         service = self.repository.service(service_id)
         if not service or service["kind"] not in self.kinds:
@@ -314,7 +314,7 @@ class HubService:
         client = self.outside(service)
         rule = client.rule(method, segments)
         params = {key: value for key, value in query.items() if key in rule.query}
-        label = f"{rule.label}（自动）" if automatic else rule.label
+        label = f"{rule.label}（{by}）" if by else rule.label
 
         def work() -> Any:
             try:

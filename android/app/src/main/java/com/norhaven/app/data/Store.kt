@@ -85,7 +85,10 @@ class Store(context: Context) {
         get() = prefs.getString("widgets", null)?.let { runCatching { decrypt(it) }.getOrNull() }
         set(value) = prefs.edit { putString("widgets", value?.let(::encrypt)) }
 
-    /** 和 AI 助手的对话，加密保存；解不开时当作没有。 */
+    /** 打开了 AI 助手；分享时用，不用等服务器。 */
+    var assistant by flag("assistant", false)
+
+    /** 4.5 时和 AI 助手的对话，挪到 Talks 以后就没有了。 */
     var chat: String?
         get() = prefs.getString("chat", null)?.let { runCatching { decrypt(it) }.getOrNull() }
         set(value) = prefs.edit { putString("chat", value?.let(::encrypt)) }
@@ -269,6 +272,7 @@ class Store(context: Context) {
         remove("lastNoticeId")
         remove("kinds")
         remove("chat")
+        remove("assistant")
     }
 
     internal fun encrypt(value: String): String {

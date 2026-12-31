@@ -247,7 +247,7 @@ def get_incident(incident_id: int) -> dict[str, Any]:
     return _run(lambda: incident_service.describe(incident_id))
 
 
-def _hosts(request: Request) -> set[str]:
+def request_hosts(request: Request) -> set[str]:
     """App 连接服务器时使用的域名。"""
 
     values = [request.headers.get("host") or "", *(request.headers.get("x-forwarded-host") or "").split(",")]
@@ -372,5 +372,5 @@ async def call_service(service_id: str, path: str, request: Request) -> dict[str
         body = json.loads(content) if content else None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="提交的内容格式不正确") from exc
-    query, hosts = dict(request.query_params), _hosts(request)
+    query, hosts = dict(request.query_params), request_hosts(request)
     return await run_in_threadpool(_run, lambda: hub_service.send(service_id, request.method, segments, query, body, hosts))

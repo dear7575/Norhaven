@@ -10,7 +10,11 @@ import java.io.File
 import java.net.URI
 
 /** 分享过来的内容能拿来做什么；[kind] 是要用到的模块。 */
-enum class ShareTo(val kind: String) { SITE("sites"), RENEW("renewlet"), SUB("substore"), MAIL(HubService.MAIL), BOOKMARK("openlist"), DRIVE("openlist") }
+enum class ShareTo(val kind: String) { SITE("sites"), RENEW("renewlet"), SUB("substore"), MAIL(HubService.MAIL), BOOKMARK("openlist"), DRIVE("openlist"),
+
+    /** 不是模块，打开了 AI 助手才有。 */
+    AI("ai"),
+}
 
 /** 从别的 App 分享过来的内容：链接、文字，或者几个文件。 */
 data class Shared(val text: String = "", val title: String = "", val files: List<Uri> = emptyList()) {
@@ -33,10 +37,10 @@ data class Shared(val text: String = "", val title: String = "", val files: List
 
     /** 能做的事，只列添加了的模块；最可能要做的排在前面。 */
     fun choices(kinds: Set<String>): List<ShareTo> = when {
-        files.isNotEmpty() -> listOf(ShareTo.DRIVE)
-        link != null -> listOf(ShareTo.SITE, ShareTo.RENEW, ShareTo.MAIL, ShareTo.BOOKMARK).let { if (subscription) listOf(ShareTo.SUB) + it else it + ShareTo.SUB }
-        nodes -> listOf(ShareTo.SUB, ShareTo.MAIL)
-        else -> listOf(ShareTo.MAIL)
+        files.isNotEmpty() -> listOf(ShareTo.AI, ShareTo.DRIVE)
+        link != null -> listOf(ShareTo.SITE, ShareTo.RENEW, ShareTo.MAIL, ShareTo.BOOKMARK).let { if (subscription) listOf(ShareTo.SUB) + it else it + ShareTo.SUB } + ShareTo.AI
+        nodes -> listOf(ShareTo.SUB, ShareTo.MAIL, ShareTo.AI)
+        else -> listOf(ShareTo.AI, ShareTo.MAIL)
     }.filter { it.kind in kinds }
 
     /** 交给主界面接着做；文件的读取权限一起带过去。 */

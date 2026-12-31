@@ -140,9 +140,13 @@ fun SettingsScreen(
             SettingsPage.TILES -> TilePage(model, back)
             SettingsPage.RULES -> RulesPage(model, back)
             SettingsPage.RULE -> RulePage(model, back)
-            SettingsPage.CHAT -> ChatPage(model, back)
+            SettingsPage.CHAT -> ChatPage(model)
             SettingsPage.ASSISTANT -> AssistantPage(model, back)
             SettingsPage.AI_MODEL -> AiModelPage(model, back)
+            SettingsPage.NORHAVEN -> NorhavenPage(model, back)
+            SettingsPage.PROMPT -> PromptPage(model, back)
+            SettingsPage.USAGE -> UsagePage(model, back)
+            SettingsPage.AI_ACTIONS -> AiActionsPage(model, back)
             SettingsPage.SENT -> SentPage(model, back)
             SettingsPage.LOCK -> PageFrame("安全", back) {
                 block(14.dp) {

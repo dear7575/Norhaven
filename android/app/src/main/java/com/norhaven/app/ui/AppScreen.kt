@@ -487,7 +487,7 @@ private fun TopBar(model: AppModel, system: SystemState, onSwitch: () -> Unit, o
             Tab.CONTAINERS -> model.panel.docker.home?.boxes.orEmpty().size > 1
             else -> false
         }
-        if (tab == Tab.HOME && model.assistant.on) RoundButton(Glyph.Spark, "AI 助手") { model.openSettings(SettingsPage.CHAT) }
+        if (tab == Tab.HOME && model.assistant.on) RoundButton(Glyph.Spark, "AI 助手", onClick = model.assistant::enter)
         if (search) RoundButton(Glyph.Search, "搜索", onClick = onSearch)
         if (tab == Tab.INBOX) RoundButton(Glyph.More, "更多操作", onClick = onMore)
         if (tab == Tab.PINGS && model.panel.komari.tasks.orEmpty().size > 1) RoundButton(Glyph.Tune, "调整顺序") { model.panel.go("sort", "tasks") }

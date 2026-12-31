@@ -119,8 +119,9 @@ class TileTest {
         assertEquals("example.com", Shared("https://www.example.com/").name)
         assertEquals("网页标题", Shared("https://www.example.com/", "网页标题").name)
         assertEquals(ShareTo.SUB, Shared("https://sub.example.com/api/v1/client/subscribe?token=abc").choices(all).first())
-        assertEquals(listOf(ShareTo.SUB, ShareTo.MAIL), Shared("vless://id@203.0.113.8:443#示例").choices(all))
-        assertEquals(listOf(ShareTo.MAIL), Shared("只有文字").choices(all))
+        assertEquals(listOf(ShareTo.SUB, ShareTo.MAIL, ShareTo.AI), Shared("vless://id@203.0.113.8:443#示例").choices(all))
+        assertEquals(listOf(ShareTo.AI, ShareTo.MAIL), Shared("只有文字").choices(all))
+        assertEquals("没打开 AI 助手时没有这一项", listOf(ShareTo.MAIL), Shared("只有文字").choices(all - ShareTo.AI.kind))
         assertEquals(emptyList<ShareTo>(), Shared("只有文字").choices(setOf("sites")))
     }
 
@@ -131,7 +132,7 @@ class TileTest {
         assertNull(send("content://10@${app.packageName}.files/open/a.pdf"))
         assertNull(send("file://${app.filesDir}/kept.bin"))
         val good = send("content://photos.example/1")!!
-        assertEquals(listOf(ShareTo.DRIVE), good.choices(all))
+        assertEquals(listOf(ShareTo.AI, ShareTo.DRIVE), good.choices(all))
         val (to, given) = Shared.given(good.intent(app, ShareTo.DRIVE))!!
         assertEquals(ShareTo.DRIVE to good.files, to to given.files)
         assertNull(Shared.of(app, Intent(Intent.ACTION_VIEW)))

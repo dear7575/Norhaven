@@ -293,6 +293,19 @@ TABLES = (
       error TEXT NOT NULL DEFAULT ''
     )
     """,
+    # AI 助手每天用了多少 token，按用途和模型分开；guessed 表示接口没有给数字，有一部分是估算的。
+    """
+    CREATE TABLE IF NOT EXISTS assistant_usage (
+      day TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      model TEXT NOT NULL,
+      tokens_in INTEGER NOT NULL DEFAULT 0,
+      tokens_out INTEGER NOT NULL DEFAULT 0,
+      times INTEGER NOT NULL DEFAULT 0,
+      guessed INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (day, kind, model)
+    )
+    """,
 )
 # 后来增加的列，旧数据库启动时补上。
 ADDED_COLUMNS = {

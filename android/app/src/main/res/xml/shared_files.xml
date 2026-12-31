@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 只共享下载好的安装包，以及从网盘里点了“打开”的文件。 -->
+<!-- 只共享下载好的安装包，从网盘里点了“打开”的文件，以及给 AI 助手拍的照片。 -->
 <paths>
     <cache-path name="update" path="update/" />
     <cache-path name="open" path="open/" />
+    <cache-path name="photo" path="photo/" />
 </paths>

@@ -302,7 +302,7 @@ class FakeHub(private val now: Instant) {
     fun answer(route: String, body: JSONObject, raw: String, query: (String) -> String?): JSONObject? {
         val (method, path) = route.split(' ')
         val kinds = services.map { it.getString("kind") }.toSet()
-        (rules.answer(method, path, body, kinds) ?: assistant.answer(method, path, body, kinds))?.let { return it }
+        (rules.answer(method, path, body, kinds) ?: assistant.answer(method, path, body))?.let { return it }
         if (!Regex("/api/(hub|notices|notice-sources)(/.*)?").matches(path)) return null
         val part = path.split('/')
         val ok = JSONObject().put("success", true)

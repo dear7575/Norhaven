@@ -40,9 +40,9 @@ TABLES: dict[str, tuple[str, ...]] = {
 # 恢复后从头开始记录的内容。
 FRESH = {"hub_services": ("seen",), "sites": ("state", "since", "last_at", "last_ms", "error", "cert_until"), "alert_rules": ("paused",), "watchers": ("quiet", "testing", "last_at"),
          "docker_hosts": ("last_at", "reported", "down"), "rules": ("state", "note")}
-CLEARED = ("hub_alerts", "hub_watch", "alert_states", "site_hours", "site_breaks", "docker_containers", "docker_hours", "docker_tasks", "incidents", "incident_items", "rule_runs", "assistant_log")
+CLEARED = ("hub_alerts", "hub_watch", "alert_states", "site_hours", "site_breaks", "docker_containers", "docker_hours", "docker_tasks", "incidents", "incident_items", "rule_runs", "assistant_log", "assistant_usage")
 # 推送密钥跟着服务器走；进度和上次的结果也不恢复。
-SKIPPED_SETTINGS = {"push.vapidPrivateKey", STATE_KEY, "brief.state", "assistant.count"}
+SKIPPED_SETTINGS = {"push.vapidPrivateKey", STATE_KEY, "brief.state", "assistant.count", "assistant.tools"}
 # 正在用来恢复的 WebDAV 和密码，比备份里的更新。
 KEPT_SETTINGS = {DAV_KEY, PASSWORD_KEY}
 
