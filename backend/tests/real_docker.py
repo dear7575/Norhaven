@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 
@@ -201,5 +202,21 @@ def main() -> None:
     check_together()
 
 
+def report(exc: Exception) -> None:
+    """把原因和现场写成 GitHub 的批注，不用翻日志。"""
+
+    parts = ["".join(traceback.format_exception(exc))[-2500:]]
+    for name in ("norhaven-agent", "norhaven-server", "probe"):
+        logs = subprocess.run(["docker", "logs", "--tail", "15", name], capture_output=True, text=True)
+        parts.append(f"[{name}]\n{(logs.stdout + logs.stderr)[-1200:]}")
+    for part in parts:
+        text = part.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        print(f"::error title=容器检查::{text}")
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        report(exc)
+        raise
