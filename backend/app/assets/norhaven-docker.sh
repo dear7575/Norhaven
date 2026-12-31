@@ -41,10 +41,11 @@ docker run -d --name "$NAME" --restart unless-stopped --no-healthcheck \
   -e NORHAVEN_URL -e NORHAVEN_TOKEN -e NORHAVEN_ALLOW -e NORHAVEN_DOCKER_SOCK -e PYTHONDONTWRITEBYTECODE=1 \
   "$IMAGE" python -m agent > /dev/null || fail "没有启动，请看上面的提示"
 
-sleep 3
-if [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = true ]; then
+# 反复重启时也会短暂显示为正在运行，所以看它有没有退出过。
+sleep 5
+if [ "$(docker inspect -f '{{.State.Running}} {{.State.Restarting}} {{.RestartCount}}' "$NAME")" = "true false 0" ]; then
   echo "装好了，回到 App 里查看"
 else
   docker logs --tail 5 "$NAME"
-  fail "启动后又退出了"
+  fail "启动后又退出了。如果上面写着 No module named agent，请先把 Norhaven 更新到最新版"
 fi

@@ -312,7 +312,7 @@ class NpmClient(Outside):
             state = "bad" if broken or (left is not None and left < 0) else "warn" if left is not None and left <= CERT_WARN_DAYS else "ok"
             found.append({
                 "kind": "site", "target": f"proxy-hosts/{site['id']}", "name": title_of(site), "note": note, "state": state,
-                "value": "配置出错" if broken else {"bad": "已过期", "warn": "快到期"}.get(state, "正常"), "host": str(site.get("forward_host") or ""),
+                "value": "配置出错" if broken else {"bad": "已过期", "warn": "快到期"}.get(state, "正常"), "host": str(site.get("forward_host") or ""), "port": str(site.get("forward_port") or ""),
                 "domains": [str(name).lower() for name in site.get("domain_names") or []],
             })
         return found

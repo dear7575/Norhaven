@@ -4,7 +4,6 @@
 """
 
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -158,8 +157,7 @@ def check_together() -> None:
     made = call("POST", "hosts", {"name": "测试机", "allow": ["restart", "update"]})
     host = made["id"]
     script = httpx.get("http://localhost:8000/api/docker/install", headers={"x-docker-token": made["token"]}).raise_for_status().text
-    installed = subprocess.run(["sudo", "-E", "sh", "-s", "--", "http://host.docker.internal:8000", made["token"], "restart,update"], input=script, text=True,
-                               capture_output=True, env={**os.environ, "NORHAVEN_IMAGE": NORHAVEN})
+    installed = subprocess.run(["sudo", "env", f"NORHAVEN_IMAGE={NORHAVEN}", "sh", "-s", "--", "http://host.docker.internal:8000", made["token"], "restart,update"], input=script, text=True, capture_output=True)
     assert installed.returncode == 0, installed.stdout + installed.stderr
     assert made["token"] not in docker("exec", "norhaven-agent", "cat", "/proc/1/cmdline")
     until("第一次上报", lambda: container("probe"))
