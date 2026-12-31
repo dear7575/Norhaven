@@ -13,8 +13,6 @@
     <color name="widget_amber">#B87A00</color>
     <color name="widget_bad">#BA2D28</color>
     <color name="widget_good">#1C8A4C</color>
-    <color name="widget_edge">#D9FFFFFF</color>
-    <color name="widget_sheen">#59FFFFFF</color>
     <dimen name="widget_radius">22dp</dimen>
     <!-- 通知里的按钮。 -->
     <color name="notice_button">#14000000</color>

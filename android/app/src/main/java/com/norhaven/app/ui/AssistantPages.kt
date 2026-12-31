@@ -296,7 +296,7 @@ internal fun AiModelPage(model: AppModel, onBack: () -> Unit) {
     val home = model.assistant.home ?: AssistantHome()
     var style by rememberSaveable { mutableStateOf(home.style) }
     var url by rememberSaveable { mutableStateOf(home.url) }
-    // 密钥不放进系统会保存的状态里。
+    // 密钥不放进系统会保存的状态里。有的很长，不截断；复制时夹带的空格和换行去掉。
     var key by remember { mutableStateOf("") }
     var picked by rememberSaveable { mutableStateOf(home.model) }
     var found by remember { mutableStateOf<List<String>?>(null) }
@@ -317,7 +317,7 @@ internal fun AiModelPage(model: AppModel, onBack: () -> Unit) {
                         if ("anthropic" in url) style = AssistantHome.ANTHROPIC
                     }, "例如 https://api.example.com/v1", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 }
-                FieldGroup("密钥") { SecretField(key, { key = it.take(1000) }, if (kept) "已设置，不改就留空" else "接口给的 API Key") }
+                FieldGroup("密钥") { SecretField(key, { text -> key = text.filterNot(Char::isWhitespace) }, if (kept) "已设置，不改就留空" else "接口给的 API Key") }
             }
         }
         block(16.dp) {

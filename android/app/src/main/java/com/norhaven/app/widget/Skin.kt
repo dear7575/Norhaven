@@ -13,7 +13,7 @@ import androidx.annotation.ColorRes
 import com.norhaven.app.R
 
 /**
- * 组件的外观；[clear] 是玻璃的透明程度，百分之几。流光可以打开 [image] 用自己的图片，[photo] 是哪一张，没选过为 0；
+ * 组件的外观；[clear] 是玻璃和流光的透明程度，百分之几。流光可以打开 [image] 用自己的图片，[photo] 是哪一张，没选过为 0；
  * [square] 和 [wide] 是方形和长条的组件各用图片的哪一块。
  */
 data class Skin(
@@ -26,8 +26,7 @@ data class Skin(
 
     /** 当前背景下可以选的颜色。用图片和全透明时没有底色可选，选的是字的深浅。 */
     val shades: List<Pair<Shade, String>>
-        get() = when (back) {
-            Back.FLOW -> if (image) listOf(Shade.SYSTEM to "自动", Shade.LIGHT to "深色字", Shade.DARK to "浅色字") else listOf(Shade.LIGHT to "浅色", Shade.DARK to "深色")
+        get() = if (pictured) listOf(Shade.SYSTEM to "自动", Shade.LIGHT to "深色字", Shade.DARK to "浅色字") else when (back) {
             Back.NONE -> listOf(Shade.SYSTEM to "跟随壁纸", Shade.LIGHT to "深色字", Shade.DARK to "浅色字")
             else -> listOfNotNull(Shade.SYSTEM to if (thin) "跟随壁纸" else "跟随系统", Shade.LIGHT to "浅色", Shade.DARK to "深色", (Shade.WALLPAPER to "壁纸取色").takeIf { Build.VERSION.SDK_INT >= 31 })
         }
@@ -35,20 +34,23 @@ data class Skin(
     /** 正在用自己的图片。 */
     val pictured get() = back == Back.FLOW && image
 
-    /** 换成 [next]。流光的颜色选项和别的不一样，换过去或换回来都从默认的开始。 */
-    fun turn(next: Back) = copy(back = next, shade = if (next != back && (next == Back.FLOW || back == Back.FLOW)) Shade.SYSTEM else shade)
+    /** 半透明的底色，透出后面的壁纸：玻璃，和没有用图片的流光。 */
+    val glassy get() = back == Back.GLASS || back == Back.FLOW && !image
 
-    /** 流光用不用图片；两种的颜色选项不一样，也从默认的开始。 */
+    /** 换成 [next]。用图片时选的是字的深浅，和别的不一样，换过去或换回来都从默认的开始。 */
+    fun turn(next: Back) = copy(back = next).let { if (it.pictured != pictured) it.copy(shade = Shade.SYSTEM) else it }
+
+    /** 流光用不用图片，也从默认的颜色开始。 */
     fun picture(on: Boolean) = copy(back = Back.FLOW, image = on, shade = Shade.SYSTEM)
 
     /** 换了手机或恢复备份后，图片可能不在这台手机上，这时当作没有用图片。 */
     fun usable(context: Context) = if (image && !Photo.has(context, photo)) copy(image = false) else this
 
     /** 底色淡到壁纸会影响看字，跟随系统时改为跟着壁纸选深浅。 */
-    val thin get() = back == Back.NONE || back == Back.GLASS && clear > THIN
+    val thin get() = back == Back.NONE || glassy && clear > THIN
 
     /** 底色的不透明程度，0 到 255。 */
-    val alpha get() = if (back == Back.GLASS) 255 * (100 - clear) / 100 else 255
+    val alpha get() = if (glassy) 255 * (100 - clear) / 100 else 255
 
     fun save() = "$back,$shade,$clear" + if (photo > 0) ",$photo,${if (image) 1 else 0},${square.save()},${wide.save()}" else ""
 
@@ -84,7 +86,6 @@ class Paint(private val context: Context, wanted: Skin) {
     /** 固定为深色或浅色；为空时由桌面跟着系统选，切换深浅不用等下次更新。 */
     val dark: Boolean? = when {
         skin.pictured && skin.shade != Skin.Shade.LIGHT && skin.shade != Skin.Shade.DARK -> Photo.dark(context, skin)
-        skin.back == Skin.Back.FLOW -> skin.shade == Skin.Shade.DARK
         skin.shade == Skin.Shade.LIGHT -> false
         skin.shade == Skin.Shade.DARK -> true
         skin.thin && skin.shade == Skin.Shade.SYSTEM -> darkWallpaper()
@@ -112,14 +113,13 @@ class Paint(private val context: Context, wanted: Skin) {
 
     /** 背景和各处的字色，[size] 是组件的大小。桌面会在原来的内容上接着改，所以每次都要全部写一遍。 */
     fun cover(views: RemoteViews, size: SizeF) {
-        val glass = skin.back == Skin.Back.GLASS
-        val drawn = if (skin.back == Skin.Back.FLOW) Glass.backdrop(context, skin, dark == true, size.width, size.height) else null
+        val drawn = if (skin.pictured) Glass.backdrop(context, skin, dark == true, size.width, size.height) else null
         views.setViewVisibility(R.id.fill, if (skin.back == Skin.Back.NONE) View.GONE else View.VISIBLE)
-        views.setViewVisibility(R.id.edge, if (glass) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.edge, if (skin.glassy) View.VISIBLE else View.GONE)
         if (drawn != null) views.setImageViewBitmap(R.id.fill, drawn)
         else views.setImageViewResource(R.id.fill, if (skin.shade == Skin.Shade.WALLPAPER) R.drawable.widget_card_tint else pick(R.drawable.widget_card, R.drawable.widget_card_light, R.drawable.widget_card_dark))
         views.setInt(R.id.fill, "setImageAlpha", skin.alpha)
-        if (glass) views.setImageViewBitmap(R.id.edge, Glass.edge(context, size.width, size.height))
+        if (skin.glassy) views.setImageViewBitmap(R.id.edge, Glass.edge(context, size.width, size.height, skin.back == Skin.Back.FLOW))
         TEXT.forEach { tone(views, it, Tone.TEXT) }
         SOFT.forEach { tone(views, it, Tone.SOFT) }
         LINES.forEach { tone(views, it, Tone.LINE, "setBackgroundColor") }

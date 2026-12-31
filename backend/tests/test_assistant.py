@@ -157,6 +157,19 @@ def test_key_stays_on_the_server(bench) -> None:
     assert "密钥不正确（401）" in str(caught.value) and KEY not in str(caught.value)
 
 
+def test_long_or_wrapped_key_is_kept_whole(test_client, bench, monkeypatch) -> None:
+    """很长的密钥不会被截断，夹带的换行去掉，混进中文时说明原因。"""
+
+    monkeypatch.setattr("app.api.assistant.assistant_service", bench.service)
+    long = "eyJ" + "a1B2-_." * 700
+    body = {"style": "openai", "url": "https://ai.example.com/v1", "model": "m1", "key": f" {long[:2000]}\n{long[2000:]} "}
+    assert test_client.put("/api/assistant/model", json=body).status_code == 200
+    assert test_client.post("/api/assistant/models", json={**body, "key": None}).status_code == 200
+    assert bench.requests[-1].headers["authorization"] == f"Bearer {long}"
+    refused = test_client.put("/api/assistant/model", json={**body, "key": "密钥abc"})
+    assert (refused.status_code, refused.json()["error"]) == (400, "密钥里有不能用的字符，请重新复制")
+
+
 def test_only_ticked_content_is_read_and_sent(bench) -> None:
     bench.open()
     bench.ask()

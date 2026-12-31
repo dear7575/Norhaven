@@ -18,7 +18,6 @@
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
         android:scaleType="fitXY"
-        android:src="@drawable/widget_edge"
         android:visibility="gone" />
 
     <LinearLayout
