@@ -40,13 +40,15 @@ def docker(*arguments: str) -> str:
 def publish(ref: str, dockerfile: str) -> None:
     """在仓库里发布新版本，本机的标签保持原来的，和在别处发布一样。"""
 
-    before = subprocess.run(["docker", "image", "inspect", "-f", "{{.Id}}", ref], capture_output=True, text=True).stdout.strip()
+    # 新版 Docker 重新构建后，没有标签的旧镜像会直接消失，所以先留一个标签。
+    had = subprocess.run(["docker", "tag", ref, "probe-before"], capture_output=True).returncode == 0
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, "Dockerfile").write_text(dockerfile, encoding="utf-8")
         docker("build", "-q", "-t", ref, folder)
     docker("push", "-q", ref)
-    if before:
-        docker("tag", before, ref)
+    if had:
+        docker("tag", "probe-before", ref)
+        docker("rmi", "probe-before")
 
 
 def probe(version: str, command: str) -> None:

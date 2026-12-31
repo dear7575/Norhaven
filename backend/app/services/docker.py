@@ -615,7 +615,7 @@ class DockerClient(Outside):
         body, now = row["body"], int(self.docker.clock())
         source = str(body.get("source") or "")
         return {
-            **{key: body.get(key) for key in ("image", "state", "health", "exitCode", "startedAt", "finishedAt", "cpu", "memory", "ports", "project", "version", "blocked", "role")},
+            **{key: body.get(key) for key in ("image", "state", "health", "exitCode", "startedAt", "finishedAt", "cpu", "memory", "ports", "project", "version", "blocked", "role", "policy")},
             "host": host["id"], "hostName": host["name"], "name": row["name"], "update": body.get("update") is True, "updateNote": body.get("note") or "",
             "source": source if SOURCE.fullmatch(source) else "", "trouble": row["trouble"], "note": row["note"],
             "seconds": max(0, now - row["since"]) if row["trouble"] else None, "task": busy.get((host["id"], row["name"]), ""),
