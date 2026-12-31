@@ -782,7 +782,7 @@ class RuleService:
         if not self._service(step["service"]):
             raise ServiceError("用到的模块已停用或移除")
         if step["type"] == "cert":
-            result = self.hub.send(step["service"], "POST", ["nginx", "certificates", step["id"], "renew"], {}, None, set(), automatic=True)
+            result = self.hub.send(step["service"], "POST", ["nginx", "certificates", step["id"], "renew"], {}, None, set(), by="自动")
             until = time.monotonic() + RENEW_SECONDS
             while "job" in result:
                 if self.stop_event.is_set():
@@ -794,7 +794,7 @@ class RuleService:
             return ""
         if not step.get("task"):
             host, _, name = step["id"].partition("/")
-            step["task"] = self.hub.send(step["service"], "POST", ["hosts", host, "containers", name, step["action"]], {}, None, set(), automatic=True)["data"]["id"]
+            step["task"] = self.hub.send(step["service"], "POST", ["hosts", host, "containers", name, step["action"]], {}, None, set(), by="自动")["data"]["id"]
             # 更新 Norhaven 自己时会重启，记下编号，启动后接着等结果。
             self._keep(run, steps, "running")
         while True:
@@ -810,15 +810,35 @@ class RuleService:
 
     def _script(self, step: dict[str, Any]) -> str:
         source = self.hub.repository.source(step["id"])
+        return self._on_loop(source, lambda ready: self.walk(ready, step), len(step["steps"]) + 1)
+
+    def menu(self, source: dict[str, Any]) -> dict[str, Any]:
+        """打开脚本的菜单，看有哪些按钮。"""
+
+        if source["kind"] != "script":
+            raise ServiceError("这个来源没有菜单")
+        return self._on_loop(source, lambda ready: self.menus.command(ready, int(ready["chat_id"]), "/start"), 1)
+
+    def press(self, step: dict[str, Any]) -> str:
+        """按脚本的菜单；停在确认那一步时，让用户自己去按。"""
+
+        try:
+            return self._script(step)
+        except _Waiting:
+            return "停在确认那一步，请到通知里打开这个脚本，自己按确认"
+
+    def _on_loop(self, source: dict[str, Any] | None, start: Callable[[dict[str, Any]], Any], times: int) -> Any:
+        """在事件循环里和脚本说话，等它回应。"""
+
         if not source or not source["enabled"]:
             raise ServiceError("脚本已停用或移除")
         if not source["chat_id"]:
             raise ServiceError("还没有填写这个脚本的 Chat ID")
         if not self.loop:
             raise ServiceError("现在不能运行脚本")
-        work = asyncio.run_coroutine_threadsafe(self.walk(source, step), self.loop)
+        work = asyncio.run_coroutine_threadsafe(start(source), self.loop)
         try:
-            return work.result(SCRIPT_SECONDS * (len(step["steps"]) + 1))
+            return work.result(SCRIPT_SECONDS * times)
         except TimeoutError as exc:
             work.cancel()
             raise ServiceError("脚本没有回应") from exc

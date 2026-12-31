@@ -1,9 +1,21 @@
 package com.norhaven.app.data
 
 import com.norhaven.app.notify.PushTarget
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.time.ZoneOffset
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import okhttp3.Call
 import okhttp3.HttpUrl
@@ -17,14 +29,6 @@ import okhttp3.Response
 import okio.BufferedSink
 import org.json.JSONException
 import org.json.JSONObject
-import java.io.File
-import java.io.IOException
-import java.io.InputStream
-import java.io.OutputStream
-import java.net.URLEncoder
-import java.security.MessageDigest
-import java.time.ZoneOffset
-import java.util.concurrent.TimeUnit
 
 /** 登录信息：[token] 是这台手机自己的；从旧版升级上来、还没换成 Token 时用 [password]。 */
 data class Session(val baseUrl: String, val password: String, val token: String = "") {
@@ -303,6 +307,53 @@ class Api(private val session: Session, private val kept: Kept? = null) {
         read(reply) { it.getString("name") to it.text("task") }
     }
 
+    /** 把 [content] 整个交过去。 */
+    internal suspend fun <T> send(path: String, query: Map<String, String>, content: ByteArray, parse: (JSONObject) -> T): T {
+        val address = url(path) { query.forEach { (key, value) -> addQueryParameter(key, value) } }
+        val text = onIo { execute(patient.newCall(signed(address).post(content.toRequestBody(BINARY)).build())).use { it.body.string() } }
+        return read(text, parse)
+    }
+
+    /**
+     * 接收 AI 助手的一次回答或执行，直到结束。中途断开时自动接上，不会漏也不会重复。
+     *
+     * 每一步交给 [onStep]，在调用的线程上执行。
+     */
+    suspend fun follow(run: String, onStep: (JSONObject) -> Unit) = coroutineScope {
+        val steps = Channel<JSONObject>(Channel.UNLIMITED)
+        launch {
+            var start = 0
+            var tries = 0
+            var over = false
+            while (!over) {
+                try {
+                    onIo {
+                        execute(talk.newCall(request("GET", url("/api/assistant/runs/${segment(run)}") { addQueryParameter("start", "$start") }))).use { response ->
+                            val source = response.body.source()
+                            while (!over) {
+                                val line = source.readUtf8Line() ?: break
+                                if (line.startsWith("id:")) start = line.removePrefix("id:").trim().toIntOrNull() ?: start
+                                if (!line.startsWith("data:")) continue
+                                val step = runCatching { JSONObject(line.removePrefix("data:").trim()) }.getOrNull() ?: continue
+                                tries = 0
+                                over = step.optString("type") in setOf("done", "error")
+                                steps.trySend(step)
+                            }
+                        }
+                    }
+                } catch (error: IOException) {
+                    // 服务器说没有这次回答时，再试也没用。
+                    if (error is ApiException && error.code in 400..499 || tries >= FOLLOW_TRIES) throw error
+                }
+                if (over) break
+                if (++tries > FOLLOW_TRIES) throw ApiException(0, "连接断开了，请重试")
+                delay(tries * FOLLOW_WAIT_MS)
+            }
+            steps.close()
+        }
+        for (step in steps) onStep(step)
+    }
+
     /** 从网盘下载 [link]：平时手机直接去取，不带登录信息；[relay] 表示改由服务器转发 [path]。 */
     suspend fun downloadDrive(service: String, path: String, link: DriveLink, relay: Boolean, target: OutputStream, onProgress: (Long) -> Unit) = onIo {
         val opened = if (relay) execute(patient.newCall(signed(url("/api/hub/services/${segment(service)}/content") { addQueryParameter("path", path) }).build())) else openAway(link.url)
@@ -446,6 +497,11 @@ class Api(private val session: Session, private val kept: Kept? = null) {
 
         // 服务器每 50 秒发一次心跳，两次都没收到就视为连接已断。
         private val stream = base.newBuilder().readTimeout(110, TimeUnit.SECONDS).build()
+
+        // 回答时服务器每 15 秒至少发一次。
+        private val talk = base.newBuilder().readTimeout(40, TimeUnit.SECONDS).build()
+        private const val FOLLOW_TRIES = 6
+        private const val FOLLOW_WAIT_MS = 500L
 
         // GitHub 会跳转到存放文件的地址，这里要跟着走，但不接受从 https 跳到 http。
         private val github = base.newBuilder().followRedirects(true).followSslRedirects(false).readTimeout(30, TimeUnit.SECONDS).build()

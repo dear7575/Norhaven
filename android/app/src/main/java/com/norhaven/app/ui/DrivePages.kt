@@ -69,10 +69,10 @@ fun FileTile(kind: String, size: Dp = 34.dp) = fileLook(kind).let { (icon, hue) 
 
 private fun itemNote(item: DriveItem) = listOf(shortTime(item.at), if (item.folder) "" else byteText(item.size.toDouble())).filter { it.isNotEmpty() }.joinToString("，")
 
-/** 一个文件或文件夹；[note] 默认写修改时间和大小。 */
+/** 一个文件或文件夹；[note] 默认写修改时间和大小，[menu] 表示点文件会打开菜单。 */
 @Composable
-fun DriveRow(item: DriveItem, note: String = itemNote(item), onClick: () -> Unit) =
-    CardRow(item.name, note, { FileTile(if (item.kind == "text" || item.kind == "file") kindOf(item.name) else item.kind) }, onClick = onClick) { Glyph(if (item.folder) Glyph.Forward else Glyph.Down, 16.dp, tint = palette.faint) }
+fun DriveRow(item: DriveItem, note: String = itemNote(item), menu: Boolean = true, onClick: () -> Unit) =
+    CardRow(item.name, note, { FileTile(if (item.kind == "text" || item.kind == "file") kindOf(item.name) else item.kind) }, onClick = onClick) { if (item.folder || menu) Glyph(if (item.folder) Glyph.Forward else Glyph.Down, 16.dp, tint = palette.faint) }
 
 private val SORTS = listOf(FilterOption("recent", "最近修改"), FilterOption("name", "名称"), FilterOption("size", "大小"))
 
@@ -370,7 +370,7 @@ fun FolderPicker(model: AppModel, service: String, start: String, title: String,
 }
 
 @Composable
-private fun rememberFolder(model: AppModel, service: String, path: String, tries: Int): Pair<DriveFolder?, String?> {
+internal fun rememberFolder(model: AppModel, service: String, path: String, tries: Int): Pair<DriveFolder?, String?> {
     var found by remember(path, tries) { mutableStateOf<Pair<DriveFolder?, String?>>(null to null) }
     LaunchedEffect(service, path, tries) {
         var read: DriveFolder? = null

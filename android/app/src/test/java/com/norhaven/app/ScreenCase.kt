@@ -155,7 +155,7 @@ abstract class ScreenCase(private val theme: String) {
         val cache = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<String, Any>
         cache.remove(authority)
         val made = FileProvider::class.java.declaredMethods.first { it.name == "getPathStrategy" }.apply { isAccessible = true }.invoke(null, app, authority, 0)!!
-        assertEquals("只共享这两个文件夹", listOf("update", "open").associateWith { File(app.cacheDir, it).canonicalFile }, made.javaClass.getDeclaredField("mRoots").apply { isAccessible = true }.get(made))
+        assertEquals("只共享这几个文件夹", listOf("update", "open", "photo").associateWith { File(app.cacheDir, it).canonicalFile }, made.javaClass.getDeclaredField("mRoots").apply { isAccessible = true }.get(made))
         if (File.separatorChar == '/') return
         val kind = Class.forName("androidx.core.content.FileProvider\$PathStrategy")
         cache[authority] = java.lang.reflect.Proxy.newProxyInstance(kind.classLoader, arrayOf(kind)) { _, method, args ->

@@ -18,7 +18,7 @@ class ShareActivity : ComponentActivity() {
         val store = Store(this)
         setContent {
             ClawTheme(isDark(store.theme)) {
-                ShareSheet(shared, store.session() != null, store.kinds, ::finish) {
+                ShareSheet(shared, store.session() != null, if (store.assistant) store.kinds + ShareTo.AI.kind else store.kinds, ::finish) {
                     startActivity(shared.intent(this, it))
                     finish()
                 }

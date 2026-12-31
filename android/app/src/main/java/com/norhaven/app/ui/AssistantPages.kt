@@ -1,13 +1,12 @@
 package com.norhaven.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,9 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,193 +35,42 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.norhaven.app.AppModel
-import com.norhaven.app.AssistantModel
 import com.norhaven.app.SettingsPage
-import com.norhaven.app.data.AssistantChart
 import com.norhaven.app.data.AssistantHome
-import com.norhaven.app.data.AssistantRef
-import com.norhaven.app.data.AssistantReply
-import com.norhaven.app.data.AssistantTurn
+import com.norhaven.app.data.ChatMode
+import com.norhaven.app.data.HubService
 import com.norhaven.app.data.ModelForm
-import com.norhaven.app.data.SentRecord
+import com.norhaven.app.data.UsageRow
 import com.norhaven.app.data.assistantModels
 import com.norhaven.app.data.fullTime
 import com.norhaven.app.data.parsing
 import com.norhaven.app.data.readable
 import com.norhaven.app.data.shortTime
-import com.norhaven.app.data.spaced
 import com.norhaven.app.data.testModel
+import com.norhaven.app.data.tokenText
 import java.io.IOException
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
-/** 能勾选的内容。 */
-private val SEES = listOf(
-    Triple("nodes", "节点和流量", Glyph.Server), Triple("renew", "续费和花费", Glyph.Calendar), Triple("sites", "站点、网址和容器", Glyph.Globe),
-    Triple("notices", "通知", Glyph.Bell), Triple(AssistantHome.MAILS, "邮件正文", Glyph.Mail),
-)
-private val ASK_LIMITS = listOf(20, 50, 100, 200, 500).map { "$it" to "$it 次" }
 private val STYLES = listOf(AssistantHome.OPENAI to "OpenAI 兼容", AssistantHome.ANTHROPIC to "Anthropic")
-
-// ---------- 对话 ----------
-
-/** 和 AI 助手的对话。 */
-@Composable
-internal fun ChatPage(model: AppModel, onBack: () -> Unit) {
-    val assistant = model.assistant
-    val list = rememberLazyListState()
-    val turns = assistant.turns
-    val work = rememberCoroutineScope()
-    LaunchedEffect(Unit) { assistant.load() }
-    // 停在最新的问题上，回答长时从头看起。
-    LaunchedEffect(turns.size, turns.lastOrNull()?.reply) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size - 1) }
-    Box(Modifier.fillMaxSize()) {
-        PageFrame("AI 助手", onBack, list = list, bottom = 110.dp, action = { RoundButton(Glyph.Gear, "AI 助手的设置") { model.openSettings(SettingsPage.ASSISTANT) } }) {
-            if (turns.isEmpty()) item { Examples(assistant) }
-            itemsIndexed(turns) { index, turn -> TurnView(model, turn, index == turns.lastIndex) }
-        }
-        if (assistant.home?.on == false) Box(Modifier.align(Alignment.BottomCenter).aboveEdge().padding(horizontal = 16.dp)) {
-            AppButton("去打开 AI 助手", Modifier.fillMaxWidth(), ButtonKind.SOLID) { model.openSettings(SettingsPage.ASSISTANT) }
-        } else AskBar(assistant.asking, Modifier.align(Alignment.BottomCenter)) {
-            assistant.ask(it)
-            work.launch { if (assistant.turns.isNotEmpty()) list.scrollToItem(assistant.turns.size - 1) }
-        }
-    }
-}
-
-/** 还没有问过时，给几个能直接点的问题，只列勾选了内容的。 */
-@Composable
-private fun Examples(assistant: AssistantModel) {
-    val sees = assistant.home?.let { it.sees intersect it.available }.orEmpty()
-    val ready = listOf("nodes" to "这周哪台服务器最闲？", "renew" to "下个月要付多少钱？", "sites" to "最近哪些网址断过？", "notices" to "今天有哪些要紧的通知？", AssistantHome.MAILS to "最近的邮件里有要我处理的吗？").filter { it.first in sees }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), Arrangement.spacedBy(10.dp)) {
-        Label("它只能看你勾选的内容，不能替你操作。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3, lines = 2)
-        if (assistant.on && ready.isNotEmpty()) Card {
-            ready.forEachIndexed { index, (_, text) ->
-                if (index > 0) Divider(14.dp)
-                SettingRow(text, go = Go.NEXT) { assistant.ask(text) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TurnView(model: AppModel, turn: AssistantTurn, last: Boolean) = Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp), Arrangement.spacedBy(12.dp)) {
-    Box(Modifier.align(Alignment.End).widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)).background(palette.solid).padding(horizontal = 14.dp, vertical = 10.dp)) {
-        Text(turn.question, color = palette.solidText, style = Type.body)
-    }
-    val reply = turn.reply
-    when {
-        reply != null -> ReplyView(model, reply)
-        turn.error != null -> Column(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(8.dp)) {
-            Label(turn.error, Type.body, color = palette.danger, lines = 6)
-            if (last) AppButton("重试", compact = true, onClick = model.assistant::retry)
-        }
-        else -> Row(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(15.dp), palette.text3, 2.dp)
-            Label("正在看", Type.body, color = palette.text3)
-        }
-    }
-}
-
-/** 一次回答：文字、图、来自哪些模块，和能打开的几项。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ReplyView(model: AppModel, reply: AssistantReply) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    SelectionContainer(Modifier.padding(horizontal = 4.dp)) { Text(rich(reply.answer), color = palette.text, style = Type.body.copy(lineHeight = 25.sp)) }
-    reply.chart?.let { ChartCard(it) }
-    if (reply.failed.isNotEmpty()) Label("没有连上：${reply.failed.joinToString("、")}", Type.facts, Modifier.padding(horizontal = 4.dp), palette.warning, lines = 2)
-    if (reply.refs.isEmpty()) return@Column
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        reply.refs.distinctBy { it.service }.forEach { ref ->
-            Row(Modifier.clip(RoundedCornerShape(8.dp)).background(if (palette.dark) palette.field else palette.text.copy(alpha = 0.05f)).padding(horizontal = 9.dp, vertical = 5.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                Glyph(SERVICES[ref.serviceKind]?.icon ?: Glyph.Info, 14.dp, tint = palette.text3)
-                Label(ref.serviceName, Type.facts, color = palette.text3)
-            }
-        }
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        reply.refs.forEach { ref -> AppButton(spaced("看", ref.name), compact = true) { model.assistant.open(ref) } }
-        reply.refs.firstOrNull { it.type == AssistantModel.RENEW }?.let { ref: AssistantRef -> AppButton("到期前提醒我", compact = true) { model.assistant.remind(ref) } }
-    }
-}
-
-/** 只认加粗和分条，其他符号照原样显示。 */
-private fun rich(text: String): AnnotatedString = buildAnnotatedString {
-    text.lines().forEachIndexed { index, line ->
-        if (index > 0) append('\n')
-        val item = Regex("^\\s*[-*•]\\s+(.*)$").find(line)
-        if (item != null) append("•  ")
-        (item?.groupValues?.get(1) ?: line).split("**").forEachIndexed { at, part -> if (at % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(part) } else append(part) }
-    }
-}
-
-/** 几项的数字比较，提到的那项用蓝色。 */
-@Composable
-private fun ChartCard(chart: AssistantChart) = Card(padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
-    val top = chart.rows.maxOf { it.value }.coerceAtLeast(0.0001)
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        chart.rows.forEach { bar ->
-            val value = "${bar.value.toBigDecimal().stripTrailingZeros().toPlainString()}${chart.unit}"
-            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                Label(bar.name, Type.value, Modifier.width(96.dp))
-                Box(Modifier.weight(1f)) {
-                    Box(Modifier.fillMaxWidth((bar.value / top).toFloat().coerceIn(0.02f, 1f)).height(9.dp).clip(RoundedCornerShape(3.dp)).background(if (bar.on) palette.switchOn else palette.switchOn.copy(alpha = 0.35f)))
-                }
-                Box(Modifier.width(52.dp), Alignment.CenterEnd) { Label(value, Type.value.digits, color = palette.text2) }
-            }
-        }
-        Label(chart.title, Type.facts, color = palette.text3)
-    }
-}
-
-@Composable
-private fun AskBar(busy: Boolean, modifier: Modifier, onSend: (String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val ready = text.isNotBlank() && !busy
-    Row(
-        modifier.imePadding().aboveEdge().padding(horizontal = 16.dp).fillMaxWidth().glass(RoundedCornerShape(27.dp), 10.dp).padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        Arrangement.spacedBy(10.dp), Alignment.Bottom,
-    ) {
-        BasicTextField(
-            text, { text = it.take(2000) }, Modifier.weight(1f).heightIn(min = 42.dp, max = 140.dp).semantics { contentDescription = "问点什么" },
-            textStyle = Type.body.copy(color = palette.text), cursorBrush = SolidColor(palette.control),
-            decorationBox = { inner ->
-                Box(Modifier.padding(vertical = 9.5.dp), Alignment.CenterStart) {
-                    if (text.isEmpty()) Label("问点什么", Type.body, color = palette.faint)
-                    inner()
-                }
-            },
-        )
-        val press = rememberPress(0.92f)
-        Box(press.shrink.size(42.dp).alpha(if (ready) 1f else 0.4f).clip(CircleShape).background(palette.solid).tap(press, enabled = ready) {
-            onSend(text)
-            text = ""
-        }, Alignment.Center) { Glyph(Glyph.Up, 20.dp, "发送", palette.solidText) }
-    }
-}
 
 // ---------- 设置 ----------
 
-/** 开关、用哪个模型、能看到什么和发送记录。 */
+/** 开关、接口、两种模式和用量。 */
 @Composable
 internal fun AssistantPage(model: AppModel, onBack: () -> Unit) {
     val assistant = model.assistant
     val work = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { assistant.load() }
     fun change(action: suspend () -> String?) {
         work.launch { action()?.let(model::show) }
@@ -242,50 +88,250 @@ internal fun AssistantPage(model: AppModel, onBack: () -> Unit) {
                 Row(Modifier.padding(start = 14.dp), Arrangement.spacedBy(0.dp), Alignment.CenterVertically) {
                     IconTile(Glyph.Spark, Hue.PURPLE, 34.dp)
                     // 还没选模型时先去选，选好会自动打开。
-                    Box(Modifier.weight(1f)) { SwitchRow("打开 AI 助手", home.on, note = "默认关闭，关掉后不会发送任何内容") { on -> if (on && !ready) connect() else change { assistant.turn(on) } } }
+                    Box(Modifier.weight(1f)) { SwitchRow("打开 AI 助手", home.on, note = "关掉后不会发送任何内容") { on -> if (on && !ready) connect() else change { assistant.set("on" to on) } } }
                 }
             }
         }
         block {
-            Group("用哪个模型") {
-                if (!ready) SettingRow("还没有连接", Glyph.Spark, note = "填自己的接口地址和密钥", go = Go.NEXT, onClick = connect) else {
+            Group("接口") {
+                if (!ready) SettingRow("还没有连接", Glyph.Globe, note = "填自己的接口地址和密钥", go = Go.NEXT, onClick = connect) else {
                     SettingRow("接口地址", Glyph.Globe, value = home.host, go = Go.NEXT, onClick = connect)
-                    Divider()
-                    SettingRow("模型", Glyph.Spark, value = home.model, go = Go.NEXT, onClick = connect)
                     Divider()
                     SettingRow("密钥", Glyph.Key, note = "只加密存在服务器上", value = if (home.hasKey) "已设置" else "没有填", go = Go.NEXT, onClick = connect)
                 }
             }
         }
-        block {
-            Group("它能看到什么", "没有勾的不会发出去，验证码、密码和 IP 会先去掉。每次发了什么都能在下面查到。") {
-                val shown = SEES.filter { it.first in home.available }
-                shown.forEachIndexed { index, (id, title, icon) ->
-                    if (index > 0) Divider()
-                    SwitchRow(title, id in home.sees, icon) { on -> change { assistant.see(id, on) } }
+        if (ready) {
+            block {
+                Group("聊天") {
+                    SettingRow("默认模型", Glyph.Spark, value = home.model, go = Go.NEXT) { choosing = true }
+                    Divider()
+                    SettingRow("提示词", Glyph.Edit, value = if (home.chatPrompt.isEmpty()) "没有" else "已填写", go = Go.NEXT) { assistant.prompt(ChatMode.CHAT) }
+                }
+            }
+            block {
+                Group("Norhaven") { SettingRow("Norhaven", Glyph.Bolt, note = "修改前先问你", value = if (!home.manage) "已关闭" else if (home.act) "可以操作" else "只能查看", go = Go.NEXT) { model.openSettings(SettingsPage.NORHAVEN) } }
+            }
+            block {
+                Group {
+                    SettingRow("用量", Glyph.Chart, value = "今天 ${tokenText(home.today.toLong())}", go = Go.NEXT) { model.openSettings(SettingsPage.USAGE) }
+                    Divider()
+                    SettingRow("发送记录", Glyph.File, note = "Norhaven 每次发了什么", value = "${home.records} 次", go = Go.NEXT) { model.openSettings(SettingsPage.SENT) }
                 }
             }
         }
-        block {
+        if (assistant.heads?.isNotEmpty() == true || ready) block {
             Group {
-                SettingRow("发送记录", Glyph.File, note = "能看到每次发了什么", value = "${home.records} 次", go = Go.NEXT) { model.openSettings(SettingsPage.SENT) }
-                Divider()
-                ChooseRow("每天最多问", (ASK_LIMITS + ("${home.limit}" to "${home.limit} 次")).distinctBy { it.first }, "${home.limit}", Glyph.Tune) { change { assistant.limit(it.toInt()) } }
-            }
-        }
-        if (assistant.turns.isNotEmpty() || ready) block {
-            Group {
-                if (assistant.turns.isNotEmpty()) SettingRow("清空对话", Glyph.Trash, tint = palette.danger, feel = Feel.HEAVY) { forgetting = true }
-                if (assistant.turns.isNotEmpty() && ready) Divider()
-                if (ready) SettingRow("断开模型", Glyph.Leave, tint = palette.danger, feel = Feel.HEAVY) { leaving = true }
+                if (assistant.heads?.isNotEmpty() == true) SettingRow("清空全部对话", Glyph.Trash, tint = palette.danger, feel = Feel.HEAVY) { forgetting = true }
+                if (assistant.heads?.isNotEmpty() == true && ready) Divider()
+                if (ready) SettingRow("断开接口", Glyph.Leave, tint = palette.danger, feel = Feel.HEAVY) { leaving = true }
             }
         }
     }
-    if (forgetting) ConfirmDialog("清空对话？", "对话只存在这台手机里，清空后不能恢复。", "清空", { forgetting = false }) {
-        assistant.forget()
+    if (choosing) ModelPicker(assistant, assistant.home?.model.orEmpty(), "没有列出来的，点“接口地址”进去手动填。", { choosing = false }) { assistant.useAlways(ChatMode.CHAT, it) }
+    if (forgetting) ConfirmDialog("清空全部对话？", "两个模式的对话都会删掉。它们只存在这台手机里，删了不能恢复。", "清空", { forgetting = false }) {
+        assistant.forgetAll()
         null
     }
-    if (leaving) ConfirmDialog("断开模型？", "会删除服务器上的接口地址和密钥，并关闭 AI 助手。", "断开", { leaving = false }) { assistant.disconnect() }
+    if (leaving) ConfirmDialog("断开接口？", "会删除服务器上的接口地址和密钥，并关闭 AI 助手。对话还留在手机里。", "断开", { leaving = false }) { assistant.disconnect() }
+}
+
+/** Norhaven 模式：用哪个模型、能不能操作，以及哪些直接做、哪些先问。 */
+@Composable
+internal fun NorhavenPage(model: AppModel, onBack: () -> Unit) {
+    val assistant = model.assistant
+    val work = rememberCoroutineScope()
+    var choosing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { assistant.load() }
+    fun change(vararg changes: Pair<String, Any>) {
+        work.launch { assistant.set(*changes)?.let(model::show) }
+    }
+    PageFrame("Norhaven", onBack) {
+        val home = assistant.home ?: return@PageFrame item { Loading() }
+        val name = home.modelOf(ChatMode.NORHAVEN)
+        block(14.dp) {
+            Group(note = "关掉后，AI 助手里只有聊天。") { SwitchRow("使用 Norhaven 模式", home.manage, Glyph.Bolt) { change("manage" to it) } }
+        }
+        if (!home.manage) return@PageFrame
+        block {
+            Card {
+                val unable = home.tools[name] == false
+                SettingRow("默认模型", Glyph.Spark, note = if (unable) "它不会用工具，请换一个" else null, noteColor = palette.warning, value = name, go = Go.NEXT) { choosing = true }
+                Divider()
+                SwitchRow("可以操作", home.act, Glyph.Finger, note = "关掉后只能查看") { change("act" to it) }
+                Divider()
+                SettingRow("提示词", Glyph.Edit, value = if (home.managePrompt.isEmpty()) "默认" else "改过", go = Go.NEXT) { assistant.prompt(ChatMode.NORHAVEN) }
+            }
+        }
+        val kinds = model.hub.services.orEmpty().filter { it.enabled }.map { it.kind }.toSet()
+        block {
+            val seen = listOf("komari" to "节点", "docker" to "容器", HubService.MAIL to "邮件", "mailpit" to "邮件", "npm" to "站点和证书", "substore" to "订阅", "renewlet" to "续费", "openlist" to "网盘", "sites" to "网址").filter { it.first in kinds }.map { it.second }.distinct()
+            Options("直接做", null, { SettingRow("查看", note = (listOf("通知") + seen).joinToString("、")) }, { SettingRow("标为已读") })
+        }
+        if (home.act) block {
+            Options("先问你", null, { SettingRow("修改和执行", note = "重启、更新、续期、改设置") }, { SettingRow("发出去的", note = "邮件先给你看全文") }, { SettingRow("删除", note = "单独列出来，和别的一起时默认不勾") })
+        }
+        block { Options("不能做", null, { SettingRow("查看密码和密钥", note = "登录信息只在服务器里") }, { SettingRow("登录或添加服务", note = "要自己在 App 里做") }) }
+        block { Group(note = "验证码和 IP 会发给模型，密码、密钥和 Token 会先遮住。") { SettingRow("操作记录", Glyph.History, note = "它做过的修改", go = Go.NEXT) { model.openSettings(SettingsPage.AI_ACTIONS) } } }
+    }
+    if (choosing) ModelPicker(assistant, assistant.home?.modelOf(ChatMode.NORHAVEN).orEmpty(), "要会用工具的模型，选了会先试一下。", { choosing = false }) { assistant.useAlways(ChatMode.NORHAVEN, it) }
+}
+
+/** 查看和修改一个模式的提示词。 */
+@Composable
+internal fun PromptPage(model: AppModel, onBack: () -> Unit) {
+    val assistant = model.assistant
+    val home = assistant.home ?: return PageFrame("提示词", onBack) {}
+    val mode = remember { assistant.prompting }
+    val norhaven = mode == ChatMode.NORHAVEN
+    val saved = if (norhaven) home.managePrompt.ifEmpty { home.defaultPrompt } else home.chatPrompt
+    var text by rememberSaveable { mutableStateOf(saved) }
+    var leaving by remember { mutableStateOf(false) }
+    val changed = text.trim() != saved.trim()
+    BackHandler(changed) { leaving = true }
+    PageFrame(if (norhaven) "Norhaven 的提示词" else "聊天的提示词", { if (changed) leaving = true else onBack() }, action = if (norhaven && text.trim() != home.defaultPrompt.trim()) ({ TextAction("默认") { text = home.defaultPrompt } }) else null) {
+        block(14.dp) {
+            Group(note = if (norhaven) "说话的方式和习惯写在这里。密码和密钥不会给它，修改前先问你，这两样由服务器管着，改了提示词也不会变。" else "每次聊天都会先告诉模型，例如怎么称呼你、用什么语气。不填也可以。", padding = CardPadding) {
+                Field(text, { text = it.take(MAX_PROMPT) }, if (norhaven) "Norhaven 是谁、怎么说话" else "例如 回答简短一些，代码用 Python", singleLine = false, minHeight = 260.dp, style = Type.value.copy(lineHeight = 22.sp))
+            }
+        }
+        block(16.dp) { SubmitButton("保存", enabled = changed, onDone = onBack) { assistant.set((if (norhaven) "managePrompt" else "chatPrompt") to text.trim()) } }
+    }
+    if (leaving) ConfirmDialog("不保存就离开？", "刚才改的内容会丢掉。", "离开", { leaving = false }) {
+        onBack()
+        null
+    }
+}
+
+// ---------- 用量 ----------
+
+private val TURNS = listOf(3, 5, 10, 20, 50).map { "$it" to "$it 轮" }
+private val REMINDS = listOf(10_000, 30_000, 50_000, 100_000, 200_000).map { "$it" to "${tokenText(it.toLong())} token" }
+private val BUDGETS = listOf("0" to "不限") + listOf(50_000, 100_000, 200_000, 500_000, 1_000_000, 5_000_000).map { "$it" to "${tokenText(it.toLong())} token" }
+private val USED_FOR = listOf(Triple("chat", "聊天", Glyph.Spark), Triple("norhaven", "Norhaven", Glyph.Bolt), Triple("mail", "邮件总结", Glyph.Mail), Triple("test", "测试模型", Glyph.Tune))
+
+/** 用了多少：每天的柱状图、哪个模型用得最多、用在哪里，和几项省着用的设置。 */
+@Composable
+internal fun UsagePage(model: AppModel, onBack: () -> Unit) {
+    val assistant = model.assistant
+    val work = rememberCoroutineScope()
+    var days by rememberSaveable { mutableStateOf(7) }
+    val load = rememberLoad { assistant.usage(31) }
+    PageFrame("用量", onBack) {
+        loaded(load) { usage ->
+            val month = usage.rows.filter { it.day.withDayOfMonth(1) == usage.today.withDayOfMonth(1) }
+            block(14.dp) {
+                Card {
+                    fun figure(count: Long, label: String) = tokenText(count).let { Figure(it.substringBefore(' '), label, it.substringAfter(' ', "")) }
+                    Figures(figure(usage.rows.filter { it.day == usage.today }.sumOf { it.tokens }, "今天"), figure(month.sumOf { it.tokens }, "本月"), Figure("${month.filter { it.kind == "chat" || it.kind == "norhaven" }.sumOf { it.times }}", "本月提问"))
+                }
+            }
+            if (usage.rows.isNotEmpty()) {
+                val shown = usage.rows.filter { it.day > usage.today.minusDays(days.toLong()) }
+                block(12.dp) { Segments(listOf("7" to "最近 7 天", "30" to "最近 30 天"), "$days") { days = it.toInt() } }
+                block(12.dp) { Card(padding = CardPadding) { TokenBars(List(days) { usage.today.minusDays((days - 1 - it).toLong()) }.map { day -> day to shown.filter { it.day == day }.sumOf { it.tokens } }) } }
+                block { ByModel(shown) }
+                block {
+                    Group("用在哪里") {
+                        USED_FOR.map { it to shown.filter { row -> row.kind == it.first }.sumOf { row -> row.tokens } }.filter { it.second > 0 || it.first.first != "test" }.forEachIndexed { index, (use, count) ->
+                            if (index > 0) Divider()
+                            SettingRow(use.second, use.third, value = tokenText(count))
+                        }
+                    }
+                }
+            }
+        }
+        val home = assistant.home ?: return@PageFrame
+        fun change(name: String, value: String) {
+            work.launch { assistant.set(name to value.toInt())?.let(model::show) }
+        }
+        fun with(list: List<Pair<String, String>>, now: Int, text: String) = (list + ("$now" to text)).distinctBy { it.first }
+        block {
+            Group("省着用", "再往前的自动压缩成摘要。到了每天的上限会停下，问你要不要继续。\n数字由模型接口提供，接口没有给时按字数估算。") {
+                ChooseRow("带上前面几轮", with(TURNS, home.turns, "${home.turns} 轮"), "${home.turns}") { change("turns", it) }
+                Divider(14.dp)
+                ChooseRow("对话长了提醒我", with(REMINDS, home.remind, "${tokenText(home.remind.toLong())} token"), "${home.remind}") { change("remind", it) }
+                Divider(14.dp)
+                ChooseRow("每天最多用", with(BUDGETS, home.budget, "${tokenText(home.budget.toLong())} token"), "${home.budget}") { change("budget", it) }
+            }
+        }
+    }
+}
+
+/** 每天用了多少，点一根看那天的数字。 */
+@Composable
+private fun TokenBars(days: List<Pair<LocalDate, Long>>) {
+    var picked by remember(days.size) { mutableStateOf(days.lastIndex) }
+    val top = days.maxOf { it.second }.coerceAtLeast(1)
+    val (day, count) = days[picked.coerceIn(days.indices)]
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Label("${tokenText(count)} token", Type.row.digits, Modifier.alignByBaseline())
+            Label(if (picked == days.lastIndex) "今天" else "${day.monthValue} 月 ${day.dayOfMonth} 日", Type.facts.digits, Modifier.alignByBaseline(), palette.text3)
+        }
+        Row(Modifier.fillMaxWidth().height(110.dp), Arrangement.spacedBy(if (days.size > 10) 2.dp else 8.dp), Alignment.Bottom) {
+            days.forEachIndexed { index, (day, tokens) ->
+                val share = (tokens.toFloat() / top).coerceIn(0f, 1f)
+                Box(Modifier.weight(1f).fillMaxHeight().tap(feel = Feel.TICK, shade = false) { picked = index }.semantics { contentDescription = "${day.monthValue} 月 ${day.dayOfMonth} 日，${tokenText(tokens)} token" }, Alignment.BottomCenter) {
+                    Box(
+                        Modifier.widthIn(max = 26.dp).fillMaxWidth().then(if (tokens == 0L) Modifier.height(2.dp) else Modifier.fillMaxHeight(share.coerceAtLeast(0.03f)))
+                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (tokens == 0L) palette.track else palette.switchOn.copy(alpha = if (index == picked) 1f else 0.45f)),
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            listOf(days.first(), days.last()).forEachIndexed { index, (day, _) -> Label(if (index == 1) "今天" else "${day.monthValue}/${day.dayOfMonth}", Type.facts.digits, color = palette.text3) }
+        }
+    }
+}
+
+/** 各个模型用了多少，用得最多的在最上面。 */
+@Composable
+private fun ByModel(rows: List<UsageRow>) {
+    val all = rows.sumOf { it.tokens }
+    val models = rows.groupBy { it.model }.map { (name, list) -> name to list.sumOf { it.tokens } }.filter { it.second > 0 }.sortedByDescending { it.second }
+    if (models.isEmpty()) return
+    var whole by rememberSaveable { mutableStateOf(false) }
+    Group("用了哪些模型") {
+        val most = models.first().second.toDouble()
+        (if (whole) models else models.take(5)).forEachIndexed { index, (name, count) ->
+            if (index > 0) Divider(14.dp)
+            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    Label(name, Type.row, Modifier.weight(1f))
+                    Label(tokenText(count), Type.value.digits, color = palette.text)
+                    Box(Modifier.width(38.dp), Alignment.CenterEnd) { Label(percent(count.toDouble() / all), Type.value.digits, color = palette.text3) }
+                }
+                ProgressBar(count / most, 7.dp)
+            }
+        }
+        if (!whole && models.size > 5) {
+            Divider(14.dp)
+            SettingRow("还有 ${models.size - 5} 个") { whole = true }
+        }
+    }
+}
+
+// ---------- 操作记录 ----------
+
+/** AI 助手做过的修改。 */
+@Composable
+internal fun AiActionsPage(model: AppModel, onBack: () -> Unit) {
+    val load = rememberLoad { model.assistant.actions() }
+    PageFrame("操作记录", onBack) {
+        loaded(load) { actions ->
+            if (actions.isEmpty()) item { EmptyState("还没有记录", "你确认后由它做的修改，都会记在这里。") }
+            else block(14.dp) {
+                Group(note = "保留 90 天。只记录做了什么，不记录填写的内容。") {
+                    actions.forEachIndexed { index, (module, action) ->
+                        if (index > 0) Divider(14.dp)
+                        SettingRow(action.action, note = listOf(listOf(module, action.target).filter { it.isNotEmpty() }.joinToString("，"), action.error).filter { it.isNotEmpty() }.joinToString("\n").ifEmpty { null }, value = shortTime(action.at), trailing = { if (action.error.isNotEmpty()) Label("失败", Type.value, color = palette.danger) })
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---------- 连接模型 ----------
@@ -306,7 +352,7 @@ internal fun AiModelPage(model: AppModel, onBack: () -> Unit) {
     val same = url.trim().trimEnd('/') == home.url
     val kept = home.hasKey && same
     val form = ModelForm(style, url, key.trim().ifEmpty { if (kept) null else "" }, picked)
-    PageFrame("连接模型", onBack) {
+    PageFrame("连接接口", onBack) {
         if (!home.encryption) block(14.dp) { Label("请先在服务器上设置 CREDENTIAL_ENCRYPTION_KEY，再填写密钥。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.danger, lines = 3) }
         block(14.dp) {
             Form("密钥只加密存在服务器上，手机不保存。") {
@@ -381,7 +427,8 @@ private fun UseModel(model: AppModel, form: ModelForm, onDone: () -> Unit) {
                 work.launch {
                     testing = true
                     result = try {
-                        true to "可以用，%.1f 秒答完".format(parsing { api.testModel(form) })
+                        val tried = parsing { api.testModel(form) }
+                        true to "可以用，%.1f 秒答完。".format(tried.seconds) + if (tried.tools) "两个模式都能用。" else "它不会用工具，只能聊天。"
                     } catch (error: IOException) {
                         false to error.readable()
                     }
@@ -430,11 +477,11 @@ internal fun SentPage(model: AppModel, onBack: () -> Unit) {
     PageFrame("发送记录", onBack, action = { if (load.data?.isNotEmpty() == true) RoundButton(Glyph.Trash, "清空") { clearing = true } }) {
         loaded(load) { records ->
             if (records.isEmpty()) {
-                item { EmptyState("还没有发送过", "每次提问发了什么，都会记在这里，保留 30 天。") }
+                item { EmptyState("还没有发送过", "Norhaven 每次发了什么，都会记在这里，保留 30 天。聊天的不记。") }
                 return@loaded
             }
             block(14.dp) {
-                Group(note = "保存在你自己的服务器上，保留 30 天。") {
+                Group(note = "Norhaven 每次发了什么，保存在你自己的服务器上，保留 30 天。聊天的不记。") {
                     records.forEachIndexed { index, one ->
                         if (index > 0) Divider(14.dp)
                         CardRow(one.title, "${shortTime(one.at)}，${one.size} 字，发到 ${one.host}", onClick = { assistant.openRecord = one.id }) {
@@ -477,12 +524,12 @@ private fun LongText(title: String, text: String, icon: ImageVector) = Card(radi
 
 // ---------- 总结邮件 ----------
 
-/** 长邮件上面的“总结”；勾选了邮件正文才有。 */
+/** 长邮件上面的“总结”；打开了 AI 助手才有。 */
 @Composable
 internal fun SummaryCard(model: AppModel, id: Long, subject: String, text: String) {
     val assistant = model.assistant
     val done = assistant.summaries[id]
-    if (!assistant.readsMail || text.length < LONG_MAIL && done == null) return
+    if (!assistant.on || text.length < LONG_MAIL && done == null) return
     val work = rememberCoroutineScope()
     var busy by remember(id) { mutableStateOf(false) }
     var error by remember(id) { mutableStateOf<String?>(null) }
@@ -492,7 +539,7 @@ internal fun SummaryCard(model: AppModel, id: Long, subject: String, text: Strin
                 Glyph(Glyph.Spark, 15.dp, tint = palette.text3)
                 Label("总结", Type.section, color = palette.text3)
             }
-            SelectionContainer { Text(rich(done.answer), color = palette.text, style = Type.body) }
+            Markdown(done, { model.copy(it, "已复制") })
         } else SettingRow(if (busy) "正在总结" else "总结这封邮件", Glyph.Spark, note = error, noteColor = palette.danger, trailing = { if (busy) CircularProgressIndicator(Modifier.size(15.dp), palette.text3, 2.dp) }) {
             if (!busy) work.launch {
                 busy = true
@@ -504,3 +551,4 @@ internal fun SummaryCard(model: AppModel, id: Long, subject: String, text: Strin
 }
 
 private const val LONG_MAIL = 400
+private const val MAX_PROMPT = 20_000

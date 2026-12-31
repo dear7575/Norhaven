@@ -308,7 +308,11 @@ class DriveScreenTest(private val look: String) : ScreenCase(look) {
 
     // ---------- 分享 ----------
 
-    private fun give(to: ShareTo, shared: Shared) = rule.runOnIdle { model.shared = to to shared }
+    /** 界面更新了才算交给 App；只看内容、不看界面的等待不会让它更新。 */
+    private fun give(to: ShareTo, shared: Shared) {
+        rule.runOnIdle { model.shared = to to shared }
+        rule.waitForIdle()
+    }
 
     @Test
     fun `分享来的文件选好位置才上传`() {
