@@ -211,7 +211,7 @@ def test_source(source_id: str) -> dict[str, bool]:
 
     source = _find_source(source_id)
     try:
-        notice_service.receive(source, "测试通知", f"“{source['name']}”的通知会这样显示。", alert=False)
+        notice_service.receive(source, "测试通知", f"“{source['name']}”的通知会这样显示。", alert=False, urgent=True)
     except NoticeRateError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     return {"success": True}

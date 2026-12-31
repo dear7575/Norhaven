@@ -116,6 +116,8 @@ class NoticeService:
         self.recent: dict[str, deque[float]] = defaultdict(deque)
         self.executor: ThreadPoolExecutor | None = None
         self.stop_event = threading.Event()
+        # “夜里不响”填在这里：返回真时，除了离线都不响。
+        self.quiet: Callable[[], bool] = lambda: False
 
     def start(self) -> None:
         """允许转发到 Telegram。"""
@@ -133,9 +135,9 @@ class NoticeService:
 
     def receive(
         self, source: dict[str, Any], title: str, body: str = "", alert: bool | None = None, silent: bool = False,
-        page: dict[str, Any] | None = None, mail: dict[str, Any] | None = None, about: dict[str, Any] | None = None,
+        page: dict[str, Any] | None = None, mail: dict[str, Any] | None = None, about: dict[str, Any] | None = None, urgent: bool = False,
     ) -> dict[str, Any]:
-        """保存通知并提醒用户；[mail] 说明提醒的是哪封邮件，这种不显示在通知列表里；[about] 说明是哪个节点或网址。
+        """保存通知并提醒用户；[mail] 说明提醒的是哪封邮件，这种不显示在通知列表里；[about] 说明是哪个节点或网址；[urgent] 为节点离线，夜里也响。
 
         异常:
             ValueError: 没有内容。
@@ -155,6 +157,7 @@ class NoticeService:
         self._check_rate(source["id"])
         if alert is None:
             alert = looks_like_alert(title)
+        silent = silent or (not urgent and self.quiet())
         notice = self.repository.add_notice(source, _clip(title, TITLE_LIMIT), _clip(body, BODY_LIMIT), alert, silent, page, mail, about)
         logger.info("收到通知：id=%s source=%s alert=%s", notice["id"], source["id"], alert)
         self.events.broadcast("notice", {"type": "notice", "data": {"id": notice["id"]}})

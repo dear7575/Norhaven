@@ -252,6 +252,33 @@ TABLES = (
       UNIQUE (mail_id, sender)
     )
     """,
+    # 自动处理的规则。state 记着哪些已经满足、从什么时候开始、有没有触发过；为空表示还没有判断过。note 是自动停用的原因。
+    """
+    CREATE TABLE IF NOT EXISTS rules (
+      id TEXT PRIMARY KEY,
+      body TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      state TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL DEFAULT 0
+    )
+    """,
+    # state 为 asking（等用户点执行）、queued、running、confirm（脚本等用户确认）、done、failed、skipped、expired 或 gone（已经恢复，不用做了）。
+    """
+    CREATE TABLE IF NOT EXISTS rule_runs (
+      id TEXT PRIMARY KEY,
+      rule_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      object TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      state TEXT NOT NULL,
+      steps TEXT NOT NULL,
+      error TEXT NOT NULL DEFAULT '',
+      fail TEXT NOT NULL DEFAULT 'stop',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )
+    """,
 )
 # 后来增加的列，旧数据库启动时补上。
 ADDED_COLUMNS = {

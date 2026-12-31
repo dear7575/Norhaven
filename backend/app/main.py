@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import sys
 import time
@@ -25,6 +26,7 @@ from app.api.hub import router as hub_router
 from app.api.links import router as links_router
 from app.api.notices import is_inbound, router as notices_router, safe_path
 from app.api.push import router as push_router
+from app.api.rules import router as rules_router
 from app.api.system import router as system_router
 from app.api.phone import router as phone_router
 from app.api.telegram import router as telegram_router
@@ -42,6 +44,7 @@ from app.services.hub import hub_monitor
 from app.services.incidents import incident_service
 from app.services.mail_monitor import mail_monitor
 from app.services.notices import notice_service
+from app.services.rules import rule_service
 from app.services.sites import site_monitor
 from app.services.watchdog import watchdog
 from app.services.web_push import web_push_service
@@ -64,7 +67,9 @@ async def lifespan(_app: FastAPI):
         raise
     web_push_service.start()
     notice_service.start()
-    hub_monitor.steps = [docker_service.check, incident_service.refresh, watchdog.check_quiet, brief_service.run_due, backup_service.run_due]
+    hub_monitor.steps = [docker_service.check, incident_service.refresh, rule_service.check, watchdog.check_quiet, brief_service.run_due, backup_service.run_due]
+    notice_service.quiet = rule_service.is_quiet
+    rule_service.start(asyncio.get_running_loop())
     hub_monitor.start()
     site_monitor.start()
     incident_service.start()
@@ -76,6 +81,7 @@ async def lifespan(_app: FastAPI):
         incident_service.shutdown()
         site_monitor.shutdown()
         hub_monitor.shutdown()
+        rule_service.shutdown()
         notice_service.shutdown()
         web_push_service.shutdown()
 
@@ -99,6 +105,7 @@ def create_app() -> FastAPI:
     app.include_router(docker_router)
     app.include_router(phone_router)
     app.include_router(links_router)
+    app.include_router(rules_router)
     app.include_router(backup_router)
 
     @app.middleware("http")

@@ -618,6 +618,16 @@ class RenewletClient(Outside):
             })
         return shown
 
+    def upcoming(self) -> list[dict[str, Any]]:
+        """使用中的续费项目，和还有几天到期；买断的没有。"""
+
+        found = self._load()
+        today = self._today(found["settings"])
+        return [
+            {"id": str(item.get("id")), "name": str(item.get("name") or ""), "days": None if is_buyout(item) or not (due := parse_day(item.get("nextBillingDate"))) else (due - today).days}
+            for item in found["items"] if status_of(item, today) in {"active", "trial"}
+        ]
+
     @staticmethod
     def _reminder(item: dict[str, Any], today: date, default_days: int) -> dict[str, Any] | None:
         """按 Renewlet 里设置的提前天数提醒；-1 表示跟随总设置，-2 表示不提醒。"""

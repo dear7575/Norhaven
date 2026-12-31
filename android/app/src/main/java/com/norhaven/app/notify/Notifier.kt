@@ -281,6 +281,7 @@ object Notifier {
             )
             about?.type == About.SITE && notice.alert -> listOf("查看网址" to openPlace(context, notice, "sites", about.service, about.id), known)
             about?.type == About.DOCKER && notice.alert -> listOf("查看" to openPlace(context, notice, "docker", about.service, about.id), known)
+            about?.type == About.RULE && notice.alert -> listOf("去看看" to openPlace(context, notice, About.RULE, about.service, about.id), known)
             about?.type == About.BRIEF -> listOf(known, "打开总览" to openHome(context))
             else -> return null
         }

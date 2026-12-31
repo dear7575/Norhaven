@@ -303,8 +303,8 @@ class HubService:
             if other["id"] != service_id and other["kind"] in self.kinds and account_of(other) is not None
         ]
 
-    def send(self, service_id: str, method: str, segments: list[str], query: dict[str, str], body: Any, hosts: set[str]) -> dict[str, Any]:
-        """执行 App 发来的操作，修改操作留下记录。"""
+    def send(self, service_id: str, method: str, segments: list[str], query: dict[str, str], body: Any, hosts: set[str], automatic: bool = False) -> dict[str, Any]:
+        """执行 App 发来的操作，修改操作留下记录；[automatic] 表示是自动处理的规则做的，记录里会写明。"""
 
         service = self.repository.service(service_id)
         if not service or service["kind"] not in self.kinds:
@@ -314,6 +314,7 @@ class HubService:
         client = self.outside(service)
         rule = client.rule(method, segments)
         params = {key: value for key, value in query.items() if key in rule.query}
+        label = f"{rule.label}（自动）" if automatic else rule.label
 
         def work() -> Any:
             try:
@@ -331,12 +332,12 @@ class HubService:
                 target = client.guard(rule, segments, body, hosts)
                 result = client.send(rule, segments, params, body)
             except Exception as exc:
-                self.repository.add_action(service_id, rule.label, target, str(exc) or type(exc).__name__)
+                self.repository.add_action(service_id, label, target, str(exc) or type(exc).__name__)
                 raise
             finally:
                 self.statuses.pop(service_id, None)
                 self._drop(service_id)
-            self.repository.add_action(service_id, rule.label, target)
+            self.repository.add_action(service_id, label, target)
             for key in client.expected(rule, segments):
                 self.repository.add_alert(service_id, key)
             return self._after_mail(service, client, rule, segments, params, body, result)

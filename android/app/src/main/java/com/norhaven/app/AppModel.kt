@@ -72,7 +72,7 @@ import org.json.JSONObject
 
 /** 盖在模块上面的整页设置；[MAIN] 是 App 自己的设置，其他的从它、从模块自己的设置或从总览打开。 */
 enum class SettingsPage {
-    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, PHOTO, TILES, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
+    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, PHOTO, TILES, RULES, RULE, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
 
     /** 添加和管理模块，[MODULE] 是其中一个，[SERVICE] 和 [ACTIONS] 是某个服务的连接和操作记录，[ALERTS] 是 Komari 的告警规则。 */
     MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD, ALERTS,
@@ -163,6 +163,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val search = SearchModel(this, viewModelScope)
     val update = UpdateModel(this, viewModelScope)
     val alerts = AlertModel(this)
+    val rules = RuleModel(this)
     val links = LinkModel(this)
 
     /** 正在修改提醒方式的来源。 */
@@ -331,6 +332,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         shared = null
         storing = null
         alerts.clear()
+        rules.clear()
         links.clear()
         levelOf = null
         tab = Tab.HOME
@@ -687,6 +689,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (about.incident != null) return { hub.openIncident = about.incident }
             return hub.nodes.firstOrNull { it.serviceId == about.service && it.id == about.id }?.let { node -> { hub.openNode = node } }
         }
+        if (about.type == About.RULE) return { openRule(about.id) }
         if (about.type == About.SCRIPT) return hub.scripts.firstOrNull { it.id == about.id && it.menu }?.let { script -> { menu.open(script) } }
         val target = about.target ?: return null
         return hub.services.orEmpty().firstOrNull { it.id == about.service && it.enabled }?.let { service -> { enter(service, target) } }
@@ -737,6 +740,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         tab = Tab.TRANSFERS
     }
 
+    /** 打开自动处理里的一次运行。 */
+    fun openRule(run: String) {
+        closeLayers()
+        rules.openRun = run
+        openSettings(SettingsPage.RULES)
+    }
+
     /** 从桌面组件点“写邮件”，页面准备好后打开。 */
     var writing by mutableStateOf(false)
 
@@ -751,6 +761,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             closeLayers()
             return menu.open(script ?: NoticeSource(id, "script", mail, NoticeLevel.RING, telegram = false, nightMute = false, token = null, lastAt = null, menu = true))
         }
+        if (kind == About.RULE) return openRule(mail)
         val known = hub.services?.firstOrNull { it.id == id }
         if (hub.services != null && known?.enabled != true) return show("${if (kind == HubService.MAIL) "邮件" else if (kind == "mailpit") "这个 Mailpit" else known?.name ?: "这个模块"}已停用或移除")
         closeLayers()

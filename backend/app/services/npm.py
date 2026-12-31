@@ -317,6 +317,15 @@ class NpmClient(Outside):
             })
         return found
 
+    def certificates(self) -> list[dict[str, Any]]:
+        """可以在这里续期的证书，和还有几天到期。"""
+
+        now = datetime.now(timezone.utc)
+        return [
+            {"id": str(item["id"]), "name": title_of(item), "days": (expires - now).days if (expires := parse_time(item.get("expires_on"))) else None}
+            for item in self._call("GET", "nginx/certificates") if item.get("provider") == "letsencrypt"
+        ]
+
     @staticmethod
     def _cert_issue(item: dict[str, Any]) -> dict[str, Any] | None:
         expires = parse_time(item.get("expires_on"))

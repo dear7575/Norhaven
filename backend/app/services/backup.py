@@ -35,12 +35,12 @@ MAX_BYTES = 16 * 1024 * 1024
 PASSWORD_KEY, DAV_KEY, AUTO_KEY, STATE_KEY = "backup.password", "backup.dav", "backup.auto", "backup.state"
 # 备份里包含的表和加密保存的列。通知、操作记录、登录过的手机不在里面：恢复旧备份不能让退出过的手机重新可用。
 TABLES: dict[str, tuple[str, ...]] = {
-    "hub_services": ("secret",), "notice_sources": ("token",), "alert_rules": (), "hub_links": (), "watchers": (), "sites": (), "docker_hosts": (), "mail_saves": (),
+    "hub_services": ("secret",), "notice_sources": ("token",), "alert_rules": (), "hub_links": (), "watchers": (), "sites": (), "docker_hosts": (), "mail_saves": (), "rules": (),
 }
 # 恢复后从头开始记录的内容。
 FRESH = {"hub_services": ("seen",), "sites": ("state", "since", "last_at", "last_ms", "error", "cert_until"), "alert_rules": ("paused",), "watchers": ("quiet", "testing", "last_at"),
-         "docker_hosts": ("last_at", "reported", "down")}
-CLEARED = ("hub_alerts", "hub_watch", "alert_states", "site_hours", "site_breaks", "docker_containers", "docker_hours", "docker_tasks", "incidents", "incident_items")
+         "docker_hosts": ("last_at", "reported", "down"), "rules": ("state", "note")}
+CLEARED = ("hub_alerts", "hub_watch", "alert_states", "site_hours", "site_breaks", "docker_containers", "docker_hours", "docker_tasks", "incidents", "incident_items", "rule_runs")
 # 推送密钥跟着服务器走；进度和上次的结果也不恢复。
 SKIPPED_SETTINGS = {"push.vapidPrivateKey", STATE_KEY, "brief.state"}
 # 正在用来恢复的 WebDAV 和密码，比备份里的更新。
