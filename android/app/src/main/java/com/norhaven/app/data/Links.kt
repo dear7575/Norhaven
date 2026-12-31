@@ -2,10 +2,10 @@ package com.norhaven.app.data
 
 import org.json.JSONObject
 
-/** 可以和节点关联的一项：续费项目、反向代理的站点或脚本。 */
+/** 可以和节点关联的一项：续费项目、反向代理的站点、监测的网址、装了容器小程序的机器或脚本。 */
 data class LinkItem(
     val id: String,
-    /** renew、site 或 script。 */
+    /** renew、site、watch、docker 或 script。 */
     val kind: String,
     /** 在它所在的模块里打开时用。 */
     val target: String,
@@ -19,6 +19,8 @@ data class LinkItem(
     val node: String,
     /** 猜出来的节点和依据，要用户确认。 */
     val suggested: String, val reason: String,
+    /** 站点转发到哪个端口。 */
+    val port: String = "",
 )
 
 /** 反向代理装在哪台服务器上。 */
@@ -32,7 +34,7 @@ private fun JSONObject.toLinks() = Links(
     objects("objects").map {
         LinkItem(
             it.getString("id"), it.getString("kind"), it.text("target").orEmpty(), it.text("name").orEmpty(), it.text("note").orEmpty(), it.text("value").orEmpty(), it.text("state") ?: "ok",
-            it.text("service").orEmpty(), it.text("serviceKind").orEmpty(), it.optBoolean("local"), it.text("node").orEmpty(), it.text("suggested").orEmpty(), it.text("reason").orEmpty(),
+            it.text("service").orEmpty(), it.text("serviceKind").orEmpty(), it.optBoolean("local"), it.text("node").orEmpty(), it.text("suggested").orEmpty(), it.text("reason").orEmpty(), it.text("port").orEmpty(),
         )
     },
     objects("homes").map { ProxyHome(it.getString("service"), it.text("name").orEmpty(), it.text("node").orEmpty()) },

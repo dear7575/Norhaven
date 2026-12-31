@@ -47,6 +47,10 @@ class LinkModel(private val app: AppModel) {
         if (item.kind == "script") return app.hub.scripts.firstOrNull { it.id == item.target }?.let(app.menu::open) ?: app.show("这个脚本已停用或移除")
         val service = app.hub.services.orEmpty().firstOrNull { it.id == item.service } ?: return
         app.hub.openNode = null
-        app.enter(service, if (item.kind == "renew") "item/${item.target}" else item.target)
+        app.enter(service, when (item.kind) {
+            "renew" -> "item/${item.target}"
+            "docker" -> "hosts/${item.target}"
+            else -> item.target
+        })
     }
 }

@@ -220,9 +220,9 @@ private val ADDABLE = SERVICES.map { (kind, look) -> Addable(kind, look.label, l
     Addable(Module.SCRIPT, "脚本", "接收通知，点菜单让脚本干活", Glyph.Code, Hue.GRAY)
 
 /** 只有一份，加过就不能再加的。 */
-private val SINGLE = setOf(HubService.MAIL, "sites")
+private val SINGLE = setOf(HubService.MAIL, "sites", "docker")
 
-private const val ONE_MAIL = "除了邮件和网址监测，同一种可以加多个。"
+private const val ONE_MAIL = "除了邮件、容器和网址监测，同一种可以加多个。"
 
 @Composable
 fun AddModulePage(model: AppModel, onBack: () -> Unit) {
@@ -233,8 +233,8 @@ fun AddModulePage(model: AppModel, onBack: () -> Unit) {
     fun add(kind: String) = when (kind) {
         Module.SCRIPT -> naming = true
         // 不用填地址和密码，直接添加。
-        "sites" -> {
-            work.launch { model.hub.login(null, LoginForm("sites", "网址监测", "")) {}?.let(model::show) }
+        "sites", "docker" -> {
+            work.launch { model.hub.login(null, LoginForm(kind, SERVICES.getValue(kind).label, "")) {}?.let(model::show) }
             Unit
         }
         else -> model.editService(HubModel.NEW, kind)

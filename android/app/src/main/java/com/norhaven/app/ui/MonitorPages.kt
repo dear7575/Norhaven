@@ -206,11 +206,19 @@ private fun SpeedCard(detail: MonitorDetail) = Group("近 24 小时响应时间"
     val colors = palette
     val peak = known.max().coerceAtLeast(1)
     Label("平均 ${known.average().toInt()} ms，最慢 $peak ms", Type.facts.digits, color = colors.text2)
-    Canvas(Modifier.fillMaxWidth().padding(top = 10.dp).height(64.dp).semantics { contentDescription = "近 24 小时响应时间，平均 ${known.average().toInt()} 毫秒" }) {
-        val cell = size.width / detail.speeds.size
+    HourBars(detail.speeds.map { it?.toDouble() }, "近 24 小时响应时间，平均 ${known.average().toInt()} 毫秒")
+}
+
+/** 近 24 小时，每小时一根；没有数据的只留一条底线。 */
+@Composable
+fun HourBars(values: List<Double?>, label: String) {
+    val colors = palette
+    val peak = values.filterNotNull().maxOrNull()?.takeIf { it > 0 } ?: 1.0
+    Canvas(Modifier.fillMaxWidth().padding(top = 10.dp).height(64.dp).semantics { contentDescription = label }) {
+        val cell = size.width / values.size
         val bar = (cell - 3.dp.toPx()).coerceAtLeast(1f)
-        detail.speeds.forEachIndexed { index, value ->
-            val tall = if (value == null) 2.dp.toPx() else (size.height * value / peak).coerceAtLeast(3.dp.toPx())
+        values.forEachIndexed { index, value ->
+            val tall = if (value == null) 2.dp.toPx() else (size.height * value / peak).toFloat().coerceAtLeast(3.dp.toPx())
             drawRoundRect(if (value == null) colors.track else colors.switchOn, Offset(cell * index + (cell - bar) / 2, size.height - tall), Size(bar, tall), CornerRadius(minOf(bar / 2, 3.dp.toPx())))
         }
     }

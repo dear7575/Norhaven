@@ -236,6 +236,9 @@ fun NodePage(model: AppModel, node: Node, onBack: () -> Unit) {
                 }
             }
         }
+        model.hub.incidents.firstOrNull { it.node == node.key }?.let { incident ->
+            block(12.dp) { Card { SettingRow("看这次离线的经过", Glyph.History, note = "受影响的网址、脚本和容器", go = Go.NEXT) { model.hub.openIncident = incident.id } } }
+        }
         block(12.dp) { Segments(listOf("1" to "1 小时", "24" to "24 小时", "168" to "7 天"), "$hours") { hours = it.toInt() } }
         block(12.dp) { Card(padding = PaddingValues(14.dp)) { MetricChart(node, metric, history, hours, error) { tries++ } } }
         block(12.dp) {

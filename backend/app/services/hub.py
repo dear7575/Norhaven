@@ -634,7 +634,7 @@ class HubMonitor:
             try:
                 key, title, body = f"script/{source_id}", f"{source['name']} 连不上", "脚本已停止响应，它的提醒可能也发不出来。"
                 if misses == self.MENU_MISSES:
-                    if not self.hold("script", key, source["name"], title, body, None):
+                    if not self.hold("script", key, source["name"], title, body, {"type": "script", "service": "", "id": source_id, "name": source["name"]}):
                         self.notices.receive(source, title, body, alert=True)
                 elif not misses and before >= self.MENU_MISSES and not self.over("script", key):
                     self.notices.receive(source, f"{source['name']} 已恢复连接", "", alert=False)

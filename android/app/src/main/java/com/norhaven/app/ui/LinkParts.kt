@@ -19,11 +19,13 @@ import com.norhaven.app.data.Node
 import com.norhaven.app.data.spaced
 import kotlinx.coroutines.launch
 
-private val LINK_KINDS = listOf("renew" to "续费", "site" to "站点", "script" to "脚本")
+private val LINK_KINDS = listOf("renew" to "续费", "site" to "站点", "watch" to "监测的网址", "docker" to "容器", "script" to "脚本")
 
 private fun linkIcon(item: LinkItem) = when (item.kind) {
     "renew" -> Glyph.Pay
     "site" -> Glyph.Globe
+    "watch" -> Glyph.Pulse
+    "docker" -> Glyph.Box
     else -> Glyph.Code
 }
 

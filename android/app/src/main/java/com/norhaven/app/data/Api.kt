@@ -129,7 +129,8 @@ class Api(private val session: Session, private val kept: Kept? = null) {
 
     /** 接入的服务和它们的节点。 */
     suspend fun hubOverview(): Overview = call("GET", "/api/hub/overview") { body ->
-        Overview(body.getJSONArray("items").mapObjects { it.toHubService() }, body.optBoolean("encryption"), body.objects("alerts").mapNotNull { it.toFiring() })
+        Overview(body.getJSONArray("items").mapObjects { it.toHubService() }, body.optBoolean("encryption"), body.objects("alerts").mapNotNull { it.toFiring() },
+            body.objects("incidents").map { OpenIncident(it.getLong("id"), "${it.text("service")}/${it.text("node")}") })
     }
 
     /** 用账号或密钥登录服务；[id] 不为空时重新登录已有的服务。 */

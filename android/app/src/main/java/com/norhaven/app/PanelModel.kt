@@ -31,6 +31,7 @@ class PanelModel(private val model: AppModel) {
     val komari = KomariModel(this)
     val mailpit = MailpitModel(model, this)
     val monitor = MonitorModel(this)
+    val docker = DockerModel(model, this)
 
     fun open(target: HubService, issue: String = "") {
         if (service?.id != target.id) clear()
@@ -79,6 +80,7 @@ class PanelModel(private val model: AppModel) {
         komari.clear()
         mailpit.clear()
         monitor.clear()
+        docker.clear()
     }
 
     fun reload() {
@@ -113,6 +115,6 @@ class PanelModel(private val model: AppModel) {
 
     companion object {
         /** 每个都单独作为一个模块的服务；几个 Komari 合成一个，不在这里。 */
-        val KINDS = setOf("npm", "substore", "renewlet", "mailpit", "sites")
+        val KINDS = setOf("npm", "substore", "renewlet", "mailpit", "sites", "docker")
     }
 }

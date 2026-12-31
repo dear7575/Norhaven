@@ -49,6 +49,7 @@ fun ModuleHead(model: AppModel, module: Module) = Card {
         source != null && !source.menu -> (source.lastAt?.let { "上次通知 ${shortTime(it)}" } ?: "还没有收到通知") to palette.text3
         source != null && !source.online -> "脚本没有连上" to palette.danger
         service?.kind == "sites" -> "正在监测" to palette.good
+        service?.kind == "docker" -> service.summary.ifEmpty { "已添加" } to palette.good
         else -> "已连接" to palette.good
     }
     Row(Modifier.padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -76,11 +77,11 @@ private fun InAppGroup(model: AppModel, module: Module, more: @Composable () -> 
 }
 
 @Composable
-private fun LinkGroup(model: AppModel, service: HubService) = Group(if (service.kind == "sites") "其他" else "连接") {
-    if (service.kind == "sites") {
+private fun LinkGroup(model: AppModel, service: HubService) = Group(if (service.plain) "其他" else "连接") {
+    if (service.plain) {
         var naming by remember { mutableStateOf(false) }
         SettingRow("名称", Glyph.Edit, value = service.name, go = Go.NEXT) { naming = true }
-        if (naming) NameSheet("改名称", service.name, "保存", { naming = false }, "例如 我的网站") { model.hub.rename(service, it) }
+        if (naming) NameSheet("改名称", service.name, "保存", { naming = false }, "例如 ${service.look.label}") { model.hub.rename(service, it) }
     } else SettingRow("名称、地址和密码", Glyph.Edit, go = Go.NEXT) { model.editService(service.id) }
     // 内网地址手机上打不开。
     if (service.isMail && service.baseUrl.startsWith("https://")) {
@@ -108,7 +109,7 @@ private fun RemoveButton(module: Module, note: String, onRemove: suspend () -> S
 
 /** 服务共用的几组：在 App 里、连接和移除。 */
 private val HubService.removeNote
-    get() = if (isMail) "移除只会删掉这里的登录信息，ClawEmail 和里面的邮件不受影响。" else if (kind == "mailpit") "只是从 App 里移除并删掉登录信息，Mailpit 和里面的邮件不受影响。" else if (kind == "sites") "添加的网址和检查记录会一起删除，不能恢复。已收到的通知会保留。" else "只是从 App 里移除并删掉登录信息，不影响 ${look.label} 本身。已收到的通知会保留。"
+    get() = if (isMail) "移除只会删掉这里的登录信息，ClawEmail 和里面的邮件不受影响。" else if (kind == "mailpit") "只是从 App 里移除并删掉登录信息，Mailpit 和里面的邮件不受影响。" else if (kind == "docker") "各台机器上的容器不受影响，装在上面的小程序会自己卸载。已收到的通知会保留。" else if (kind == "sites") "添加的网址和检查记录会一起删除，不能恢复。已收到的通知会保留。" else "只是从 App 里移除并删掉登录信息，不影响 ${look.label} 本身。已收到的通知会保留。"
 
 fun LazyListScope.serviceGroups(model: AppModel, module: Module, more: @Composable () -> Unit = {}) {
     val service = module.service ?: return

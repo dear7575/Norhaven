@@ -123,16 +123,27 @@ data class Notice(
     val actions get() = buttons.ifEmpty { page?.buttons.orEmpty().flatten().filter { it.data != null }.take(2).map { it.text } }
 }
 
-/** 通知说的对象；[type] 是 node、site 或 brief。 */
-data class About(val type: String, val service: String, val id: String, val name: String) {
+/** 通知说的对象；[type] 是 node、site、docker 或 brief。[incident] 是一次离线的编号，跟着它出问题的都在里面。 */
+data class About(val type: String, val service: String, val id: String, val name: String, val incident: Long? = null) {
+    /** 在它所在的模块里是哪一页；节点和简报没有。 */
+    val target
+        get() = when (type) {
+            SITE -> "sites/$id"
+            // 编号是“机器/容器”，说的是机器时只有前一半。
+            DOCKER -> "hosts/" + id.replaceFirst("/", "/containers/")
+            else -> null
+        }
+
     companion object {
         const val NODE = "node"
         const val SITE = "site"
+        const val DOCKER = "docker"
+        const val SCRIPT = "script"
         const val BRIEF = "brief"
     }
 }
 
-fun JSONObject.toAbout() = About(text("type").orEmpty(), text("service").orEmpty(), text("id").orEmpty(), text("name").orEmpty())
+fun JSONObject.toAbout() = About(text("type").orEmpty(), text("service").orEmpty(), text("id").orEmpty(), text("name").orEmpty(), optLong("incident").takeIf { it > 0 })
 
 /** [id] 为空表示一次到了好几封。 */
 data class NoticeMail(val id: String, val serviceId: String, val code: String?)

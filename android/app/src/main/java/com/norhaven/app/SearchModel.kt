@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.norhaven.app.data.Api
+import com.norhaven.app.data.Box
 import com.norhaven.app.data.Cert
 import com.norhaven.app.data.HubService
 import com.norhaven.app.data.MailApi
@@ -18,6 +19,7 @@ import com.norhaven.app.data.StoreItem
 import com.norhaven.app.data.StoreKind
 import com.norhaven.app.data.objects
 import com.norhaven.app.data.parsing
+import com.norhaven.app.data.toDockerHome
 import com.norhaven.app.data.toMonitorHome
 import com.norhaven.app.data.toPitMail
 import java.io.IOException
@@ -37,6 +39,7 @@ sealed interface Hit {
     /** 名称对得上的模块或脚本。 */
     class Entrance(val module: Module) : Hit
     class Watched(val service: HubService, val site: Monitored) : Hit
+    class Contained(val service: HubService, val box: Box) : Hit
 
     /** 一封邮件；[service] 是它所在的邮件或 Mailpit。 */
     class Letter(val service: HubService, val id: String, val sender: String, val subject: String, val at: Instant?, val unread: Boolean, val code: String?) : Hit
@@ -139,6 +142,7 @@ class SearchModel(private val model: AppModel, private val scope: CoroutineScope
             }
             "substore" -> StoreKind.entries.map { kind -> async { BoardModel.rows(kind.path, get).map { StoreItem(kind, it) } } }.awaitAll().flatten().map { Hit.Stored(service, it) to it::matches }
             "renewlet" -> RenewletHome(get("home") as? JSONObject ?: JSONObject()).let { home -> home.items.map { Hit.Bill(service, home, it) to it::matches } }
+            "docker" -> (get("containers") as? JSONObject ?: JSONObject()).toDockerHome().boxes.map { Hit.Contained(service, it) to it::matches }
             "sites" -> (get("sites") as? JSONObject ?: JSONObject()).toMonitorHome().items.map { Hit.Watched(service, it) to it::matches }
             else -> emptyList()
         }

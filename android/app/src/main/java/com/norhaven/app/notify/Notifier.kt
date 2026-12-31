@@ -18,6 +18,7 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.norhaven.app.MainActivity
+import com.norhaven.app.Module
 import com.norhaven.app.AppIcon
 import com.norhaven.app.R
 import com.norhaven.app.data.About
@@ -221,8 +222,12 @@ object Notifier {
         val about = notice.about
         val buttons = when {
             notice.actions.isNotEmpty() -> notice.actions.mapIndexed { index, text -> splitMark(text).second.ifEmpty { text } to press(context, notice, index, text) }.let { if (it.size > 1) it else it + known }
-            about?.type == About.NODE && notice.alert -> listOf("1 小时内别提醒" to NoticeReceiver.mute(context, notice, about), known)
+            about?.type == About.NODE && notice.alert -> listOf(
+                "1 小时内别提醒" to NoticeReceiver.mute(context, notice, about),
+                if (about.incident == null) known else "查看" to openPlace(context, notice, Module.INCIDENT, about.service, "${about.incident}"),
+            )
             about?.type == About.SITE && notice.alert -> listOf("查看网址" to openPlace(context, notice, "sites", about.service, about.id), known)
+            about?.type == About.DOCKER && notice.alert -> listOf("查看" to openPlace(context, notice, "docker", about.service, about.id), known)
             about?.type == About.BRIEF -> listOf(known, "打开总览" to openHome(context))
             else -> return null
         }

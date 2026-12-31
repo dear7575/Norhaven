@@ -407,6 +407,20 @@ private fun ServiceCard(model: AppModel, card: BoardCard, module: Module) = InCa
                 MonitorLine(site) { model.enter(service, "sites/${site.id}") }
             }
         }
+        is CardFacts.Boxes -> {
+            val home = facts.home
+            val broken = home.broken
+            card.Head(if (home.hosts.isEmpty()) "还没有机器" else if (broken.isNotEmpty()) "${broken.size} 个有问题" else if (home.updates.isNotEmpty()) "${home.updates.size} 个可更新" else "都正常", if (broken.isNotEmpty()) palette.danger else palette.text3, open)
+            if (home.hosts.isNotEmpty()) DockerFigures(home, 2.dp)
+            broken.take(card.count).forEach { box ->
+                Divider(14.dp)
+                BrokenRow(box, { model.enter(service, "hosts/${box.key}") }) { model.enter(service, "logs/${box.key}") }
+            }
+            home.updates.filter { it !in broken }.take((card.count - broken.size).coerceAtLeast(0)).forEach { box ->
+                Divider(14.dp)
+                CardRow(box.name, "有新镜像，${box.hostName}", { BoxTile(box) }, onClick = { model.enter(service, "hosts/${box.key}") }) { Label("可更新", Type.value, color = palette.control) }
+            }
+        }
         is CardFacts.Renewals -> {
             val home = facts.home
             card.Head(dueText(home)?.let { "30 天内$it" } ?: "30 天内没有要付的", onClick = open)

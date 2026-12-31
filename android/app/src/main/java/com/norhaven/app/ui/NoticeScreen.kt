@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.norhaven.app.AppModel
 import com.norhaven.app.HubModel
 import com.norhaven.app.SettingsPage
+import com.norhaven.app.data.About
 import com.norhaven.app.data.Notice
 import com.norhaven.app.data.NoticeLevel
 import com.norhaven.app.data.NoticeSource
@@ -94,6 +95,17 @@ fun NoticeSheet(model: AppModel, notice: Notice, onDismiss: () -> Unit) = Sheet(
         NoticeActions(model, layout) { button ->
             onDismiss()
             model.menu.open(notice, button)
+        }
+    }
+    notice.about?.let(model::opener)?.let { open ->
+        AppButton(when (notice.about.type) {
+            About.NODE -> if (notice.about.incident != null) "看经过" else "看节点"
+            About.SITE -> "看网址"
+            About.SCRIPT -> "打开菜单"
+            else -> if ('/' in notice.about.id) "看容器" else "看机器"
+        }, Modifier.fillMaxWidth(), ButtonKind.SOLID) {
+            onDismiss()
+            open()
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
