@@ -32,12 +32,12 @@ private fun Instant.clock() = atZone(ZoneId.systemDefault()).format(clock)
 private val KINDS = listOf(Triple("site", "个网址", "打不开"), Triple("script", "个脚本", "没有连上"), Triple("docker", "台机器的容器", "连不上"))
 
 /** 机器和节点常常同名，写明是上面的容器。 */
-private val Affected.title get() = if (kind == "docker") "$name 的容器" else name
+internal val Affected.title get() = if (kind == "docker") "$name 的容器" else name
 
 private fun verb(item: Affected) = KINDS.firstOrNull { it.first == item.kind }?.third ?: "出了问题"
 
 /** “3 个网址、1 个脚本”。 */
-private fun countText(items: List<Affected>) = KINDS.mapNotNull { (kind, unit, _) -> items.count { it.kind == kind }.takeIf { it > 0 }?.let { "$it $unit" } }.joinToString("、")
+internal fun countText(items: List<Affected>) = KINDS.mapNotNull { (kind, unit, _) -> items.count { it.kind == kind }.takeIf { it > 0 }?.let { "$it $unit" } }.joinToString("、")
 
 /** 一次离线的经过：受影响的有哪些、什么时候通知的、恢复了没有。 */
 @Composable

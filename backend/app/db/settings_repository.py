@@ -10,7 +10,7 @@ from app.core.config import get_settings
 from app.core.credentials import decrypt_credential, encrypt_credential
 
 
-SENSITIVE_SETTING_KEYS = frozenset({"push.vapidPrivateKey", "telegram.botToken", "backup.password", "backup.dav"})
+SENSITIVE_SETTING_KEYS = frozenset({"push.vapidPrivateKey", "telegram.botToken", "backup.password", "backup.dav", "assistant.key"})
 
 
 def _sqlite_path(database_url: str) -> Path | None:

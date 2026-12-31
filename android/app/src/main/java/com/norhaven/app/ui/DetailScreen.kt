@@ -71,6 +71,7 @@ fun DetailScreen(model: AppModel, state: DetailState, onDelete: (Mail) -> Unit) 
                         }
                         when {
                             detail != null -> {
+                                SummaryCard(model, state.id, mail?.subject.orEmpty(), remember(detail) { detail.text.ifBlank { htmlToText(detail.html.orEmpty()) } })
                                 MailBody(state.id, detail.html, detail.text)
                                 detail.attachments.forEach { AttachmentRow(it) { model.mail.download(state.id, it) } }
                                 if (detail.attachments.isNotEmpty() && DriveModel.of(model).isNotEmpty()) model.mail.service?.let { service ->

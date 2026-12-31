@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -77,6 +78,8 @@ class MainActivity : ComponentActivity() {
                 val style = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
                 enableEdgeToEdge(style, style)
             }
+            // 大屏横着看；转动时页面会重建，所以按状态设置，不在离开页面时恢复。
+            LaunchedEffect(model.wall) { requestedOrientation = if (model.wall) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
             LaunchedEffect(model.session != null) { if (model.session != null) requestNotifications() }
             LaunchedEffect(model.session != null, model.icon, model.shortcuts) { if (model.session != null) Shortcut.publish(this@MainActivity, model.icon, model.shortcuts) else Shortcut.clear(this@MainActivity) }
             // 开了指纹解锁时，解锁后再执行。
@@ -160,7 +163,10 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra(EXTRA_TRANSFERS)) model.openTransfers()
         intent.getStringExtra(EXTRA_SERVICE)?.let { model.openMail(intent.getStringExtra(EXTRA_KIND).orEmpty(), it, intent.getStringExtra(EXTRA_MAIL).orEmpty()) }
         Shortcut.of(intent)?.let { shortcut = it }
-        Shared.given(intent)?.let { model.shared = it }
+        Shared.given(intent)?.let {
+            model.wall = false
+            model.shared = it
+        }
     }
 
     private fun refreshSystem() {

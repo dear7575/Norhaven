@@ -91,7 +91,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         assertEquals(8, model.hub.shownNodes.size)
         filter("CPU 占用")
         assertEquals("离线的始终在最前", listOf("东京 02", "伦敦 01", "香港 01"), model.hub.shownNodes.map { it.name }.take(3))
-        assertEquals("没登录管理时只有节点和设置", listOf(Tab.KOMARI, Tab.KOMARI_SET), model.dockTabs)
+        assertEquals("没登录管理时没有监测", listOf(Tab.KOMARI, Tab.MAP, Tab.KOMARI_SET), model.dockTabs)
         filter("落地")
         waitFor("4 / 4 在线")
         find("洛杉矶 01")

@@ -109,7 +109,7 @@ class KomariScreenTest(theme: String) : ScreenCase(theme) {
         dock(Tab.KOMARI)
         waitFor("Komari 需要重新登录")
         shot("km-lost")
-        assertEquals("没登录时也能打开设置", listOf(Tab.KOMARI, Tab.KOMARI_SET), model.dockTabs)
+        assertEquals("没登录时也能打开设置", listOf(Tab.KOMARI, Tab.MAP, Tab.KOMARI_SET), model.dockTabs)
         assertTrue("失效后不能新增", rule.onAllNodesWithContentDescription("新增节点").fetchSemanticsNodes().isEmpty())
         tap("Komari 需要重新登录")
         waitUntil { model.settings == SettingsPage.SERVICE }

@@ -106,7 +106,7 @@ val Tab.icon
         Tab.DUCK -> Glyph.Shield
         Tab.BOXES, Tab.PIT_ADDRESSES -> Glyph.At
         Tab.KOMARI -> Glyph.Server
-        Tab.SITES -> Glyph.Globe
+        Tab.SITES, Tab.MAP -> Glyph.Globe
         Tab.CERTS -> Glyph.Lock
         Tab.ACCESS -> Glyph.Shield
         Tab.SUBS -> Glyph.Feed

@@ -139,13 +139,14 @@ fun AppScreen(
                 when {
                     model.session == null -> LoginScreen(model)
                     model.locked -> LockScreen(onUnlock)
+                    model.wall -> WallScreen(model)
                     else -> kept.SaveableStateProvider(KEPT) {
                         Main(model, system, lists) {
                             SettingsScreen(model, system, theme, onTheme, onFingerprint, onIcon, onAllowNotifications, onAllowBackground, onAllowIsland)
                         }
                     }
                 }
-                if (model.session != null && !model.locked) UndoBar(model.undo, if (model.dockTabs.size > 1 || model.mail.detail != null) 68.dp else 6.dp, model::cancelUndo)
+                if (model.session != null && !model.locked && !model.wall) UndoBar(model.undo, if (model.dockTabs.size > 1 || model.mail.detail != null) 68.dp else 6.dp, model::cancelUndo)
                 Toast(model.toast)
             }
         }
@@ -205,7 +206,7 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
     }
     LaunchedEffect(tab == Tab.HOME) { if (tab == Tab.HOME) model.board.load() }
     // 看节点时跟着实时变化，其他页面隔久一些。
-    val watching = tab == Tab.KOMARI || hub.openNode != null
+    val watching = tab == Tab.KOMARI || tab == Tab.MAP || hub.openNode != null
     Repeat(watching, model.nodeSeconds, everyMs = if (watching) model.nodeSeconds * 1_000L else 30_000) { hub.loadServices() }
     LaunchedEffect(tab) {
         if (tab == Tab.NOTICES && !hub.notices.loaded && !hub.notices.loading) hub.loadNotices(reset = true)
@@ -306,6 +307,7 @@ private fun Main(model: AppModel, system: SystemState, lists: Map<Tab, LazyListS
                     Tab.DUCK -> DuckScreen(model, list, top)
                     Tab.BOXES -> MailboxScreen(model, list, top)
                     Tab.KOMARI -> KomariScreen(model, list, top)
+                    Tab.MAP -> MapScreen(model, list, top)
                     Tab.MAIL_SET -> MailSettings(Root(model, list, top))
                     else -> PanelRoot(Root(model, list, top), page)
                 }
@@ -411,7 +413,7 @@ private fun createAction(model: AppModel, tab: Tab, open: (Creating) -> Unit): P
         Tab.INBOX -> sheet("写邮件", Creating.MAIL)
         Tab.DUCK -> sheet("生成 Duck 地址", Creating.DUCK)
         Tab.BOXES -> sheet("新建邮箱", Creating.MAILBOX)
-        Tab.KOMARI -> if (model.hub.admins.isNotEmpty()) sheet("新增节点", Creating.NODE) else null
+        Tab.KOMARI, Tab.MAP -> if (model.hub.admins.isNotEmpty()) sheet("新增节点", Creating.NODE) else null
         Tab.PINGS -> page("新增监测", "task", "new")
         Tab.SITES -> sheet("新增站点", Creating.SITE)
         Tab.CERTS -> page("新增证书", "new-certificate")
@@ -485,6 +487,7 @@ private fun TopBar(model: AppModel, system: SystemState, onSwitch: () -> Unit, o
             Tab.CONTAINERS -> model.panel.docker.home?.boxes.orEmpty().size > 1
             else -> false
         }
+        if (tab == Tab.HOME && model.assistant.on) RoundButton(Glyph.Spark, "AI 助手") { model.openSettings(SettingsPage.CHAT) }
         if (search) RoundButton(Glyph.Search, "搜索", onClick = onSearch)
         if (tab == Tab.INBOX) RoundButton(Glyph.More, "更多操作", onClick = onMore)
         if (tab == Tab.PINGS && model.panel.komari.tasks.orEmpty().size > 1) RoundButton(Glyph.Tune, "调整顺序") { model.panel.go("sort", "tasks") }
