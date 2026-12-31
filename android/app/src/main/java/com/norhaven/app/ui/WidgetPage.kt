@@ -206,7 +206,7 @@ private fun SkinGroup(skin: Skin, onPhoto: (Uri) -> Unit, onFrame: (Skin) -> Uni
     val shades = shown.shades.map { (shade, label) -> shade.name to label }
     val words = skin.back == Skin.Back.NONE || skin.pictured
     ChooseRow(if (words) "文字颜色" else "颜色", shades, skin.shade.name.takeIf { now -> shades.any { it.first == now } } ?: shades.first().first, Glyph.Moon) { onChange(skin.copy(shade = Skin.Shade.valueOf(it))) }
-    if (skin.back == Skin.Back.GLASS) {
+    if (skin.glassy) {
         Divider(48.dp)
         SlideRow("透明程度", clear, Skin.CLEAR, Glyph.Layers, "太透明时，字可能看不清".takeIf { shown.thin }, { clear = it }) { onChange(skin.copy(clear = clear)) }
     }

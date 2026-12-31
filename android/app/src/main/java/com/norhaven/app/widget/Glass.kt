@@ -25,38 +25,50 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** 玻璃的亮边、流光和折射。安卓不让组件读到后面的壁纸，所以只有自己的图片能在边上弯过去。 */
+/** 玻璃的边和折射。安卓不让组件读到后面的壁纸，所以只有自己的图片能在边上弯过去。 */
 object Glass {
     /** 边上这么宽的一圈有折射，最边上的往里偏 [BEND]，单位是 dp。 */
     private const val BAND = 20f
     private const val BEND = 30f
-    private const val GLOW = 13f
+    private const val GLOW = 8f
+    private const val FLOW_GLOW = 14f
+
+    /** 边上那条线的宽度，单位 dp。 */
+    private const val LINE = 1f
+    private const val FLOW_LINE = 1.6f
     private const val SHADOW = 0xFF0A1022.toInt()
 
     /** 光从左上方照过来。 */
     private const val LIGHT_X = 0.55f
     private const val LIGHT_Y = 0.83f
 
-    /** 叠在半透明底色上的亮边、高光和内侧阴影，中间是空的。 */
-    fun edge(width: Int, height: Int, radius: Float, density: Float): Bitmap {
+    /** 叠在半透明底色上的边，中间是空的：玻璃是一条白色细边，[flow] 是流光的彩色边。 */
+    fun edge(width: Int, height: Int, radius: Float, density: Float, flow: Boolean): Bitmap {
         val pixels = IntArray(width * height)
-        // 上半边淡淡的反光。
-        for (y in 0 until height) for (x in 0 until width) {
-            val shine = 0.12f * (1 - (x * 0.35f + y) / (height * 0.8f)).coerceIn(0f, 1f)
-            pixels[y * width + x] = ColorUtils.setAlphaComponent(Color.WHITE, (255 * shine).roundToInt())
-        }
-        ring(width, height, radius, GLOW * density) { at, _, _, d, nx, ny ->
+        val glow = min((if (flow) FLOW_GLOW else GLOW) * density, min(width, height) / 2f)
+        ring(width, height, radius, glow) { at, x, y, d, nx, ny ->
+            val near = (1 - d / glow).coerceIn(0f, 1f)
             val away = nx * LIGHT_X + ny * LIGHT_Y
-            val near = 1 - d / (GLOW * density)
-            var color = pixels[at]
-            color = over(SHADOW, 0.20f * near * near * away.coerceAtLeast(0f), color)
-            color = over(Color.WHITE, 0.36f * near.pow(2.4f) * (0.4f + 0.6f * (-away).coerceAtLeast(0f)), color)
-            pixels[at] = trim(over(Color.WHITE, 0.95f * rim(d, away, density), color), d)
+            val lit = if (flow) {
+                val hue = hue(x, y, width, height)
+                over(hue, 0.95f * line(d, FLOW_LINE, density), over(hue, 0.50f * near.pow(2f), 0))
+            } else {
+                over(Color.WHITE, 0.80f * line(d, LINE, density) * facing(away), over(SHADOW, 0.12f * near * near * away.coerceAtLeast(0f), 0))
+            }
+            pixels[at] = trim(lit, d)
         }
         return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
 
-    /** 把 [base] 做成一块玻璃：蒙上一层让字看得清，边上弯过去，再加亮边。 */
+    /** 彩色边在这一点的颜色：从左上角开始顺时针，首尾相接。取得适中，底色深浅都看得清。 */
+    private fun hue(x: Int, y: Int, width: Int, height: Int): Int {
+        val turn = (atan2((y + 0.5f) / height - 0.5f, (x + 0.5f) / width - 0.5f) / (2 * PI.toFloat()) + 1.375f) % 1f * HUES.size
+        return ColorUtils.blendARGB(HUES[turn.toInt() % HUES.size], HUES[(turn.toInt() + 1) % HUES.size], turn - turn.toInt())
+    }
+
+    private val HUES = intArrayOf(0xFF5BA4FF.toInt(), 0xFF9A7BFF.toInt(), 0xFFFF7FBF.toInt(), 0xFFFFB066.toInt(), 0xFFB8DB6A.toInt(), 0xFF56D0C2.toInt())
+
+    /** 把 [base] 做成一块玻璃：蒙上一层让字看得清，边上弯过去，再加一条白色细边。 */
     fun card(base: Bitmap, radius: Float, density: Float, dark: Boolean): Bitmap {
         val width = base.width
         val height = base.height
@@ -70,9 +82,8 @@ object Glass {
             val near = (1 - d / band).coerceIn(0f, 1f)
             val bend = BEND * density * near.pow(2.2f)
             val away = nx * LIGHT_X + ny * LIGHT_Y
-            var color = smooth(source, width, height, x - nx * bend, y - ny * bend)
-            color = over(SHADOW, 0.14f * near * near * away.coerceAtLeast(0f), color)
-            pixels[at] = trim(over(Color.WHITE, (if (dark) 0.75f else 0.95f) * rim(d, away, density), color), d)
+            val shaded = over(SHADOW, 0.14f * near * near * away.coerceAtLeast(0f), smooth(source, width, height, x - nx * bend, y - ny * bend))
+            pixels[at] = trim(over(Color.WHITE, 0.80f * line(d, LINE, density) * facing(away), shaded), d)
         }
         return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
@@ -90,29 +101,6 @@ object Glass {
             ColorUtils.blendARGB(source[y0 * width + x0], source[y0 * width + x1], across), ColorUtils.blendARGB(source[y1 * width + x0], source[y1 * width + x1], across), top - y0,
         )
     }
-
-    /** 没有图片时的流光：干净的底色，彩色的光沿着边走一圈。 */
-    fun flow(width: Int, height: Int, radius: Float, density: Float, night: Boolean): Bitmap {
-        val top = if (night) 0xFF1B2130.toInt() else 0xFFFCFDFF.toInt()
-        val low = if (night) 0xFF10141E.toInt() else 0xFFF1F4FA.toInt()
-        val pixels = IntArray(width * height)
-        for (y in 0 until height) pixels.fill(ColorUtils.blendARGB(top, low, y / height.toFloat()), y * width, (y + 1) * width)
-        val hues = if (night) NIGHT_HUES else DAY_HUES
-        val glow = min(FLOW_GLOW * density, min(width, height) / 2f)
-        ring(width, height, radius, glow) { at, x, y, d, nx, ny ->
-            // 从左上角开始顺时针，颜色首尾相接。
-            val turn = (atan2((y + 0.5f) / height - 0.5f, (x + 0.5f) / width - 0.5f) / (2 * PI.toFloat()) + 1.375f) % 1f * hues.size
-            val hue = ColorUtils.blendARGB(hues[turn.toInt() % hues.size], hues[(turn.toInt() + 1) % hues.size], turn - turn.toInt())
-            val near = (1 - d / glow).coerceIn(0f, 1f)
-            val lit = over(hue, (if (night) 0.62f else 0.70f) * near.pow(2.2f), pixels[at])
-            pixels[at] = trim(over(Color.WHITE, (if (night) 0.55f else 0.90f) * rim(d, nx * LIGHT_X + ny * LIGHT_Y, density), lit), d)
-        }
-        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-    }
-
-    private const val FLOW_GLOW = 30f
-    private val DAY_HUES = intArrayOf(0xFF8FC5FF.toInt(), 0xFFB9A6FF.toInt(), 0xFFFFA9D2.toInt(), 0xFFFFCF9E.toInt(), 0xFF9CE5DA.toInt())
-    private val NIGHT_HUES = intArrayOf(0xFF3E86E8.toInt(), 0xFF7A5CF0.toInt(), 0xFFC24B97.toInt(), 0xFFC77B3C.toInt(), 0xFF2F9E97.toInt())
 
     /** 从图片里取 [area] 这一块；形状和 [width]、[height] 对不上时，取它正中最大的一块。 */
     fun crop(photo: Bitmap, area: RectF, width: Int, height: Int): Bitmap = createBitmap(width, height).also { image ->
@@ -147,8 +135,11 @@ object Glass {
     private val LIGHT = listOf(0xFF1B1F24.toInt() to 4.5, 0xFF4E565F.toInt() to 3.2, 0xFFBA2D28.toInt() to 3.0)
     private val DARK = listOf(0xFFF4F5F6.toInt() to 4.5, 0xFFC3C8CE.toInt() to 3.2, 0xFFFF9790.toInt() to 3.0)
 
-    /** 最外面一圈的亮线，迎光和背光的两角最亮。 */
-    private fun rim(d: Float, away: Float, density: Float) = (1.4f - abs(d / density - 0.7f)).coerceIn(0f, 1f) * (0.35f + 0.65f * abs(away).pow(1.3f))
+    /** 贴着边、宽 [wide] dp 的一条线，里侧半个 dp 淡出。 */
+    private fun line(d: Float, wide: Float, density: Float) = ((wide + 0.5f - d / density) * 2).coerceIn(0f, 1f)
+
+    /** 迎光和背光的两角亮一些。 */
+    private fun facing(away: Float) = 0.45f + 0.55f * abs(away)
 
     /** 圆角外面留空，边上半个像素的过渡。 */
     private fun trim(color: Int, d: Float) = ColorUtils.setAlphaComponent(color, (Color.alpha(color) * (d + 0.5f).coerceIn(0f, 1f)).roundToInt())
@@ -196,14 +187,13 @@ object Glass {
 
     private val drawn = LruCache<List<Any?>, Bitmap>(4)
 
-    /** [width] 和 [height] 是组件的大小，单位 dp；图片读不出来时为空。 */
-    fun backdrop(context: Context, skin: Skin, dark: Boolean, width: Float, height: Float): Bitmap? = sized(context, width, height, dark, skin.image, skin.photo, skin.square, skin.wide) { w, h, radius, density ->
-        if (!skin.image) return@sized flow(w, h, radius, density, dark)
+    /** 用图片做的背景；[width] 和 [height] 是组件的大小，单位 dp。图片读不出来时为空。 */
+    fun backdrop(context: Context, skin: Skin, dark: Boolean, width: Float, height: Float): Bitmap? = sized(context, width, height, dark, skin.photo, skin.square, skin.wide) { w, h, radius, density ->
         val photo = Photo.read(context, skin.photo) ?: return null
         card(crop(photo, Shape.of(width, height).area(skin, photo), w, h), radius, density, dark)
     }
 
-    fun edge(context: Context, width: Float, height: Float): Bitmap? = sized(context, width, height) { w, h, radius, density -> edge(w, h, radius, density) }
+    fun edge(context: Context, width: Float, height: Float, flow: Boolean): Bitmap = sized(context, width, height, flow) { w, h, radius, density -> edge(w, h, radius, density, flow) }
 
     private inline fun sized(context: Context, width: Float, height: Float, vararg key: Any?, draw: (Int, Int, Float, Float) -> Bitmap): Bitmap {
         val metrics = context.resources.displayMetrics

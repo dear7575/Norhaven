@@ -24,7 +24,7 @@ class ModelBody(BaseModel):
 
     style: str
     url: str = Field(max_length=500)
-    key: str | None = Field(default=None, max_length=1000)
+    key: str | None = Field(default=None, max_length=16_000)
     model: str = Field(default="", max_length=200)
 
 

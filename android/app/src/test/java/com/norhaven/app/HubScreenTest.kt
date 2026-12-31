@@ -782,6 +782,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         settle()
         assertEquals(Skin(Skin.Back.FLOW), model.widgetSkin)
         waitFor("使用图片")
+        waitFor("透明程度")
         shot("widgets-flow")
         press("颜色")
         settle()

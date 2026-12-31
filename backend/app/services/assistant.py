@@ -198,7 +198,11 @@ class AssistantService:
             if _origin(url) != _origin(self._saved()["url"]):
                 raise ValueError("换了地址，请重新填写密钥")
             key = self.settings.get(SECRET_KEY)
-        return ModelClient(style, url, (key or "").strip(), self.client_factory)
+        # 复制时可能夹带空格和换行。
+        key = "".join((key or "").split())
+        if not key.isascii() or not key.isprintable():
+            raise ValueError("密钥里有不能用的字符，请重新复制")
+        return ModelClient(style, url, key, self.client_factory)
 
     def models(self, style: str, url: str, key: str | None) -> list[str]:
         """获取模型列表。"""

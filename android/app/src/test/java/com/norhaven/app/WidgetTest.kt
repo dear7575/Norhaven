@@ -360,11 +360,10 @@ class WidgetTest {
     }
 
     @Test
-    fun `流光和图片上的字看得清`() {
+    fun `图片上的字看得清`() {
         val skins = listOf(
-            "浅色" to Skin(Skin.Back.FLOW), "深色" to Skin(Skin.Back.FLOW, Skin.Shade.DARK),
             "白图" to hang { it.drawColor(Color.WHITE) }, "黑图" to hang { it.drawColor(Color.BLACK) }, "灰图" to hang { it.drawColor(Color.GRAY) }, "晚霞" to hang(draw = ::sunset),
-        ).flatMap { (name, skin) -> if (skin.image) skin.shades.map { "$name${it.second}" to skin.copy(shade = it.first) } else listOf(name to skin) }
+        ).flatMap { (name, skin) -> skin.shades.map { "$name${it.second}" to skin.copy(shade = it.first) } }
         for ((name, skin) in skins) for (kind in listOf(WidgetKind.SERVERS, WidgetKind.BOARD, WidgetKind.ACTIONS)) {
             val image = back(apply(sample, kind, skin = skin))
             val words = apply(sample, WidgetKind.SERVERS, skin = skin).findViewById<TextView>(R.id.big).currentTextColor
@@ -388,22 +387,28 @@ class WidgetTest {
         }
         assertTrue("中间原样", (100..380 step 20).all { changed(it, 160) <= 2 })
         assertTrue("边上不一样", (60..260 step 10).count { changed(10, it) > 8 } > 5)
-        for (image in listOf(glass, Glass.flow(480, 320, 44f, 2f, night = false), Glass.edge(480, 320, 44f, 2f))) {
+        for (image in listOf(glass, Glass.edge(480, 320, 44f, 2f, false), Glass.edge(480, 320, 44f, 2f, true))) {
             assertEquals(listOf(0, 0, 0, 0), listOf(0 to 0, 479 to 0, 0 to 319, 479 to 319).map { Color.alpha(image.getPixel(it.first, it.second)) })
         }
-        assertEquals("水晶玻璃中间不挡壁纸", 0, Color.alpha(Glass.edge(480, 320, 44f, 2f).getPixel(400, 200)))
+        assertEquals("水晶玻璃中间不挡壁纸", 0, Color.alpha(Glass.edge(480, 320, 44f, 2f, false).getPixel(400, 200)))
     }
 
     @Test
-    fun `流光不带图片时中间是干净的底色`() {
-        for (night in listOf(false, true)) {
-            val image = Glass.flow(700, 340, 44f, 2f, night)
-            val inner = (80..620 step 20).flatMap { x -> (80..260 step 20).map { y -> image.getPixel(x, y) } }
-            fun spread(part: (Int) -> Int) = inner.maxOf(part) - inner.minOf(part)
-            assertTrue("没有光带和图案", listOf<(Int) -> Int>(Color::red, Color::green, Color::blue).all { spread(it) <= 12 })
-            val edge = (60..640 step 20).map { image.getPixel(it, 6) }
-            assertTrue("边上有颜色", edge.maxOf { maxOf(Color.red(it), Color.green(it), Color.blue(it)) - minOf(Color.red(it), Color.green(it), Color.blue(it)) } > 30)
+    fun `流光和玻璃一样透明，边是彩色的，玻璃是白色细边`() {
+        for (clear in listOf(0, 30, 75, 90)) for (shade in listOf(Skin.Shade.SYSTEM, Skin.Shade.LIGHT, Skin.Shade.DARK)) {
+            fun look(back: Skin.Back) = apply(sample, WidgetKind.SERVERS, skin = Skin(back, shade, clear)).let { view ->
+                val fill = view.findViewById<ImageView>(R.id.fill)
+                listOf(fill.imageAlpha, shadowOf(fill.drawable).createdFromResId, view.findViewById<TextView>(R.id.big).currentTextColor)
+            }
+            assertEquals("$clear $shade 的底色和字色", look(Skin.Back.GLASS), look(Skin.Back.FLOW))
         }
+        val (glass, flow) = listOf(false, true).map { Glass.edge(700, 340, 44f, 2f, it) }
+        fun Int.spread() = maxOf(Color.red(this), Color.green(this), Color.blue(this)) - minOf(Color.red(this), Color.green(this), Color.blue(this))
+        assertTrue("中间不挡壁纸", listOf(glass, flow).all { image -> (40..660 step 20).all { x -> (40..300 step 20).all { y -> Color.alpha(image.getPixel(x, y)) == 0 } } })
+        val sides = (60..640 step 20).flatMap { listOf(it to 1, it to 338) }
+        assertTrue("玻璃的边是白的", sides.all { (x, y) -> glass.getPixel(x, y).let { it.spread() < 12 && Color.red(it) > 230 && Color.alpha(it) > 60 } })
+        assertTrue("白边很窄", (60..640 step 20).all { x -> glass.getPixel(x, 5).let { Color.alpha(it) < 12 } })
+        assertTrue("流光的边有颜色", sides.all { (x, y) -> flow.getPixel(x, y).let { it.spread() > 40 && Color.alpha(it) > 200 } })
     }
 
     /** 四种颜色各占一角的图，框住哪一角，组件上就只有那种颜色。 */
@@ -434,7 +439,7 @@ class WidgetTest {
     fun `图片不在这台手机上时用不带图片的流光`() {
         val lost = Skin(Skin.Back.FLOW, image = true, photo = 5)
         val view = apply(sample, WidgetKind.SERVERS, skin = lost)
-        assertTrue(back(view).sameAs(back(apply(sample, WidgetKind.SERVERS, skin = Skin(Skin.Back.FLOW)))))
+        assertEquals("和流光一样透明", Skin(Skin.Back.FLOW).alpha to View.VISIBLE, view.findViewById<ImageView>(R.id.fill).imageAlpha to view.findViewById<View>(R.id.edge).visibility)
         val skin = hang(draw = ::sunset)
         val old = File(app.filesDir, "widget-photo-${skin.photo}.jpg")
         assertTrue(old.exists())
@@ -589,7 +594,7 @@ class WidgetTest {
 
     private fun gallery(name: String) {
         val trio = nodes.map { Pick(it.key) }
-        listOf("glass" to Skin(), "solid" to Skin(Skin.Back.SOLID), "none" to Skin(Skin.Back.NONE, if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT), "clear" to Skin(clear = 75), "flow" to Skin(Skin.Back.FLOW, if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT), "photo" to hang(900, 1200, ::sunset).copy(shade = if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT)).forEach { (label, skin) ->
+        listOf("glass" to Skin(), "solid" to Skin(Skin.Back.SOLID), "none" to Skin(Skin.Back.NONE, if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT), "clear" to Skin(clear = 75), "flow-clear" to Skin(Skin.Back.FLOW, clear = 75), "flow" to Skin(Skin.Back.FLOW, if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT), "photo" to hang(900, 1200, ::sunset).copy(shade = if (name == "dark") Skin.Shade.DARK else Skin.Shade.LIGHT)).forEach { (label, skin) ->
             fun one(kind: WidgetKind, x: Int, y: Int, w: Int = 171, h: Int = 170, level: Int = 1, picks: List<Pick> = emptyList()) = Shot(kind, x, y, w, h, apply(sample, kind, level = level, wide = w > 240, picks = picks, skin = skin, size = SizeF(w.toFloat(), h.toFloat())))
             picture("$name-new-$label", 860, listOf(
                 one(WidgetKind.NOTICES, 16, 16), one(WidgetKind.PIT, 203, 16), one(WidgetKind.TREND, 16, 202, picks = trio), one(WidgetKind.TREND, 203, 202, picks = trio.drop(1).take(1)),
