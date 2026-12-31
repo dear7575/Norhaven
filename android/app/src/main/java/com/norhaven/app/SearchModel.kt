@@ -6,7 +6,9 @@ import androidx.compose.runtime.setValue
 import com.norhaven.app.data.Api
 import com.norhaven.app.data.Box
 import com.norhaven.app.data.Cert
+import com.norhaven.app.data.DriveItem
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.searchDrive
 import com.norhaven.app.data.MailApi
 import com.norhaven.app.data.Monitored
 import com.norhaven.app.data.Node
@@ -39,6 +41,7 @@ sealed interface Hit {
     /** 名称对得上的模块或脚本。 */
     class Entrance(val module: Module) : Hit
     class Watched(val service: HubService, val site: Monitored) : Hit
+    class Held(val service: HubService, val item: DriveItem) : Hit
     class Contained(val service: HubService, val box: Box) : Hit
 
     /** 一封邮件；[service] 是它所在的邮件或 Mailpit。 */
@@ -128,6 +131,16 @@ class SearchModel(private val model: AppModel, private val scope: CoroutineScope
             val page = api.outside(service.id, "GET", "messages", query = mapOf("keyword" to word)) as? JSONObject ?: JSONObject()
             val mails = page.objects("items").map { it.toPitMail() }
             return SearchGroup(module, mails.map { Hit.Letter(service, it.id, it.sender, it.subject, it.at, it.unread, it.code) }, !page.isNull("next"))
+        }
+        if (module.kind == "openlist") {
+            val items = try {
+                api.searchDrive(service.id, "/", word)
+            } catch (error: IOException) {
+                // 没有在 OpenList 里打开搜索时，不用每次都说。
+                if ("索引" in error.message.orEmpty()) return null
+                throw error
+            }
+            return SearchGroup(module, items.take(LIMIT).map { Hit.Held(service, it) }, items.size > LIMIT)
         }
         val all = kept[service.id] ?: list(service) { path -> api.outside(service.id, "GET", path) }.also { kept[service.id] = it }
         return SearchGroup(module, all.filter { it.second(word) }.map { it.first })

@@ -102,6 +102,7 @@ fun NoticeSheet(model: AppModel, notice: Notice, onDismiss: () -> Unit) = Sheet(
             About.NODE -> if (notice.about.incident != null) "看经过" else "看节点"
             About.SITE -> "看网址"
             About.SCRIPT -> "打开菜单"
+            About.RULE -> "去看看"
             else -> if ('/' in notice.about.id) "看容器" else "看机器"
         }, Modifier.fillMaxWidth(), ButtonKind.SOLID) {
             onDismiss()

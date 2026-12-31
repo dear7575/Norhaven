@@ -19,6 +19,7 @@ from app.services.komari_admin import KomariAdmin
 from app.services.mailpit import MailpitClient
 from app.services.notices import NoticeRateError, NoticeService, notice_service
 from app.services.npm import NpmClient
+from app.services.openlist import OpenListClient
 from app.services.outside import CodeRequired, Jobs, LoginRequired, Outside, Rule, ServiceError
 from app.services.renewlet import RenewletClient
 from app.services.substore import SubStoreClient
@@ -33,7 +34,7 @@ PLAIN = {"sites", "docker"}
 # 输入两步验证码的时限和次数。
 TICKET_SECONDS = 300
 TICKET_TRIES = 5
-CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (ClawEmailClient, NpmClient, SubStoreClient, RenewletClient, MailpitClient, KomariAdmin)}
+CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (ClawEmailClient, NpmClient, SubStoreClient, RenewletClient, MailpitClient, KomariAdmin, OpenListClient)}
 
 
 def normalize_url(value: str) -> str:
@@ -184,7 +185,7 @@ class HubService:
             return {**shown, "method": "key" if service["secret"] else "guest"}
         shown |= {"account": secret.get("account") or "", "method": secret.get("method") or ""}
         # 分享链接用对外的域名，没有填写时就是服务自己的地址。
-        return {**shown, "shareUrl": secret.get("share") or service["base_url"]} if service["kind"] in {"clawemail", "substore", "renewlet"} else shown
+        return {**shown, "shareUrl": secret.get("share") or service["base_url"]} if service["kind"] in {"clawemail", "substore", "renewlet", "openlist"} else shown
 
     # ---------- 用账号接入的服务 ----------
 
@@ -208,7 +209,7 @@ class HubService:
             raise ValueError("已经添加过邮件了，要换一个请在它的设置里修改")
         form = {**form, "share": normalize_url(form["share"]) if form.get("share") else ""}
         base_url = linked_address(base_url)
-        if base_url and "://" not in base_url and (kind == MailpitClient.kind or (kind == ClawEmailClient.kind and is_internal(base_url))):
+        if base_url and "://" not in base_url and (kind == MailpitClient.kind or (kind in {ClawEmailClient.kind, OpenListClient.kind} and is_internal(base_url))):
             # Mailpit 一般在内网，没有证书。
             base_url = f"http://{base_url}"
         client = self.kinds[kind](normalize_url(base_url))
@@ -302,8 +303,8 @@ class HubService:
             if other["id"] != service_id and other["kind"] in self.kinds and account_of(other) is not None
         ]
 
-    def send(self, service_id: str, method: str, segments: list[str], query: dict[str, str], body: Any, hosts: set[str]) -> dict[str, Any]:
-        """执行 App 发来的操作，修改操作留下记录。"""
+    def send(self, service_id: str, method: str, segments: list[str], query: dict[str, str], body: Any, hosts: set[str], automatic: bool = False) -> dict[str, Any]:
+        """执行 App 发来的操作，修改操作留下记录；[automatic] 表示是自动处理的规则做的，记录里会写明。"""
 
         service = self.repository.service(service_id)
         if not service or service["kind"] not in self.kinds:
@@ -313,6 +314,7 @@ class HubService:
         client = self.outside(service)
         rule = client.rule(method, segments)
         params = {key: value for key, value in query.items() if key in rule.query}
+        label = f"{rule.label}（自动）" if automatic else rule.label
 
         def work() -> Any:
             try:
@@ -330,12 +332,12 @@ class HubService:
                 target = client.guard(rule, segments, body, hosts)
                 result = client.send(rule, segments, params, body)
             except Exception as exc:
-                self.repository.add_action(service_id, rule.label, target, str(exc) or type(exc).__name__)
+                self.repository.add_action(service_id, label, target, str(exc) or type(exc).__name__)
                 raise
             finally:
                 self.statuses.pop(service_id, None)
                 self._drop(service_id)
-            self.repository.add_action(service_id, rule.label, target)
+            self.repository.add_action(service_id, label, target)
             for key in client.expected(rule, segments):
                 self.repository.add_alert(service_id, key)
             return self._after_mail(service, client, rule, segments, params, body, result)
@@ -358,6 +360,14 @@ class HubService:
         if not service or service["kind"] not in self.kinds or account_of(service) is None:
             raise LookupError("这个服务已被删除")
         return self.outside(service).file(message_id, part)
+
+    def drive(self, service_id: str) -> OpenListClient:
+        """网盘，用来直接传文件。"""
+
+        service = self.repository.service(service_id)
+        if not service or service["kind"] != OpenListClient.kind:
+            raise LookupError("这个服务已被删除")
+        return self.outside(service)
 
     def _forget(self, service_id: str, kind: str) -> None:
         """下次重新读取概况；Mailpit 有变动时，别的服务也要重新比较有没有重复的邮件。"""

@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import com.norhaven.app.data.ApiException
 import com.norhaven.app.data.Cert
 import com.norhaven.app.data.DockerHome
+import com.norhaven.app.data.DriveFolder
+import com.norhaven.app.data.toDriveFolder
 import com.norhaven.app.data.Flow
 import com.norhaven.app.data.HubService
 import com.norhaven.app.data.MonitorHome
@@ -40,6 +42,7 @@ sealed interface CardFacts {
     class Pit(val home: PitHome, val recent: List<PitMail>) : CardFacts
     class Sites(val home: MonitorHome) : CardFacts
     class Boxes(val home: DockerHome) : CardFacts
+    class Drive(val root: DriveFolder) : CardFacts
 }
 
 /** 总览上各个服务的数字。每个服务单独读取，一个读不到不影响别的，也不影响正在打开的服务。 */
@@ -105,6 +108,7 @@ class BoardModel(private val model: AppModel, private val scope: CoroutineScope)
                     val recent = get("messages", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")
                     CardFacts.Pit(home.await(), recent.objects("items").map { it.toPitMail() })
                 }
+                "openlist" -> CardFacts.Drive((get("list", mapOf("path" to "/")) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")).toDriveFolder("/"))
                 "docker" -> CardFacts.Boxes((get("containers", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")).toDockerHome())
                 "sites" -> CardFacts.Sites((get("sites", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")).toMonitorHome())
                 else -> CardFacts.Renewals(RenewletHome(get("home", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")))

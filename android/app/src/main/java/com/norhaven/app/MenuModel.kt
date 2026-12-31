@@ -44,6 +44,13 @@ class MenuModel(private val model: AppModel, private val scope: CoroutineScope) 
         load()
     }
 
+    /** 自动处理停在 [message] 那一页等用户确认；那一页已经不在时打开首页。 */
+    fun open(target: NoticeSource, message: Long?) {
+        show(target)
+        if (message == null) return load()
+        run("") { api, id -> api.menuPage(id, message)?.let { MenuReply(it, null) } ?: api.openMenu(id) }
+    }
+
     /** 按下通知里的按钮，直接打开它返回的页面。 */
     fun open(notice: Notice, button: MenuButton) {
         val page = notice.page ?: return

@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 退到后台时接着传网盘里的文件。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 打开下载好的新版本，安装前由用户在系统界面里确认。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -398,6 +400,21 @@
             </intent-filter>
         </activity>
 
+        <!-- 从别的 App 分享过来：先显示能做什么，点了才会发送。 -->
+        <activity
+            android:name=".ShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Norhaven.Share">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".notify.MailService"
             android:exported="false"
@@ -405,6 +422,51 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="与用户自建的 Norhaven 服务器保持连接，及时提醒新邮件和通知" />
+        </service>
+        <service
+            android:name=".notify.TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <!-- 下拉栏的按钮，只有系统能连接。 -->
+        <service
+            android:name=".tile.CodeTile"
+            android:exported="true"
+            android:icon="@drawable/widget_code"
+            android:label="@string/widget_code"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tile.ServerTile"
+            android:exported="true"
+            android:icon="@drawable/widget_server"
+            android:label="@string/widget_servers"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tile.WriteTile"
+            android:exported="true"
+            android:icon="@drawable/widget_write"
+            android:label="@string/tile_write"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tile.PauseTile"
+            android:exported="true"
+            android:icon="@drawable/widget_notice"
+            android:label="@string/tile_pause"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
         </service>
         <!-- 声明后，推送组件自带的转发服务不再运行。 -->
         <receiver

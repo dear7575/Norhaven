@@ -53,6 +53,7 @@ object Glyph {
     val BellOff = line("M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1H5Z", "M10 20.5h4", "M4.500 4.500l15 15")
     val Bell = line("M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1H5Z", "M10 20.5h4")
 
+    val Bolt = line("M13 3.500 6 13.500h5l-1 7 7-10h-5Z")
     val Layers = line("m12 4 8.500 4.500-8.500 4.500-8.500-4.500Z", "m4 12.300 8 4.200 8-4.200", "m4 16 8 4.200 8-4.200")
     val Mailbox = line("M8 5.500h8.500a3.500 3.500 0 0 1 3.500 3.500V15.500H4V9.500a4 4 0 0 1 8 0v6", "M12 15.500V20M15 10h2.500")
     val Download = line("M12 4.500v10M8 11l4 4 4-4M5.500 19.500h13")
@@ -99,6 +100,10 @@ object Glyph {
     val Play = line("M8.500 6v12l9.500-6Z")
     val Stop = line("M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z")
     val Moon = line("M19 14.200A7.500 7.500 0 0 1 9.800 5a7.500 7.500 0 1 0 9.200 9.200Z")
+
+    val Folder = line("M4 8V6.500A1.500 1.500 0 0 1 5.500 5h4l2 2.500h7A1.500 1.500 0 0 1 20 9v8.500a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500Z")
+    val Transfer = line("M8 19V6M4.500 9.500 8 6l3.500 3.500", "M16 5v13M12.500 14.500 16 18l3.500-3.500")
+    val Sound = line("M9 17.500V6.500l9-2v11", "M9 17.500a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0Z", "M18 15.500a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0Z")
 
     private fun line(vararg paths: String, width: Float = 1.7f): ImageVector =
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {

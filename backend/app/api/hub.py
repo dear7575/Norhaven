@@ -1,16 +1,21 @@
 import json
 import logging
 import re
+from contextlib import AsyncExitStack
 from typing import Annotated, Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, BeforeValidator, Field
 
 from app.core.credentials import encryption_enabled
 from app.services.hub import hub_service
 from app.services.incidents import incident_service
+from app.services.mail_files import mail_files
+from app.services.openlist import full_path
 from app.services.outside import LoginRequired, ServiceError
 
 
@@ -40,7 +45,7 @@ class ServiceLogin(BaseModel):
     """用账号或密钥登录服务的请求；带 id 表示重新登录已有的服务。"""
 
     id: str | None = Field(default=None, max_length=40)
-    kind: Literal["clawemail", "npm", "substore", "renewlet", "mailpit", "komari", "sites", "docker"]
+    kind: Literal["clawemail", "npm", "substore", "renewlet", "mailpit", "komari", "sites", "docker", "openlist"]
     name: str = Field(min_length=1, max_length=40)
     # 网址监测和容器没有自己的地址。
     baseUrl: str = Field(default="", max_length=500)
@@ -256,6 +261,97 @@ def download_file(service_id: str, message_id: str, part: str) -> Response:
     name, content = _run(lambda: hub_service.file(service_id, message_id, part))
     return Response(content, media_type="application/octet-stream", headers={
         "content-disposition": attachment_disposition(name), "x-content-type-options": "nosniff",
+    })
+
+
+class MailSave(BaseModel):
+    """某个发件人的附件自动存进网盘。"""
+
+    mail: str = Field(max_length=40)
+    sender: str = Field(min_length=3, max_length=254)
+    folder: str = Field(min_length=1, max_length=2000)
+
+
+@router.get("/services/{service_id}/saves")
+def list_mail_saves(service_id: str) -> dict[str, Any]:
+    """自动存附件的发件人。"""
+
+    return {"items": _run(lambda: mail_files.rules(service_id))}
+
+
+@router.post("/services/{service_id}/saves")
+def add_mail_save(service_id: str, body: MailSave) -> dict[str, Any]:
+    """以后这个发件人的附件都存进来。"""
+
+    return {"items": _run(lambda: mail_files.add(service_id, body.mail, body.sender, body.folder))}
+
+
+@router.delete("/services/{service_id}/saves/{rule_id}")
+def delete_mail_save(service_id: str, rule_id: int) -> dict[str, Any]:
+    """不再自动存。"""
+
+    return {"items": _run(lambda: mail_files.remove(service_id, rule_id))}
+
+
+@router.put("/services/{service_id}/content")
+async def upload_content(service_id: str, path: str, request: Request) -> dict[str, Any]:
+    """上传一个文件，边收边传给网盘；已经有同名的会换个名称，不覆盖。"""
+
+    length = request.headers.get("content-length") or ""
+    size = int(length) if length.isascii() and length.isdigit() else None
+
+    def prepare() -> tuple[Any, str]:
+        drive = hub_service.drive(service_id)
+        return drive, drive.place(path)
+
+    drive, target = await run_in_threadpool(_run, prepare)
+    error = ""
+    try:
+        return await drive.upload(target, size, request.stream())
+    except ServiceError as exc:
+        error = str(exc)
+        raise HTTPException(status_code=409 if isinstance(exc, LoginRequired) else 502, detail=error) from exc
+    except LookupError as exc:
+        error = str(exc)
+        raise HTTPException(status_code=404, detail=error) from exc
+    except Exception:
+        error = "传到一半断开了"
+        raise
+    finally:
+        await run_in_threadpool(hub_service.repository.add_action, service_id, "上传文件", target[-200:], error)
+
+
+@router.get("/services/{service_id}/content")
+async def download_content(service_id: str, path: str, request: Request) -> StreamingResponse:
+    """手机连不上网盘时由服务器转发，不在服务器上存一份。"""
+
+    def prepare() -> tuple[Any, tuple[str, str]]:
+        drive = hub_service.drive(service_id)
+        return drive, drive.raw_url(full_path(path))
+
+    drive, (url, name) = await run_in_threadpool(_run, prepare)
+    stack = AsyncExitStack()
+    try:
+        response = await stack.enter_async_context(drive.download(url, request.headers.get("range") or ""))
+        if response.status_code not in {200, 206}:
+            raise HTTPException(status_code=502, detail=f"网盘没有给出文件（{response.status_code}）")
+    except httpx.HTTPError as exc:
+        await stack.aclose()
+        raise HTTPException(status_code=502, detail="服务器也连不上这个文件") from exc
+    except BaseException:
+        await stack.aclose()
+        raise
+
+    async def body():
+        try:
+            async for chunk in response.aiter_raw():
+                yield chunk
+        finally:
+            await stack.aclose()
+
+    kept = {key: value for key in ("content-length", "content-range", "accept-ranges") if (value := response.headers.get(key))}
+    return StreamingResponse(body(), status_code=response.status_code, media_type="application/octet-stream", headers={
+        **kept, "content-disposition": attachment_disposition(name), "x-content-type-options": "nosniff",
     })
 
 

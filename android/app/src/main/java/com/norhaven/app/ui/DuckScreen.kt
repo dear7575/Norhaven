@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -162,7 +163,8 @@ fun ChoiceSheet(title: String, none: String?, options: List<Choice>, selected: S
     if (options.size > 8) Field(keyword, { keyword = it }, "搜索", minHeight = 42.dp, leading = Glyph.Search, clearable = true)
     if (none != null && keyword.isBlank()) Card(radius = 16.dp) { ChoiceRow(none, null, null, selected == null) { onPick(null) } }
     if (shown.isEmpty()) EmptyState(if (options.isEmpty()) "还没有可选的内容" else "没有找到") else Card(radius = 16.dp) {
-        LazyColumn(Modifier.heightIn(max = 440.dp)) {
+        // 选项多时直接滚到现在选的那个。
+        LazyColumn(Modifier.heightIn(max = 440.dp), rememberLazyListState((options.indexOfFirst { it.id == selected } - 3).coerceAtLeast(0))) {
             itemsIndexed(shown, key = { _, it -> it.id }) { index, choice ->
                 if (index > 0) Divider(14.dp)
                 ChoiceRow(choice.text, choice.note, null, choice.id == selected) { onPick(choice.id) }

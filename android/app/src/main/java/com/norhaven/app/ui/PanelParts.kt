@@ -63,6 +63,7 @@ fun PanelContent(model: AppModel) {
             LaunchedEffect(panel.service?.id, panel.version) { store.loadFlows() }
         }
         "renewlet" -> Repeat(panel.service?.id, panel.version, everyMs = 120_000) { panel.renewlet.load() }
+        "openlist" -> Repeat(panel.service?.id, panel.version, everyMs = 120_000) { panel.drive.load() }
         "docker" -> Repeat(panel.service?.id, panel.version, everyMs = 15_000) { panel.docker.load() }
         "sites" -> Repeat(panel.service?.id, panel.version, everyMs = 30_000) { panel.monitor.load() }
         "mailpit" -> Repeat(panel.service?.id, panel.version, panel.mailpit.view, everyMs = 60_000) { panel.mailpit.load() }
@@ -93,6 +94,9 @@ fun PanelRoot(root: Root, tab: Tab) {
         Tab.PIT_INBOX -> PitInboxPage(root, panel.mailpit)
         Tab.PIT_ADDRESSES -> PitAddressPage(root, panel.mailpit)
         Tab.PIT_SET -> MailpitSettings(root, panel.mailpit)
+        Tab.DRIVE -> DrivePage(root)
+        Tab.TRANSFERS -> TransfersPage(root)
+        Tab.DRIVE_SET -> DriveSettings(root)
         Tab.CONTAINERS -> ContainersPage(root)
         Tab.MACHINES -> MachinesPage(root)
         Tab.DOCKER_SET -> DockerSettings(root)
@@ -133,6 +137,7 @@ fun PanelLayer(model: AppModel, push: PushMotion, modifier: Modifier = Modifier,
                     "komari" -> KomariPage(model, shown)
                     "sites" -> MonitorPage(model, shown)
                     "docker" -> DockerPage(model, shown)
+                    "openlist" -> DriveSpot(model, shown)
                 }
             }
             PanelLayer(model, above, backEnabled = backEnabled, depth = depth + 1)

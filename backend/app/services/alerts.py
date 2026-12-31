@@ -279,7 +279,7 @@ class AlertService:
         if len(found) > MERGE_ABOVE:
             title = f"{len(found)} 台节点离线" if metric == "offline" else f"{len(found)} 台节点{label}占用高"
             names = [node["name"] if metric == "offline" else f"{node['name']} {int(state['value'])}%" for node, state, _ in found]
-            self._notify(service, title, "、".join(names), True)
+            self._notify(service, title, "、".join(names), True, urgent=metric == "offline")
             return
         for node, state, rule in found:
             incident, affected = opened.get(node["id"], (None, ""))
@@ -291,7 +291,7 @@ class AlertService:
                 body = f"已用 {size_text(node['trafficUsed'])}，共 {size_text(node['trafficLimit'])}" if metric == "traffic" else f"超过了 {rule['limit']}%"
                 if rule["seconds"]:
                     body = f"已持续 {duration_text(now - state['since'])}，{body}"
-            self._notify(service, title, body, True, node, rules, incident=incident)
+            self._notify(service, title, body, True, node, rules, incident=incident, urgent=metric == "offline")
 
     def _tell_ended(self, service: dict[str, Any], metric: str, found: list, rules: dict[str, Any], now: int) -> None:
         opened = {node["id"]: self.incidents.ended(service, node["id"]) for node, _ in found} if metric == "offline" and self.incidents else {}
@@ -308,7 +308,7 @@ class AlertService:
             self._notify(service, title, body, False, node, rules, self._paused(rules.get(node["id"], {}), now), opened.get(node["id"]))
 
     def _notify(self, service: dict[str, Any], title: str, body: str, alert: bool, node: dict[str, Any] | None = None,
-                rules: dict[str, Any] | None = None, silent: bool = False, incident: int | None = None) -> None:
+                rules: dict[str, Any] | None = None, silent: bool = False, incident: int | None = None, urgent: bool = False) -> None:
         source = self.hub_repository.ensure_source(service_source_id(service["id"]), service["kind"], service["name"])
         level = (rules or {}).get(node["id"], {}).get("level") if node else ""
         if level:
@@ -317,6 +317,6 @@ class AlertService:
         if about and incident:
             about["incident"] = incident
         try:
-            self.notices.receive(source, title, body, alert=alert, silent=silent, about=about)
+            self.notices.receive(source, title, body, alert=alert, silent=silent, about=about, urgent=urgent)
         except NoticeRateError:
             logger.warning("通知过于频繁，已跳过：service=%s title=%s", service["id"], title)

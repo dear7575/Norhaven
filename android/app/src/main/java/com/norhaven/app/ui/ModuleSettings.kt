@@ -49,7 +49,7 @@ fun ModuleHead(model: AppModel, module: Module) = Card {
         source != null && !source.menu -> (source.lastAt?.let { "上次通知 ${shortTime(it)}" } ?: "还没有收到通知") to palette.text3
         source != null && !source.online -> "脚本没有连上" to palette.danger
         service?.kind == "sites" -> "正在监测" to palette.good
-        service?.kind == "docker" -> service.summary.ifEmpty { "已添加" } to palette.good
+        service?.kind == "docker" || service?.kind == "openlist" -> service.summary.ifEmpty { "已添加" } to palette.good
         else -> "已连接" to palette.good
     }
     Row(Modifier.padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {

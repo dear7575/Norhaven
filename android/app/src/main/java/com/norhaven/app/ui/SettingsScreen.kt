@@ -55,6 +55,7 @@ import com.norhaven.app.notify.Hub
 import com.norhaven.app.notify.Link
 import com.norhaven.app.notify.Push
 import com.norhaven.app.notify.PushState
+import com.norhaven.app.data.shortTime
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -136,6 +137,9 @@ fun SettingsScreen(
             }
             SettingsPage.WIDGETS -> WidgetPage(model, back)
             SettingsPage.PHOTO -> PhotoPage(model, back)
+            SettingsPage.TILES -> TilePage(model, back)
+            SettingsPage.RULES -> RulesPage(model, back)
+            SettingsPage.RULE -> RulePage(model, back)
             SettingsPage.LOCK -> PageFrame("安全", back) {
                 block(14.dp) {
                     Group("应用锁定", if (system.canLock) "离开一分钟后再打开需要验证，最近任务里也不显示内容。可以使用指纹、面容或锁屏密码。" else "请先在手机系统里设置锁屏密码。") {
@@ -178,7 +182,13 @@ private fun MainPage(model: AppModel, system: SystemState, theme: String, notify
                 if (broken) SettingRow("系统推送不可用", Glyph.Link, tint = palette.danger, go = Go.NEXT) { model.openSettings(SettingsPage.CONNECT) }
             }
         }
-        block(12.dp) { Group { SettingRow("模块", Glyph.Layers, value = if (model.hub.services == null) null else "${model.modules.size}", go = Go.NEXT) { model.openSettings(SettingsPage.MODULES) } } }
+        block(12.dp) {
+            Group {
+                SettingRow("模块", Glyph.Layers, value = if (model.hub.services == null) null else "${model.modules.size}", go = Go.NEXT) { model.openSettings(SettingsPage.MODULES) }
+                Divider()
+                SettingRow("自动处理", Glyph.Bolt, note = "出了事自己先处理", go = Go.NEXT) { model.openSettings(SettingsPage.RULES) }
+            }
+        }
         block {
             Group("通知") {
                 SettingRow("通知总开关", Glyph.Bell, value = if (blocked) "需要处理" else onOff(notify), valueColor = if (blocked) palette.danger else palette.text2, go = Go.NEXT) { model.openSettings(SettingsPage.NOTIFY) }
@@ -204,6 +214,8 @@ private fun MainPage(model: AppModel, system: SystemState, theme: String, notify
                 SettingRow("图标", Glyph.Apps, value = model.icon.label, go = Go.NEXT, trailing = { BrandMark(22.dp) }) { model.openSettings(SettingsPage.ICON) }
                 Divider()
                 SettingRow("桌面组件", Glyph.Widgets, go = Go.NEXT) { model.openSettings(SettingsPage.WIDGETS) }
+                Divider()
+                SettingRow("下拉栏按钮", Glyph.Tune, go = Go.NEXT) { model.openSettings(SettingsPage.TILES) }
                 Divider()
                 SettingRow("手感", Glyph.Touch, value = onOff(model.feelOn), go = Go.NEXT) { model.openSettings(SettingsPage.FEEL) }
                 Divider()
@@ -305,6 +317,15 @@ private fun NotifyPage(
                     "横幅与铃声", Glyph.Tune, value = if (system.notificationsAllowed) "已允许" else "未允许",
                     dot = if (system.notificationsAllowed) good else bad, valueColor = if (system.notificationsAllowed) palette.text2 else bad, go = Go.OUTSIDE, onClick = onAllowNotifications,
                 )
+            }
+        }
+        if (notify) block {
+            var until by remember { mutableStateOf(model.store.pausedUntil()) }
+            Group(note = "只管这台手机。通知照样收进通知栏，只是不响、不弹出，告警也一样。") {
+                SwitchRow("暂停提醒 1 小时", until != null, Glyph.BellOff, note = until?.let { "到 ${shortTime(it)}" }) {
+                    model.store.pause(it)
+                    until = model.store.pausedUntil()
+                }
             }
         }
     }

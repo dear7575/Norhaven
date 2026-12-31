@@ -140,6 +140,9 @@ data class About(val type: String, val service: String, val id: String, val name
         const val DOCKER = "docker"
         const val SCRIPT = "script"
         const val BRIEF = "brief"
+
+        /** 自动处理的一次运行。 */
+        const val RULE = "rule"
     }
 }
 

@@ -25,6 +25,7 @@ import com.norhaven.app.Module
 import com.norhaven.app.SearchGroup
 import com.norhaven.app.data.StoreKind
 import com.norhaven.app.data.shortTime
+import com.norhaven.app.data.placeText
 import com.norhaven.app.data.spaced
 import java.time.Duration
 import java.time.Instant
@@ -100,6 +101,11 @@ private fun HitRow(model: AppModel, hit: Hit) {
         is Hit.Paper -> CardRow(hit.cert.title, "证书 · ${leftText(hit.cert)}", { IconTile(Glyph.Lock, Hue.PURPLE, 34.dp) }, onClick = { model.enter(hit.service, "certificates/${hit.cert.id}") })
         is Hit.Stored -> hit.item.let { item ->
             CardRow(item.title, item.kind.label.takeIf { item.kind != StoreKind.SUB } ?: if (item.isLocal) "自己的节点" else "远程订阅", { IconTile(storeIcon(item.kind), Hue.TEAL, 34.dp) }, onClick = { model.enter(hit.service, "${item.kind.one}/${item.name}") })
+        }
+        is Hit.Held -> DriveRow(hit.item, placeText(hit.item.parent)) {
+            val place = if (hit.item.folder) hit.item.path else hit.item.parent
+            model.enter(hit.service, if (place == "/") "" else "list/$place")
+            if (!hit.item.folder) model.panel.drive.opened = hit.item
         }
         is Hit.Contained -> CardRow(hit.box.name, if (hit.box.trouble.isEmpty()) hit.box.hostName else troubleNote(hit.box), { BoxTile(hit.box) }, onClick = { model.enter(hit.service, "hosts/${hit.box.key}") })
         is Hit.Watched -> MonitorLine(hit.site) { model.enter(hit.service, "sites/${hit.site.id}") }

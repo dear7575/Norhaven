@@ -72,7 +72,7 @@ import org.json.JSONObject
 
 /** 盖在模块上面的整页设置；[MAIN] 是 App 自己的设置，其他的从它、从模块自己的设置或从总览打开。 */
 enum class SettingsPage {
-    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, PHOTO, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
+    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, PHOTO, TILES, RULES, RULE, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
 
     /** 添加和管理模块，[MODULE] 是其中一个，[SERVICE] 和 [ACTIONS] 是某个服务的连接和操作记录，[ALERTS] 是 Komari 的告警规则。 */
     MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD, ALERTS,
@@ -163,6 +163,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val search = SearchModel(this, viewModelScope)
     val update = UpdateModel(this, viewModelScope)
     val alerts = AlertModel(this)
+    val rules = RuleModel(this)
     val links = LinkModel(this)
 
     /** 正在修改提醒方式的来源。 */
@@ -327,7 +328,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         board.clear()
         search.clear()
         update.clear()
+        Transfers.clear()
+        shared = null
+        storing = null
         alerts.clear()
+        rules.clear()
         links.clear()
         levelOf = null
         tab = Tab.HOME
@@ -355,6 +360,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** 读到最新情况后，去掉已经解决的。 */
     internal fun followTroubles(overview: Overview) {
         keepIgnored(Trouble.stillThere(ignored, overview.services, overview.alerts))
+        store.kinds = overview.services.filter { it.enabled }.map { it.kind }.toSet()
         shareLayout()
     }
 
@@ -671,7 +677,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             !service.viewable || service.kind !in PanelModel.KINDS -> editService(service.id)
             else -> {
                 // 只写 hosts 时，看的是机器列表。
-                panel.open(service, target.takeIf { it != "hosts" }.orEmpty())
+                panel.open(service, target.takeIf { it != "hosts" && it != "files" }.orEmpty())
                 tab = Tab.under(service.kind, target)
             }
         }
@@ -683,6 +689,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (about.incident != null) return { hub.openIncident = about.incident }
             return hub.nodes.firstOrNull { it.serviceId == about.service && it.id == about.id }?.let { node -> { hub.openNode = node } }
         }
+        if (about.type == About.RULE) return { openRule(about.id) }
         if (about.type == About.SCRIPT) return hub.scripts.firstOrNull { it.id == about.id && it.menu }?.let { script -> { menu.open(script) } }
         val target = about.target ?: return null
         return hub.services.orEmpty().firstOrNull { it.id == about.service && it.enabled }?.let { service -> { enter(service, target) } }
@@ -692,6 +699,52 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun openHome() {
         closeLayers()
         tab = Tab.HOME
+    }
+
+    /** 别的 App 分享过来、还没有接着做的。 */
+    var shared by mutableStateOf<Pair<ShareTo, Shared>?>(null)
+
+    /** 正在选放在网盘哪里的。 */
+    var storing by mutableStateOf<Shared?>(null)
+
+    /** 打开对应的页面并填好，仍由用户自己提交。 */
+    fun takeShared() {
+        val (to, what) = shared ?: return
+        shared = null
+        closeLayers()
+        val service = hub.services?.firstOrNull { it.kind == to.kind && it.enabled } ?: return show("这个模块已停用或移除")
+        if (to == ShareTo.DRIVE || to == ShareTo.BOOKMARK) {
+            storing = what
+            return
+        }
+        if (to == ShareTo.MAIL) {
+            // 没写完的邮件不能盖掉。
+            mail.draft = mail.draft.run { copy(subject = subject.ifEmpty { if (what.link != null) what.name else what.title }, body = listOf(body, what.text).filter { it.isNotBlank() }.joinToString("\n\n")) }
+            return openMail(HubService.MAIL, service.id, WidgetViews.WRITE)
+        }
+        enter(service, when (to) {
+            ShareTo.SUB -> "edit/sub/"
+            ShareTo.RENEW -> "edit"
+            else -> "new"
+        })
+        // 登录失效时先去重新登录，不留着内容。
+        if (panel.service?.id == service.id) panel.given = what
+    }
+
+    /** 从上传的通知打开网盘的传输页。 */
+    fun openTransfers() {
+        closeLayers()
+        val service = Transfers.items.firstOrNull()?.service
+        val drive = hub.services?.firstOrNull { it.id == service } ?: service?.let { HubService(it, "openlist", "网盘", "", true) } ?: return
+        panel.open(drive)
+        tab = Tab.TRANSFERS
+    }
+
+    /** 打开自动处理里的一次运行。 */
+    fun openRule(run: String) {
+        closeLayers()
+        rules.openRun = run
+        openSettings(SettingsPage.RULES)
     }
 
     /** 从桌面组件点“写邮件”，页面准备好后打开。 */
@@ -708,6 +761,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             closeLayers()
             return menu.open(script ?: NoticeSource(id, "script", mail, NoticeLevel.RING, telegram = false, nightMute = false, token = null, lastAt = null, menu = true))
         }
+        if (kind == About.RULE) return openRule(mail)
         val known = hub.services?.firstOrNull { it.id == id }
         if (hub.services != null && known?.enabled != true) return show("${if (kind == HubService.MAIL) "邮件" else if (kind == "mailpit") "这个 Mailpit" else known?.name ?: "这个模块"}已停用或移除")
         closeLayers()
@@ -990,4 +1044,4 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** 服务列表还没读到时，先用这个名称。 */
-private val SERVICE_NAMES = mapOf("npm" to "反向代理", "substore" to "Sub-Store", "renewlet" to "Renewlet", "sites" to "网址监测", "docker" to "容器")
+private val SERVICE_NAMES = mapOf("npm" to "反向代理", "substore" to "Sub-Store", "renewlet" to "Renewlet", "sites" to "网址监测", "docker" to "容器", "openlist" to "网盘")

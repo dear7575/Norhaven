@@ -73,6 +73,9 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
     /** 指定路径返回的错误内容；Norhaven 自己的接口在前面加“own ”。 */
     val failures = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
 
+    /** ClawEmail 每封邮件里的附件。 */
+    var attachments = JSONArray()
+
     /** 模拟响应慢的服务器。 */
     var delayMs = 0L
 
@@ -87,6 +90,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
     val url get() = server.url("/").toString().trimEnd('/')
 
     init {
+        hub.address = url
         mailboxes += mailbox("info@mail.example", "claw-1", "root", 2)
         mailboxes += mailbox("info.work@mail.example", "claw-1", "work", 1)
         mailboxes += mailbox("test@pit.example", "inbucket", "pit", null)
@@ -238,7 +242,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
             id != null && path.startsWith("/api/mails/") -> {
                 val mail = mails.firstOrNull { it.getLong("id") == id } ?: return json(JSONObject().put("error", "mail not found"), 404)
                 mail.put("read_at", now.toString())
-                json(JSONObject(mail.toString()).put("attachments", JSONArray()))
+                json(JSONObject(mail.toString()).put("attachments", attachments))
             }
             path == "/api/duck/addresses" -> page(
                 duck.sortedByDescending { it.getString("created_at") }.drop(query("offset")!!.toInt()).take(query("limit")!!.toInt()), duck.size,
@@ -282,6 +286,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
             listOf("x-device-token", "x-admin-password").mapNotNullTo(githubTokens) { request.headers[it] }
             return when {
                 githubDown -> MockResponse.Builder().code(504).build()
+                path.startsWith("/github-drive/") -> hub.drive.files.keys.first { "${it.hashCode()}" == path.substringAfterLast('/') }.let { MockResponse.Builder().body(Buffer().write(hub.drive.bytes(it))).build() }
                 path.startsWith("/github/download/") -> MockResponse.Builder().code(302).addHeader("location", "/github-files/app").build()
                 else -> installer()
             }
@@ -291,6 +296,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         if (token != null && phone == null) return json(JSONObject().put("error", "这台手机已退出，请重新登录"), 401)
         if (token == null && request.headers["x-admin-password"] != password) return json(JSONObject().put("error", "unauthorized"), 401)
         fun query(name: String) = request.url.queryParameter(name)
+        if (path.endsWith("/content")) return if (request.method == "PUT") json(hub.drive.take(query("path")!!, request.body?.toByteArray() ?: ByteArray(0))) else MockResponse.Builder().body(Buffer().write(hub.drive.bytes(query("path")!!))).build()
         val raw = request.body?.utf8().orEmpty()
         val body = raw.takeIf { it.startsWith("{") }?.let(::JSONObject)
         if (body != null) bodies[route] = body

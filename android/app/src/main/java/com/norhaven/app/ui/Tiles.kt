@@ -119,7 +119,9 @@ val Tab.icon
         Tab.WATCHED -> Glyph.Pulse
         Tab.CONTAINERS -> Glyph.Box
         Tab.MACHINES -> Glyph.Server
-        Tab.MAIL_SET, Tab.PIT_SET, Tab.KOMARI_SET, Tab.NPM_SET, Tab.STORE_SET, Tab.RENEW_SET, Tab.WATCHED_SET, Tab.DOCKER_SET -> Glyph.Gear
+        Tab.DRIVE -> Glyph.Folder
+        Tab.TRANSFERS -> Glyph.Transfer
+        Tab.MAIL_SET, Tab.PIT_SET, Tab.KOMARI_SET, Tab.NPM_SET, Tab.STORE_SET, Tab.RENEW_SET, Tab.WATCHED_SET, Tab.DOCKER_SET, Tab.DRIVE_SET -> Glyph.Gear
     }
 
 /** 可以接入的服务；[short] 用在位置窄的地方。 */
@@ -132,6 +134,7 @@ val SERVICES = linkedMapOf(
     "npm" to ServiceKind("Nginx Proxy Manager", "NPM", "管理反向代理、证书和访问控制", Glyph.Globe, Hue.PURPLE),
     "substore" to ServiceKind("Sub-Store", "Sub-Store", "管理订阅、文件和分享链接", Glyph.Feed, Hue.TEAL),
     "renewlet" to ServiceKind("Renewlet", "Renewlet", "管理续费项目，查看日历和花费", Glyph.Pay, Hue.AMBER),
+    "openlist" to ServiceKind("网盘", "OpenList", "连接 OpenList，看网盘里的文件，上传、下载和存附件", Glyph.Folder, Hue.BLUE),
     "docker" to ServiceKind("容器", "容器", "看各台机器上的 Docker 容器，重启和更新", Glyph.Box, Hue.TEAL),
     "sites" to ServiceKind("网址监测", "网址监测", "定时打开你的网站，打不开时提醒", Glyph.Pulse, Hue.GREEN),
 )

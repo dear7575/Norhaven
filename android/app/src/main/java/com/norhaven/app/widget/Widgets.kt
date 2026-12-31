@@ -101,13 +101,14 @@ object Widgets {
     /** 桌面上的 [id] 是哪一种，不是自己的或已经移走时为空。 */
     fun kindOf(context: Context, id: Int): WidgetKind? = WidgetKind.entries.firstOrNull { id in ids(context, it) }
 
-    /** 同时来的几次请求只读一次，但开始读以后才来的会再读一次。 */
-    suspend fun update(context: Context) {
+    /** 同时来的几次请求只读一次，但开始读以后才来的会再读一次；[extra] 是下拉栏按钮要的，不在桌面上也读。 */
+    suspend fun update(context: Context, extra: Set<WidgetKind> = emptySet()) {
         val mine = wanted.incrementAndGet()
         lock.withLock {
-            if (done >= mine) return
+            val placed = placed(context)
+            if (done >= mine && placed.containsAll(extra)) return
             done = wanted.get()
-            val kinds = placed(context).ifEmpty { return }
+            val kinds = (placed + extra).ifEmpty { return }
             val store = Store(context)
             val session = store.session()
             if (session != null) {

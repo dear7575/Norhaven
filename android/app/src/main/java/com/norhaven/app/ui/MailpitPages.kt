@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.norhaven.app.AppModel
+import com.norhaven.app.DriveModel
 import com.norhaven.app.MailpitModel
 import com.norhaven.app.PitFilter
 import com.norhaven.app.PitView
@@ -232,6 +233,11 @@ private fun PitMailPage(model: AppModel, spot: Spot) {
                         detail.files.forEachIndexed { index, file ->
                             if (index > 0) Divider()
                             SettingRow(file.name, Glyph.File, value = byteText(file.size.toDouble()), trailing = { Glyph(Glyph.Download, 16.dp, "下载", palette.faint) }) { pit.download(id, file) }
+                        }
+                        val service = model.panel.service
+                        if (service != null && DriveModel.of(model).isNotEmpty()) {
+                            Divider()
+                            KeepRow(model, service.id, id, detail.files.map { Part(it.id, it.name, it.size) }, detail.mail.senderAddress.ifEmpty { null })
                         }
                     }
                     AppButton("删除", Modifier.fillMaxWidth(), ButtonKind.DANGER, Glyph.Trash, feel = Feel.HEAVY) {
