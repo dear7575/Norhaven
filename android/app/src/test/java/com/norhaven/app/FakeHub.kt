@@ -30,6 +30,10 @@ class FakeHub(private val now: Instant) {
     val komari = FakeKomari(now, nodes)
     val pit = FakeMailpit(now)
     val watched = FakeSites(now)
+    val containers = FakeContainers(now)
+
+    /** 还没结束的离线，以及各次的经过。 */
+    val incidents = CopyOnWriteArrayList<JSONObject>()
 
     /** 正在发生的告警。 */
     val alerts = CopyOnWriteArrayList<JSONObject>()
@@ -79,6 +83,24 @@ class FakeHub(private val now: Instant) {
         source("svc-w1", "sites", "网址监测", "ring", null, 60)
     }
 
+    fun addDocker() {
+        services += JSONObject("""{"id":"d1","kind":"docker","name":"容器","baseUrl":"","hasSecret":false,"account":"","method":"open"}""")
+        source("svc-d1", "docker", "容器", "ring", null, 60)
+    }
+
+    /** 东京 02 离线，影响两个网址和一台机器的小程序；[over] 时已经恢复。 */
+    fun addIncident(over: Boolean = false) {
+        fun at(seconds: Long) = now.minusSeconds(seconds).epochSecond
+        fun one(kind: String, name: String, from: Long, about: JSONObject?) = JSONObject().put("kind", kind).put("name", name).put("note", "").put("started", at(from)).put("ended", if (over) at(60) else JSONObject.NULL).put("about", about ?: JSONObject.NULL)
+        incidents += JSONObject().put("id", 7).put("service", "k1").put("node", "n1").put("name", "东京 02").put("started", at(730)).put("told", at(600)).put("ended", if (over) at(90) else JSONObject.NULL).put("seconds", if (over) 640 else 730)
+            .put("items", JSONArray(listOf(
+                one("site", "博客", 640, JSONObject("""{"type":"site","service":"w1","id":"1","name":"博客"}""")), one("site", "网盘", 635, JSONObject("""{"type":"site","service":"w1","id":"2","name":"网盘"}""")),
+                one("docker", "东京 02", 420, JSONObject("""{"type":"docker","service":"d1","id":"h2","name":"东京 02"}""")), one("script", "备份脚本", 300, null),
+            )))
+        add("svc-k1", if (over) "东京 02 已恢复在线" else "东京 02 离线，影响 2 个网址", if (over) "离线 11 分钟，2 个网址都恢复了" else "博客、网盘", 10, alert = !over)
+            .put("about", JSONObject("""{"type":"node","service":"k1","id":"n1","name":"东京 02","incident":7}"""))
+    }
+
     fun addMailpit() {
         services += JSONObject("""{"id":"p1","kind":"mailpit","name":"Mailpit","baseUrl":"http://mailpit:8025","hasSecret":true,"account":"","method":"open"}""")
         source("svc-p1", "mailpit", "Mailpit", "ring", null, 60)
@@ -115,6 +137,10 @@ class FakeHub(private val now: Instant) {
             if (services.none { it.getString("kind") == "sites" }) addSites()
             return JSONObject().put("service", overview(services.first { it.getString("kind") == "sites" }))
         }
+        if (body.getString("kind") == "docker") {
+            if (services.none { it.getString("kind") == "docker" }) addDocker()
+            return JSONObject().put("service", overview(services.first { it.getString("kind") == "docker" }))
+        }
         if (body.getString("password") == "wrong") return error(if (body.getString("kind") == "komari") "用户名或密码不正确" else "邮箱或密码不正确")
         waiting = body.getString("kind")
         if (body.getString("password") == "need-code") return JSONObject().put("ticket", "t1").put("seconds", 300).put("recovery", false)
@@ -145,6 +171,7 @@ class FakeHub(private val now: Instant) {
             return item.put("state", "ok").put("summary", "${watched.items.size - down.size} 个能打开 · ${down.size} 个打不开")
                 .put("issues", JSONArray(down.map { JSONObject().put("key", "site:${it.getString("id")}").put("title", "${it.getString("name")} 打不开").put("detail", it.getString("error")).put("target", "sites/${it.getString("id")}") }))
         }
+        if (service.getString("kind") == "docker") return item.put("state", "ok").put("summary", containers.summary).put("issues", containers.issues)
         if (service.getString("kind") == "mailpit") return item.put("state", "ok").put("summary", pit.summary).put("counts", pit.counts)
         if (service.getString("kind") == "renewlet") {
             item.put("state", "ok").put("summary", "6 项使用中 · 30 天内 5 项要付").put("issues", renewlet.issues())
@@ -247,6 +274,7 @@ class FakeHub(private val now: Instant) {
             "renewlet" -> renewlet.answer(method, path, body, query)
             "mailpit" -> pit.answer(method, path, body, query)
             "sites" -> watched.answer(method, path, body)
+            "docker" -> containers.answer(method, path, body, query)
             else -> store.answer(method, path, if (raw.startsWith("[")) JSONArray(raw) else body, query)
         }
 
@@ -258,6 +286,8 @@ class FakeHub(private val now: Instant) {
         val ok = JSONObject().put("success", true)
         return when {
             route == "GET /api/hub/overview" -> items(services.map(::overview)).put("encryption", encryption).put("alerts", JSONArray(alerts))
+                .put("incidents", JSONArray(incidents.filter { it.isNull("ended") }.map { JSONObject().put("id", it.getLong("id")).put("service", it.getString("service")).put("node", it.getString("node")) }))
+            path.startsWith("/api/hub/incidents/") -> incidents.firstOrNull { "${it.getLong("id")}" == part[4] } ?: error("没有找到这次离线的记录")
             route == "POST /api/hub/services/login" -> login(body)
             path.startsWith("/api/hub/services/login/") -> if (body.getString("code") == "123456") entered(JSONObject()) else error("验证码不正确")
             path.startsWith("/api/hub/jobs/") -> JSONObject().put("data", npm.jobs.getValue(part[4]))

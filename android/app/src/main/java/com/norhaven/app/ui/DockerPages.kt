@@ -69,7 +69,7 @@ private fun usage(box: Container) = listOfNotNull(box.cpu?.let { "处理器 ${"%
 
 /** 出问题的那一行里写什么：“2 小时前退出，香港 01”。 */
 fun troubleNote(box: Container): String {
-    val what = if (box.trouble == "exit") since(box.finishedAt)?.let { "$it 前退出" } else null
+    val what = if (box.trouble == "exit") since(box.finishedAt)?.let { "${it}前退出" } else null
     return listOf(what ?: box.note, box.hostName).filter { it.isNotEmpty() }.joinToString("，")
 }
 
@@ -527,7 +527,7 @@ private fun LogPage(model: AppModel, key: String, onBack: () -> Unit) {
                     }
                 }
             }
-            item { FilterBar("日志", listOf(FilterGroup("行数", listOf("100", "200", "500").map { FilterOption(it, "最近 $it 行") }, count, sort = true) { count = it }), top = 16.dp) }
+            item { FilterBar("日志", listOf(FilterGroup("行数", listOf("200", "100", "500").map { FilterOption(it, "最近 $it 行") }, count) { count = it }), "最近 200 行", top = 16.dp) }
             block(0.dp) { Segments(listOf("all" to "全部", "bad" to "只看错误 $bad"), only) { only = it } }
             if (shown.isEmpty()) item { EmptyState(if (lines.isEmpty()) "没有日志" else "没有找到") }
             else block(12.dp) {

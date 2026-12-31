@@ -279,12 +279,13 @@ class Runner:
         """在 App 里移除后，把自己也删掉。"""
 
         logger.info("已在 App 里移除，正在卸载")
-        self.stopped.set()
         if self.own:
             try:
                 self.engine.remove(self.own)
             except EngineError as exc:
                 logger.warning("没有卸载：%s", exc)
+        # 主线程等着这个信号退出；先退出的话，删除的请求发不出去，Docker 又会把它拉起来。
+        self.stopped.set()
 
     # ---------- 启动 ----------
 

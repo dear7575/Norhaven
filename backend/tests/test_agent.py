@@ -376,7 +376,10 @@ def test_removed_agent_uninstalls_itself(bench) -> None:
     for _ in range(2):
         bench.runner._guard(bench.runner.report)
     assert bench.docker.names() == {"norhaven-agent": "running"}
+    remove, early = bench.runner.engine.remove, []
+    bench.runner.engine.remove = lambda key: (early.append(bench.runner.stopped.is_set()), remove(key))
     bench.runner._guard(bench.runner.report)
+    assert early == [False], "先退出就来不及删除了"
     assert bench.docker.names() == {} and bench.runner.stopped.is_set()
 
 
