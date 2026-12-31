@@ -130,17 +130,18 @@ private fun Hello(model: AppModel, issues: Int, empty: Boolean) = Headline(greet
 @Composable
 private fun BoardLinks(model: AppModel, editable: Boolean) = Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), Arrangement.Center, Alignment.CenterVertically) {
     @Composable
-    fun link(text: String, icon: ImageVector, page: SettingsPage) = Row(
-        Modifier.heightIn(min = 44.dp).clip(CircleShape).tap { model.settings = page }.padding(horizontal = 13.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
+    fun link(text: String, icon: ImageVector, onClick: () -> Unit) = Row(
+        Modifier.heightIn(min = 44.dp).clip(CircleShape).tap(onClick = onClick).padding(horizontal = 9.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
     ) {
         Glyph(icon, 15.dp, tint = palette.text3)
         Label(text, Type.value, color = palette.text2)
     }
     if (editable) {
-        link("添加模块", Glyph.Plus, SettingsPage.ADD)
-        link("编辑看板", Glyph.Tune, SettingsPage.BOARD)
+        link("添加模块", Glyph.Plus) { model.settings = SettingsPage.ADD }
+        link("编辑看板", Glyph.Tune) { model.settings = SettingsPage.BOARD }
+        link("大屏", Glyph.Screen) { model.wall = true }
     }
-    link("设置", Glyph.Gear, SettingsPage.MAIN)
+    link("设置", Glyph.Gear) { model.settings = SettingsPage.MAIN }
 }
 
 /** 一个模块都没有时。 */

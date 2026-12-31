@@ -63,7 +63,7 @@ class Store(context: Context) {
 
     /** 模块的顺序、总览的卡片这类设置，放到服务器上一起备份。 */
     fun layout(): JSONObject = JSONObject().put("modules", modules).put("board", board).put("boardCounts", boardCounts).put("ignored", JSONArray(ignored.toList()))
-        .put("start", start).put("nodeSeconds", nodeSeconds).put("widgetSkin", widgetSkin)
+        .put("start", start).put("nodeSeconds", nodeSeconds).put("widgetSkin", widgetSkin).put("mapHome", mapHome)
 
     /** 用上备份里的设置，没有的不动。 */
     fun applyLayout(value: JSONObject) {
@@ -74,6 +74,7 @@ class Store(context: Context) {
         value.text("start")?.let { start = it }
         value.optInt("nodeSeconds").takeIf { it > 0 }?.let { nodeSeconds = it }
         value.text("widgetSkin")?.let { widgetSkin = it }
+        value.text("mapHome")?.let { mapHome = it }
     }
 
     /** 还没有调整过模块和总览。 */
@@ -83,6 +84,11 @@ class Store(context: Context) {
     var widgets: String?
         get() = prefs.getString("widgets", null)?.let { runCatching { decrypt(it) }.getOrNull() }
         set(value) = prefs.edit { putString("widgets", value?.let(::encrypt)) }
+
+    /** 和 AI 助手的对话，加密保存；解不开时当作没有。 */
+    var chat: String?
+        get() = prefs.getString("chat", null)?.let { runCatching { decrypt(it) }.getOrNull() }
+        set(value) = prefs.edit { putString("chat", value?.let(::encrypt)) }
 
     /** App 闪退和读取失败的记录，新的在前，格式见 Problems。 */
     var problems: String
@@ -131,6 +137,16 @@ class Store(context: Context) {
     fun drivePlaces(service: String): List<String> = prefs.getString("drive-places-$service", null).orEmpty().split('\n').filter { it.isNotEmpty() }
 
     fun usePlace(service: String, folder: String) = prefs.edit { putString("drive-places-$service", (listOf(folder) + drivePlaces(service)).distinct().take(3).joinToString("\n")) }
+
+    /** 地图上看的是哪条监测线路，为空时是平均值。 */
+    var mapLine: String
+        get() = prefs.getString("mapLine", null).orEmpty()
+        set(value) = prefs.edit { putString("mapLine", value) }
+
+    /** 地图上“我在哪”，为空时用默认的。 */
+    var mapHome: String?
+        get() = prefs.getString("mapHome", null)
+        set(value) = prefs.edit { putString("mapHome", value) }
 
     /** 停在节点页面时每隔几秒刷新。 */
     var nodeSeconds: Int
@@ -252,6 +268,7 @@ class Store(context: Context) {
         remove("widgets")
         remove("lastNoticeId")
         remove("kinds")
+        remove("chat")
     }
 
     internal fun encrypt(value: String): String {

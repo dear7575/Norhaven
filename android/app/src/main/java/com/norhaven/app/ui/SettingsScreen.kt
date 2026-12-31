@@ -140,6 +140,10 @@ fun SettingsScreen(
             SettingsPage.TILES -> TilePage(model, back)
             SettingsPage.RULES -> RulesPage(model, back)
             SettingsPage.RULE -> RulePage(model, back)
+            SettingsPage.CHAT -> ChatPage(model, back)
+            SettingsPage.ASSISTANT -> AssistantPage(model, back)
+            SettingsPage.AI_MODEL -> AiModelPage(model, back)
+            SettingsPage.SENT -> SentPage(model, back)
             SettingsPage.LOCK -> PageFrame("安全", back) {
                 block(14.dp) {
                     Group("应用锁定", if (system.canLock) "离开一分钟后再打开需要验证，最近任务里也不显示内容。可以使用指纹、面容或锁屏密码。" else "请先在手机系统里设置锁屏密码。") {
@@ -187,6 +191,8 @@ private fun MainPage(model: AppModel, system: SystemState, theme: String, notify
                 SettingRow("模块", Glyph.Layers, value = if (model.hub.services == null) null else "${model.modules.size}", go = Go.NEXT) { model.openSettings(SettingsPage.MODULES) }
                 Divider()
                 SettingRow("自动处理", Glyph.Bolt, note = "出了事自己先处理", go = Go.NEXT) { model.openSettings(SettingsPage.RULES) }
+                Divider()
+                SettingRow("AI 助手", Glyph.Spark, value = model.assistant.home?.let { onOff(it.on) }, go = Go.NEXT) { model.openSettings(SettingsPage.ASSISTANT) }
             }
         }
         block {

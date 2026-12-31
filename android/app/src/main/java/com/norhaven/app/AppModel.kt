@@ -72,7 +72,7 @@ import org.json.JSONObject
 
 /** 盖在模块上面的整页设置；[MAIN] 是 App 自己的设置，其他的从它、从模块自己的设置或从总览打开。 */
 enum class SettingsPage {
-    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, PHOTO, TILES, RULES, RULE, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
+    MAIN, NOTIFY, CONNECT, PHONES, TELEGRAM, LOG, WATCH, BRIEF, LOOK, ICON, FEEL, LOCK, WIDGETS, PHOTO, TILES, RULES, RULE, CHAT, ASSISTANT, AI_MODEL, SENT, NETWORK, BACKUP, DAV, RESTORE, ABOUT, RELEASES, PROBLEMS,
 
     /** 添加和管理模块，[MODULE] 是其中一个，[SERVICE] 和 [ACTIONS] 是某个服务的连接和操作记录，[ALERTS] 是 Komari 的告警规则。 */
     MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD, ALERTS,
@@ -133,6 +133,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var feelOn by mutableStateOf(store.feel)
         private set
 
+    /** 正在大屏模式里。 */
+    var wall by mutableStateOf(false)
+
+    /** 地图上看的监测线路，为空时是平均值。 */
+    var mapLine by mutableStateOf(store.mapLine)
+        private set
+
+    /** 地图上“我在哪”。 */
+    var mapHome by mutableStateOf(store.mapHome)
+        private set
+
     /** 停在节点页面时每隔几秒刷新。 */
     var nodeSeconds by mutableStateOf(store.nodeSeconds)
         private set
@@ -164,6 +175,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val update = UpdateModel(this, viewModelScope)
     val alerts = AlertModel(this)
     val rules = RuleModel(this)
+    val assistant = AssistantModel(this, viewModelScope)
     val links = LinkModel(this)
 
     /** 正在修改提醒方式的来源。 */
@@ -276,6 +288,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         boardCounts = BoardCard.countsOf(store.boardCounts)
         start = StartModule.of(store.start)
         nodeSeconds = store.nodeSeconds
+        mapHome = store.mapHome
         ignored = store.ignored
         dressWidgets(Skin.of(store.widgetSkin))
     }
@@ -319,6 +332,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         Push.stop(app, previous, leave = true)
         Notifier.cancelAll(app)
         session = null
+        wall = false
         settings = null
         server = ServerState()
         mail.leave()
@@ -333,6 +347,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         storing = null
         alerts.clear()
         rules.clear()
+        assistant.clear()
         links.clear()
         levelOf = null
         tab = Tab.HOME
@@ -378,6 +393,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (session == null) return
         mail.reload()
         hub.reload()
+        viewModelScope.launch { assistant.load() }
         if (tab == Tab.HOME) board.load()
         // 别处来了新邮件或读过了，跟着更新。
         if (tab.kind == "mailpit") panel.reload()
@@ -480,6 +496,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** 从 App 外面打开一项内容之前，先关掉盖在上面的页面和正在进行的搜索，否则会被挡住。 */
     fun closeLayers() {
+        wall = false
         mail.closeDetail()
         settings = null
         levelOf = null
@@ -903,6 +920,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun refreshNodesEvery(seconds: Int) {
         store.nodeSeconds = seconds
         nodeSeconds = seconds
+    }
+
+    fun showLine(name: String) {
+        store.mapLine = name
+        mapLine = name
+    }
+
+    fun moveHome(name: String) {
+        store.mapHome = name
+        mapHome = name
     }
 
     fun setFeel(on: Boolean) {

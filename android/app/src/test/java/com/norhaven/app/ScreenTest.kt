@@ -475,6 +475,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("通知编号 2085")
         shot("settings-log")
         leave()
+        find("版本 ${BuildConfig.VERSION_NAME}")
         assertTrue("顶部是 App 自己，不显示服务器域名", rule.onAllNodesWithText("版本 ${BuildConfig.VERSION_NAME}").fetchSemanticsNodes().size == 1)
         enter("Norhaven", SettingsPage.ABOUT)
         waitFor("项目主页")

@@ -12,7 +12,7 @@ enum class Tab(val kind: String, val label: String) {
     HOME("home", "总览"), NOTICES("notices", "通知"),
     INBOX("mail", "收件"), DUCK("mail", "Duck"), BOXES("mail", "邮箱"), MAIL_SET("mail", "设置"),
     PIT_INBOX("mailpit", "收件"), PIT_ADDRESSES("mailpit", "地址"), PIT_SET("mailpit", "设置"),
-    KOMARI("komari", "节点"), PINGS("komari", "监测"), KOMARI_SET("komari", "设置"),
+    KOMARI("komari", "节点"), MAP("komari", "地图"), PINGS("komari", "监测"), KOMARI_SET("komari", "设置"),
     SITES("npm", "站点"), CERTS("npm", "证书"), ACCESS("npm", "访问控制"), NPM_SET("npm", "设置"),
     SUBS("substore", "订阅"), FILES("substore", "文件"), SHARES("substore", "分享"), SYNC("substore", "同步"), STORE_SET("substore", "设置"),
     RENEWALS("renewlet", "续费"), CALENDAR("renewlet", "日历"), STATS("renewlet", "统计"), RENEW_SET("renewlet", "设置"),

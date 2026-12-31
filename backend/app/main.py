@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app import __version__
+from app.api.assistant import router as assistant_router
 from app.api.backup import router as backup_router
 from app.api.docker import router as docker_router
 from app.api.devices import router as devices_router
@@ -106,6 +107,7 @@ def create_app() -> FastAPI:
     app.include_router(phone_router)
     app.include_router(links_router)
     app.include_router(rules_router)
+    app.include_router(assistant_router)
     app.include_router(backup_router)
 
     @app.middleware("http")

@@ -279,6 +279,20 @@ TABLES = (
       updated_at INTEGER NOT NULL
     )
     """,
+    # AI 助手每次发出去的全部内容，只保留 30 天。
+    """
+    CREATE TABLE IF NOT EXISTS assistant_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      at INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      model TEXT NOT NULL,
+      host TEXT NOT NULL,
+      sent TEXT NOT NULL,
+      answer TEXT NOT NULL DEFAULT '',
+      error TEXT NOT NULL DEFAULT ''
+    )
+    """,
 )
 # 后来增加的列，旧数据库启动时补上。
 ADDED_COLUMNS = {

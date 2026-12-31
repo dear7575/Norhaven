@@ -152,6 +152,8 @@ class DockerScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("这一批")
         shot("docker-batch")
         assertEquals(listOf("h1/norhaven", "h1/openlist"), docker.bodies.getValue("POST update-all").getJSONArray("items").let { list -> List(list.length()) { list.getString(it) } })
+        // 两个都更新完要轮询十来次，分开等，电脑忙的时候才不会超时。
+        waitUntil { docker.tasks.any { it.getString("state") == "done" } }
         waitUntil { docker.tasks.all { it.getString("state") == "done" } }
         waitFor("已更新")
         back()

@@ -1,0 +1,289 @@
+"""把用户勾选的内容整理成一段数据，给 AI 助手回答问题用；没有勾选的一个字都不读。"""
+
+import ipaddress
+import logging
+import re
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, tzinfo
+from typing import Any
+
+from agent.clean import MASK, clean
+from app.services.docker import DockerService, docker_service
+from app.services.hub import HubService, hub_service
+from app.services.links import LinkService, link_service
+from app.services.outside import parse_time
+from app.services.sites import SiteStore
+from app.services.verification_code import CANDIDATE, KEYWORD
+
+
+logger = logging.getLogger(__name__)
+# 能勾选的内容，和分别来自哪些模块；为空的是 Norhaven 自己的。
+SEES = {"nodes": ("komari",), "renew": ("renewlet",), "sites": ("npm", "sites", "docker"), "notices": (), "mails": ("clawemail", "mailpit")}
+TITLES = {"nodes": "节点", "outages": "节点离线记录", "renew": "续费", "monthly": "每月花费", "proxies": "站点", "certs": "证书", "watched": "网址监测", "breaks": "网址断开记录",
+          "containers": "容器", "notices": "通知", "mails": "邮件"}
+HISTORY_HOURS = 168
+HISTORY_SECONDS = 1800
+BREAK_DAYS = 30
+MAX_NODES, MAX_ROWS, MAX_MAILS = 40, 200, 20
+GB = 1024 ** 3
+_IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\w)")
+_IPV6 = re.compile(r"(?<![\w:])[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?![\w:])", re.I)
+_QUERY = re.compile(r"(https?://[^\s?#\"'<>）)]+)[?#][^\s\"'<>）)]*", re.I)
+# 很长、字母数字混在一起的多半是密钥。
+_LONG = re.compile(r"(?<![\w-])(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{32,}(?![\w-])", re.ASCII)
+
+
+def _ip(match: re.Match[str]) -> str:
+    try:
+        ipaddress.ip_address(match.group())
+    except ValueError:
+        return match.group()
+    return "[IP]"
+
+
+def hide(text: str, limit: int = 100_000) -> str:
+    """去掉验证码、密码、Token、IP 和网址后面的参数。靠规则识别，不保证认出每一种写法。"""
+
+    text = _QUERY.sub(r"\1", text)
+    text = _LONG.sub(MASK, clean(text, limit))
+    text = _IPV6.sub(_ip, _IPV4.sub(_ip, text))
+    # 提到验证码的文字里，像验证码的都去掉，宁可多去一点。
+    return CANDIDATE.sub(MASK, text) if KEYWORD.search(text) else text
+
+
+def percent(used: Any, total: Any) -> int | None:
+    """占比，读不到时为空。"""
+
+    return round(used / total * 100) if isinstance(used, (int, float)) and total else None
+
+
+def _mean(values: list[Any]) -> float | None:
+    found = [value for value in values if isinstance(value, (int, float))]
+    return round(sum(found) / len(found), 1) if found else None
+
+
+class Facts:
+    """一次提问用到的数据；[refs] 是每个编号对应 App 里的什么，[charts] 是可以画成图的数字。"""
+
+    def __init__(self) -> None:
+        """从空的开始。"""
+
+        self.sections: dict[str, list[dict[str, Any]]] = {}
+        self.refs: dict[str, dict[str, str]] = {}
+        self.charts: dict[str, dict[str, Any]] = {}
+        self.failed: list[str] = []
+
+    def add(self, section: str, prefix: str, kind: str, service: dict[str, Any], target: str, name: str, values: dict[str, Any]) -> str:
+        """加一项，返回它的编号；空的内容不写进去。"""
+
+        rows = self.sections.setdefault(section, [])
+        key = f"{prefix}{sum(one.startswith(prefix) and one[len(prefix):].isdigit() for one in self.refs) + 1}"
+        self.refs[key] = {"type": kind, "service": service["id"], "serviceKind": service["kind"], "serviceName": service["name"], "id": target, "name": name}
+        rows.append({"编号": key, "名称": name, **{title: value for title, value in values.items() if value not in (None, "", [])}})
+        return key
+
+    def plot(self, metric: str, title: str, unit: str, key: str, value: float | None) -> None:
+        """记下一个可以画图的数字。"""
+
+        if value is not None:
+            self.charts.setdefault(metric, {"title": title, "unit": unit, "rows": []})["rows"].append({"ref": key, "name": self.refs[key]["name"], "value": value})
+
+    def cleaned(self) -> dict[str, list[dict[str, Any]]]:
+        """去掉敏感内容以后要发出去的数据。"""
+
+        def tidy(value: Any) -> Any:
+            if isinstance(value, str):
+                return hide(value)
+            if isinstance(value, list):
+                return [tidy(item) for item in value]
+            return {hide(str(key)): tidy(item) for key, item in value.items()} if isinstance(value, dict) else value
+
+        return {TITLES[name]: tidy(rows) for name, rows in self.sections.items() if rows}
+
+
+class FactReader:
+    """从已添加的模块里读取数据，只读不改；一个模块连不上不影响其他的。"""
+
+    def __init__(self, hub: HubService = hub_service, docker: DockerService = docker_service, links: LinkService = link_service, clock: Callable[[], float] = time.time) -> None:
+        """初始化。"""
+
+        self.hub = hub
+        self.docker = docker
+        self.links = links
+        self.clock = clock
+        self.sites = SiteStore(hub.repository.engine)
+        self.history: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+
+    def available(self) -> list[str]:
+        """现在有内容可以勾选的几种。"""
+
+        kinds = {service["kind"] for service in self.hub.repository.services() if service["enabled"]}
+        return [name for name, needs in SEES.items() if not needs or kinds & set(needs)]
+
+    def read(self, sees: set[str], zone: tzinfo) -> Facts:
+        """读取勾选的内容。"""
+
+        facts = Facts()
+        readers = {"komari": ("nodes", self._nodes), "renewlet": ("renew", self._renew), "npm": ("sites", self._proxies), "sites": ("sites", self._sites), "docker": ("sites", self._containers),
+                   "clawemail": ("mails", self._clawemail), "mailpit": ("mails", self._mailpit)}
+        services = [service for service in self.hub.repository.services() if service["enabled"] and service["kind"] in readers and readers[service["kind"]][0] in sees]
+        homes = self._homes(services)
+        for service in services:
+            try:
+                readers[service["kind"]][1](facts, service, zone, homes)
+            except Exception as exc:
+                logger.info("AI 助手没有读到内容：service=%s error=%s", service["id"], exc)
+                facts.failed.append(service["name"])
+        if "nodes" in sees:
+            self._outages(facts, zone)
+        if "notices" in sees:
+            facts.sections["notices"] = [
+                {"时间": self._date(found.timestamp() if (found := parse_time(row["created_at"])) else None, zone), "来源": row["source_name"], "标题": row["title"], "内容": row["body"][:200]}
+                for row in self.hub.repository.notices(60)[0]
+            ]
+        return facts
+
+    @staticmethod
+    def _date(at: float | None, zone: tzinfo, day: bool = False) -> str:
+        if not at:
+            return ""
+        return datetime.fromtimestamp(at, zone).strftime("%Y-%m-%d" if day else "%m-%d %H:%M")
+
+    def _homes(self, services: list[dict[str, Any]]) -> dict[str, str]:
+        """站点、网址、容器所在机器和续费项目各属于哪个节点；没有节点时为空。"""
+
+        if not any(service["kind"] in {"renewlet", "npm", "sites", "docker"} for service in services):
+            return {}
+        try:
+            found = self.links.everything()
+        except Exception as exc:
+            logger.info("AI 助手没有读到关联：%s", exc)
+            return {}
+        names = {node["id"]: node["name"] for node in found["nodes"]}
+        return {item["id"]: names[item["node"]] for item in found["objects"] if item["node"] in names}
+
+    # ---------- 节点 ----------
+
+    def _week(self, service_id: str, node_id: str) -> dict[str, Any]:
+        """一个节点最近 7 天的平均值，半小时内不重复读。"""
+
+        cached = self.history.get((service_id, node_id))
+        if cached and self.clock() - cached[0] < HISTORY_SECONDS:
+            return cached[1]
+        try:
+            found = self.hub.history(service_id, node_id, HISTORY_HOURS)
+        except Exception as exc:
+            logger.info("AI 助手没有读到历史：node=%s error=%s", node_id, exc)
+            return {}
+        cpu = [point["cpu"] for point in found["load"]]
+        week = {"cpu": _mean(cpu), "cpuTop": max((value for value in cpu if value is not None), default=None), "ram": _mean([point["ram"] for point in found["load"]]),
+                "pings": {item["name"]: {"平均": item["average"], "丢包%": item["loss"]} for item in found["pings"] if item["average"] is not None}}
+        self.history[service_id, node_id] = (self.clock(), week)
+        return week
+
+    def _nodes(self, facts: Facts, service: dict[str, Any], zone: tzinfo, _homes: dict[str, str]) -> None:
+        found = self.hub.watch(service)
+        if found["state"] == "down":
+            raise ValueError(found["error"])
+        nodes = found["nodes"][:MAX_NODES]
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            weeks = list(executor.map(lambda node: self._week(service["id"], node["id"]), nodes))
+        for node, week in zip(nodes, weeks, strict=True):
+            total, limit = node.get("ramTotal"), node.get("trafficLimit") or 0
+            used = node.get("trafficUsed") or 0
+            ram7 = percent(week.get("ram"), total)
+            pings = week.get("pings") or {}
+            key = facts.add("nodes", "n", "node", service, node["id"], node["name"], {
+                "地区": node.get("region"), "状态": "在线" if node["online"] else "离线", "最后在线": "" if node["online"] else self._iso(node.get("lastSeen"), zone),
+                "现在处理器%": node.get("cpu"), "现在内存%": percent(node.get("ram"), total), "硬盘%": percent(node.get("disk"), node.get("diskTotal")),
+                "近7天处理器平均%": week.get("cpu"), "近7天处理器最高%": week.get("cpuTop"), "近7天内存平均%": ram7, "近7天延迟ms": pings or None,
+                "本月流量GB": round(used / GB, 1), "流量上限GB": round(limit / GB) or None, "流量重置": self._iso(node.get("trafficResetAt"), zone, True), "到期": self._iso(node.get("expiredAt"), zone, True),
+            })
+            facts.plot("cpu", "近 7 天处理器平均占用", "%", key, week.get("cpu"))
+            facts.plot("ram", "近 7 天内存平均占用", "%", key, ram7)
+            facts.plot("disk", "硬盘占用", "%", key, percent(node.get("disk"), node.get("diskTotal")))
+            facts.plot("traffic", "本月流量", " GB", key, round(used / GB, 1))
+            facts.plot("latency", "近 7 天平均延迟", " ms", key, _mean([item["平均"] for item in pings.values()]))
+
+    def _iso(self, value: Any, zone: tzinfo, day: bool = False) -> str:
+        found = parse_time(value) if value else None
+        return self._date(found.timestamp(), zone, day) if found else ""
+
+    def _outages(self, facts: Facts, zone: tzinfo) -> None:
+        rows = self.sites.all("SELECT * FROM incidents WHERE started > :at ORDER BY started DESC LIMIT 50", at=int(self.clock()) - BREAK_DAYS * 86400)
+        shown = []
+        for row in rows:
+            affected = self.sites.all("SELECT name FROM incident_items WHERE incident_id = :id", id=row["id"])
+            shown.append({"节点": row["name"], "开始": self._date(row["started"], zone), "恢复": self._date(row["ended"], zone) or "还没恢复", "分钟": self._minutes(row), "影响": [item["name"] for item in affected]})
+        facts.sections["outages"] = shown
+
+    def _minutes(self, row: dict[str, Any]) -> int:
+        return max(1, round(((row["ended"] or int(self.clock())) - row["started"]) / 60))
+
+    # ---------- 续费 ----------
+
+    def _renew(self, facts: Facts, service: dict[str, Any], _zone: tzinfo, homes: dict[str, str]) -> None:
+        home = self.hub.outside(service).home()
+        total, missing = 0.0, False
+        for item in home["subscriptions"][:MAX_ROWS]:
+            if item["effective"] not in {"active", "trial"}:
+                continue
+            price, currency = float(item.get("price") or 0), str(item.get("currency") or "")
+            rate = item["worth"] / price if item["worth"] is not None and price else None
+            month = round(item["monthly"] * rate, 2) if rate is not None else 0.0 if not price else None
+            total, missing = total + (month or 0), missing or month is None
+            key = facts.add("renew", "r", "renew", service, str(item.get("id")), str(item.get("name") or ""), {
+                "价格": f"{price:g} {currency}", "平均每月": f"{item['monthly']:g} {currency}" if item["monthly"] else None, "下次": "买断" if item["buyout"] else item["renewTo"] or item.get("nextBillingDate"),
+                "续费方式": None if item["buyout"] else "自动续费" if item.get("autoRenew") else "手动续费", "所在节点": homes.get(f"{service['id']}/{item.get('id')}"),
+            })
+            facts.plot("cost", "平均每月花费", f" {home['currency']}", key, month or None)
+        facts.sections.setdefault("monthly", []).append({"合计": f"{total:.2f} {home['currency']}", "说明": "有的货币没有汇率，没算进去" if missing else "按现在的汇率"})
+
+    # ---------- 站点、网址和容器 ----------
+
+    def _proxies(self, facts: Facts, service: dict[str, Any], _zone: tzinfo, homes: dict[str, str]) -> None:
+        client = self.hub.outside(service)
+        for item in client.linkables()[:MAX_ROWS]:
+            facts.add("proxies", "p", "proxy", service, item["target"], item["name"], {"域名": item["domains"][1:], "证书": item["note"], "状态": item["value"], "所在节点": homes.get(f"{service['id']}/{item['target']}")})
+
+    def _sites(self, facts: Facts, service: dict[str, Any], zone: tzinfo, homes: dict[str, str]) -> None:
+        now = int(self.clock())
+        for site in self.sites.sites(service["id"])[:MAX_ROWS]:
+            if not site["enabled"]:
+                continue
+            hours = self.sites.all("SELECT SUM(good) AS good, SUM(bad) AS bad FROM site_hours WHERE site_id = :id AND hour >= :hour", id=site["id"], hour=now // 3600 - HISTORY_HOURS)[0]
+            checks = (hours["good"] or 0) + (hours["bad"] or 0)
+            key = facts.add("watched", "s", "site", service, str(site["id"]), site["name"], {
+                "网址": site["url"], "状态": {"down": "打不开", "up": "正常"}.get(site["state"], "还没检查"), "原因": site["error"], "响应ms": site["last_ms"],
+                "近7天可用%": round((hours["good"] or 0) / checks * 100, 2) if checks else None, "证书到期": self._date(site["cert_until"], zone, True), "所在节点": homes.get(f"{service['id']}/{site['id']}"),
+            })
+            for row in self.sites.all("SELECT * FROM site_breaks WHERE site_id = :id AND started > :at ORDER BY started DESC LIMIT 20", id=site["id"], at=now - BREAK_DAYS * 86400):
+                facts.sections.setdefault("breaks", []).append(
+                    {"网址": key, "名称": site["name"], "开始": self._date(row["started"], zone), "恢复": self._date(row["ended"], zone) or "还没恢复", "分钟": self._minutes(row), "原因": row["error"]})
+
+    def _containers(self, facts: Facts, service: dict[str, Any], _zone: tzinfo, homes: dict[str, str]) -> None:
+        states = {"running": "运行中", "exited": "停了", "dead": "停了", "created": "没有启动", "paused": "暂停", "restarting": "正在重启"}
+        for host in self.docker.store.hosts(service["id"]):
+            for row in self.docker.store.containers(host["id"])[:MAX_ROWS]:
+                body = row["body"]
+                facts.add("containers", "c", "container", service, f"{host['id']}/{row['name']}", row["name"], {
+                    "机器": host["name"], "状态": "机器没有连上" if host["down"] else states.get(body.get("state"), body.get("state")), "问题": row["note"] if row["trouble"] else None,
+                    "镜像": body.get("image"), "有新镜像": "是" if body.get("update") is True else None, "所在节点": homes.get(f"{service['id']}/{host['id']}"),
+                })
+
+    # ---------- 邮件 ----------
+
+    def _clawemail(self, facts: Facts, service: dict[str, Any], zone: tzinfo, _homes: dict[str, str]) -> None:
+        # 只读列表，打开一封会把它标成已读。
+        client = self.hub.outside(service)
+        found = client.send(client.rule("GET", ["mails"]), ["mails"], {"limit": str(MAX_MAILS)}, None)
+        for mail in (found.get("items") or [])[:MAX_MAILS]:
+            facts.sections.setdefault("mails", []).append({"时间": str(mail.get("received_at") or mail.get("created_at") or "")[:16], "发件人": mail.get("source"), "主题": mail.get("subject"),
+                                                           "未读": not mail.get("read_at"), "开头": " ".join(str(mail.get("text") or "").split())[:300]})
+
+    def _mailpit(self, facts: Facts, service: dict[str, Any], zone: tzinfo, _homes: dict[str, str]) -> None:
+        for mail in self.hub.outside(service).messages({})["items"][:MAX_MAILS]:
+            sender = mail["from"].get("name") or mail["from"].get("address") if isinstance(mail["from"], dict) else mail["from"]
+            facts.sections.setdefault("mails", []).append({"时间": self._iso(mail["at"], zone), "发件人": sender, "主题": mail["subject"], "未读": mail["unread"], "开头": mail["preview"][:300]})

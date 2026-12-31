@@ -89,6 +89,7 @@ class FakeHub(private val now: Instant) {
     }
 
     val rules = FakeRules(now)
+    val assistant = FakeAssistant(now)
     val drive = FakeDrive(now)
 
     /** 示例服务器自己的地址，网盘的下载地址也指到这里。 */
@@ -300,7 +301,8 @@ class FakeHub(private val now: Instant) {
     /** 不属于这些接口时返回 null；内容带 error 时表示失败。 */
     fun answer(route: String, body: JSONObject, raw: String, query: (String) -> String?): JSONObject? {
         val (method, path) = route.split(' ')
-        rules.answer(method, path, body, services.map { it.getString("kind") }.toSet())?.let { return it }
+        val kinds = services.map { it.getString("kind") }.toSet()
+        (rules.answer(method, path, body, kinds) ?: assistant.answer(method, path, body, kinds))?.let { return it }
         if (!Regex("/api/(hub|notices|notice-sources)(/.*)?").matches(path)) return null
         val part = path.split('/')
         val ok = JSONObject().put("success", true)
