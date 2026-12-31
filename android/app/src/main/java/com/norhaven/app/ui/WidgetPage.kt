@@ -5,15 +5,21 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.SizeF
 import android.widget.FrameLayout
 import android.widget.ImageView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -94,7 +100,7 @@ internal fun WidgetPage(model: AppModel, onBack: () -> Unit) {
     }
     var choosing by remember { mutableStateOf<Pair<WidgetKind, Int>?>(null) }
     PageFrame("桌面组件", onBack) {
-        block(14.dp) { SkinGroup(model.widgetSkin, model::dressWidgets) }
+        block(14.dp) { SkinGroup(model.widgetSkin.usable(context), model::hangPhoto, model::dressWidgets) }
         if (placed.isNotEmpty()) block {
             Group("已放到桌面的", "选好显示哪个节点、订阅或按钮。") {
                 val shot = remember(choosing, placed) { model.store.widgets?.let(Snapshot::of) }
@@ -175,16 +181,27 @@ private fun chosenText(picks: List<Pick>, shot: Snapshot?): String {
 // ---------- 背景 ----------
 
 @Composable
-private fun SkinGroup(skin: Skin, onChange: (Skin) -> Unit) = Group("背景") {
+private fun SkinGroup(skin: Skin, onPhoto: (Uri) -> Unit, onChange: (Skin) -> Unit) = Group("背景", if (skin.back == Skin.Back.PHOTO) "图片只存在这台手机里。" else null) {
+    val context = LocalContext.current
+    val album = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(onPhoto) }
+    val pick = { album.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     // 滑动时只改预览，松手才保存并重画桌面上的组件。
     var clear by remember(skin.clear) { mutableIntStateOf(skin.clear) }
     val shown = skin.copy(clear = clear)
     SkinPreview(shown)
-    Box(Modifier.padding(14.dp)) { Segments(Skin.Back.entries.map { it.name to it.label }, skin.back.name) { onChange(skin.copy(back = Skin.Back.valueOf(it))) } }
+    Box(Modifier.padding(14.dp)) { Segments(Skin.Back.entries.map { it.name to it.label }, skin.back.name) {
+        val next = skin.turn(Skin.Back.valueOf(it))
+        // 还没有图片时先去选一张，没有选就不变。
+        if (next.usable(context) == next) onChange(next) else pick()
+    } }
     Divider(14.dp)
-    val bare = skin.back == Skin.Back.NONE
-    val shades = Skin.Shade.entries.filter { if (bare) it.words != null else it != Skin.Shade.WALLPAPER || Build.VERSION.SDK_INT >= 31 }.map { it.name to if (bare) it.words!! else if (shown.thin && it == Skin.Shade.SYSTEM) it.words!! else it.label }
-    ChooseRow(if (bare) "文字颜色" else "颜色", shades, skin.shade.name.takeIf { now -> shades.any { it.first == now } } ?: Skin.Shade.SYSTEM.name, Glyph.Moon) { onChange(skin.copy(shade = Skin.Shade.valueOf(it))) }
+    if (skin.back == Skin.Back.PHOTO) {
+        SettingRow("背景图片", Glyph.Picture, value = "换一张", go = Go.NEXT, onClick = pick)
+        Divider(48.dp)
+    }
+    val shades = shown.shades.map { (shade, label) -> shade.name to label }
+    val words = skin.back == Skin.Back.NONE || skin.back == Skin.Back.PHOTO
+    ChooseRow(if (words) "文字颜色" else "颜色", shades, skin.shade.name.takeIf { now -> shades.any { it.first == now } } ?: shades.first().first, Glyph.Moon) { onChange(skin.copy(shade = Skin.Shade.valueOf(it))) }
     if (skin.back == Skin.Back.GLASS) {
         Divider(48.dp)
         SlideRow("透明程度", clear, Skin.CLEAR, Glyph.Layers, "太透明时，字可能看不清".takeIf { shown.thin }, { clear = it }) { onChange(skin.copy(clear = clear)) }
@@ -202,14 +219,17 @@ private fun SkinPreview(skin: Skin) {
     val base = skin.copy(clear = if (skin.thin) Skin.CLEAR.last else Skin.CLEAR.first)
     Row(Modifier.fillMaxWidth().background(wall).padding(14.dp).clearAndSetSemantics {}, Arrangement.spacedBy(12.dp)) {
         listOf(WidgetKind.TREND, WidgetKind.NOTICES).forEach { kind ->
-            AndroidView(::FrameLayout, Modifier.weight(1f).height(158.dp)) { box ->
-                val drawn = base to config
-                if (box.tag == drawn) return@AndroidView box.dim(skin)
-                box.tag = drawn
-                box.removeAllViews()
-                val views = WidgetViews(context, shot, signedIn = true, ignored = emptySet(), hidden = false, skin = skin)
-                // 只是示意，点了没有反应。
-                box.addView(views.of(kind).apply(context, box).also { it.isEnabled = config.uiMode < 0 }, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            BoxWithConstraints(Modifier.weight(1f).height(158.dp)) {
+                val size = SizeF(maxWidth.value, maxHeight.value)
+                AndroidView(::FrameLayout, Modifier.fillMaxSize()) { box ->
+                    val drawn = Triple(base, config, size)
+                    if (box.tag == drawn) return@AndroidView box.dim(skin)
+                    box.tag = drawn
+                    box.removeAllViews()
+                    val views = WidgetViews(context, shot, signedIn = true, ignored = emptySet(), hidden = false, skin = skin)
+                    // 只是示意，点了没有反应。
+                    box.addView(views.of(kind, size = size).apply(context, box).also { it.isEnabled = config.uiMode < 0 }, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                }
             }
         }
     }
