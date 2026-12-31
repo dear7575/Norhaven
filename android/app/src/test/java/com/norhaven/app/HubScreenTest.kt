@@ -33,6 +33,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeRight
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.norhaven.app.data.NoticeLevel
 import com.norhaven.app.data.HubService
@@ -773,45 +775,88 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     private fun place(kind: WidgetKind) = shadowOf(AppWidgetManager.getInstance(app)).createWidget(kind.provider, R.layout.widget_wait)
 
     @Test
-    fun `组件背景换成流光或自己的图片`() {
+    fun `流光可以选用不用图片，用图片先选区域`() {
         openPage(SettingsPage.WIDGETS, "要处理的事和四个数字 · 4×2")
+        assertEquals("图片不再是单独的一种", 0, rule.onAllNodesWithText("图片").fetchSemanticsNodes().size)
         tap("流光")
         settle()
-        assertEquals(Skin.Back.FLOW, model.widgetSkin.back)
-        waitFor("浅紫")
+        assertEquals(Skin(Skin.Back.FLOW), model.widgetSkin)
+        waitFor("使用图片")
         shot("widgets-flow")
-        press("浅紫")
+        press("颜色")
         settle()
-        press("深夜")
+        press("深色")
         settle()
         assertEquals(Skin.Shade.DARK, model.widgetSkin.shade)
         shot("widgets-flow-night")
-        // 还没有图片，先打开相册；没有选就不变。
-        tap("图片")
         fun answer(file: java.io.File?) {
             val asked = shadowOf(rule.activity).nextStartedActivityForResult
             rule.runOnUiThread { shadowOf(rule.activity).receiveResult(asked.intent, if (file == null) android.app.Activity.RESULT_CANCELED else android.app.Activity.RESULT_OK, file?.let { Intent().setData(android.net.Uri.fromFile(it)) }) }
             settle()
         }
+        // 没有选图片，或者选了打不开的，都不变。
+        press("使用图片")
         answer(null)
-        assertEquals(Skin.Back.FLOW, model.widgetSkin.back)
-        tap("图片")
+        press("使用图片")
         answer(java.io.File(app.cacheDir, "bad.png").apply { writeText("x") })
         waitFor("打不开这张图片，换一张试试")
-        assertEquals(Skin.Back.FLOW, model.widgetSkin.back)
-        tap("图片")
+        assertEquals(false to SettingsPage.WIDGETS, model.widgetSkin.image to model.settings)
         val image = android.graphics.Bitmap.createBitmap(800, 600, android.graphics.Bitmap.Config.ARGB_8888)
-        android.graphics.Canvas(image).drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 500f, 600f, intArrayOf(0xFF0E5A6B.toInt(), 0xFFEDB57A.toInt(), 0xFF7A2E4D.toInt()), null, android.graphics.Shader.TileMode.CLAMP) })
-        answer(java.io.File(app.cacheDir, "good.png").apply { outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } })
-        waitFor("背景图片")
-        assertEquals("字色重新自动挑", Skin.Back.PHOTO to Skin.Shade.SYSTEM, model.widgetSkin.back to model.widgetSkin.shade)
-        assertEquals(model.widgetSkin, Skin.of(Store(app).widgetSkin))
-        waitFor("图片只存在这台手机里。")
+        val canvas = android.graphics.Canvas(image)
+        canvas.drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 500f, 600f, intArrayOf(0xFF0E5A6B.toInt(), 0xFFEDB57A.toInt(), 0xFF7A2E4D.toInt()), null, android.graphics.Shader.TileMode.CLAMP) })
+        canvas.drawCircle(560f, 200f, 90f, android.graphics.Paint().apply { color = 0xFFFFF0C8.toInt() })
+        val good = java.io.File(app.cacheDir, "good.png").apply { outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+        press("使用图片")
+        answer(good)
+        waitFor("用在 2×2 的组件上")
         settle()
+        assertEquals("还没有点使用，组件不变", false, model.widgetSkin.image)
+        val square = rule.onNodeWithContentDescription("图片，框里是方形组件的背景")
+        // 往左拖，看到图片靠右的部分；再放大一倍。
+        square.performTouchInput {
+            down(center)
+            repeat(5) { moveBy(Offset(-width * 0.05f, 0f)) }
+            up()
+        }
+        settle()
+        square.performTouchInput { pinch(center - Offset(60f, 0f), center - Offset(180f, 0f), center + Offset(60f, 0f), center + Offset(180f, 0f)) }
+        settle()
+        shot("photo-square")
+        tap("长条")
+        settle()
+        shot("photo-wide")
+        rule.onNodeWithContentDescription("图片，框里是长条组件的背景").performTouchInput {
+            down(center)
+            repeat(5) { moveBy(Offset(0f, height * 0.05f)) }
+            up()
+        }
+        settle()
+        tap("使用")
+        settle()
+        val used = model.widgetSkin
+        assertEquals(SettingsPage.WIDGETS, model.settings)
+        assertTrue("用上了：$used", used.pictured && used.shade == Skin.Shade.SYSTEM)
+        assertTrue("方形往右、放大了：${used.square}", used.square.x > 520 && used.square.zoom in 180..260)
+        assertTrue("长条跟着方形，又往上移了：${used.wide}", used.wide.x == used.square.x && used.wide.zoom == used.square.zoom && used.wide.y < used.square.y)
+        assertEquals(used, Skin.of(Store(app).widgetSkin))
+        waitFor("图片只存在这台手机里。")
         shot("widgets-photo")
-        tap("玻璃")
-        tap("图片")
-        assertEquals("选过的图片还在，不用再选", Skin.Back.PHOTO, model.widgetSkin.back)
+        // 重新调整时从上次的位置开始，不点使用就不变。
+        press("调整区域")
+        waitFor("用在 2×2 的组件上")
+        assertEquals(used, model.framing)
+        rule.onNodeWithContentDescription("图片，框里是方形组件的背景").performTouchInput { swipeRight() }
+        settle()
+        back()
+        settle()
+        assertEquals(used, model.widgetSkin)
+        // 关掉再打开，图片和区域都还在。
+        press("使用图片")
+        settle()
+        assertEquals(false, model.widgetSkin.image)
+        press("使用图片")
+        settle()
+        assertEquals(used, model.widgetSkin)
     }
 
     @Test

@@ -12,26 +12,37 @@ import android.widget.RemoteViews
 import androidx.annotation.ColorRes
 import com.norhaven.app.R
 
-/** 组件的外观；[clear] 是玻璃的透明程度，百分之几；[photo] 是选了哪张图片，没选时为 0。 */
-data class Skin(val back: Back = Back.GLASS, val shade: Shade = Shade.SYSTEM, val clear: Int = 30, val photo: Long = 0) {
-    enum class Back(val label: String) { GLASS("玻璃"), FLOW("流光"), PHOTO("图片"), SOLID("纯色"), NONE("全透明") }
+/**
+ * 组件的外观；[clear] 是玻璃的透明程度，百分之几。流光可以打开 [image] 用自己的图片，[photo] 是哪一张，没选过为 0；
+ * [square] 和 [wide] 是方形和长条的组件各用图片的哪一块。
+ */
+data class Skin(
+    val back: Back = Back.GLASS, val shade: Shade = Shade.SYSTEM, val clear: Int = 30, val image: Boolean = false, val photo: Long = 0,
+    val square: Spot = Spot(), val wide: Spot = Spot(),
+) {
+    enum class Back(val label: String) { GLASS("玻璃"), FLOW("流光"), SOLID("纯色"), NONE("全透明") }
 
     enum class Shade { SYSTEM, LIGHT, DARK, WALLPAPER }
 
-    /** 当前背景下可以选的颜色。图片和全透明没有底色可选，选的是字的深浅。 */
+    /** 当前背景下可以选的颜色。用图片和全透明时没有底色可选，选的是字的深浅。 */
     val shades: List<Pair<Shade, String>>
         get() = when (back) {
-            Back.FLOW -> listOf(Shade.LIGHT to "浅紫", Shade.DARK to "深夜")
-            Back.PHOTO -> listOf(Shade.SYSTEM to "自动", Shade.LIGHT to "深色字", Shade.DARK to "浅色字")
+            Back.FLOW -> if (image) listOf(Shade.SYSTEM to "自动", Shade.LIGHT to "深色字", Shade.DARK to "浅色字") else listOf(Shade.LIGHT to "浅色", Shade.DARK to "深色")
             Back.NONE -> listOf(Shade.SYSTEM to "跟随壁纸", Shade.LIGHT to "深色字", Shade.DARK to "浅色字")
             else -> listOfNotNull(Shade.SYSTEM to if (thin) "跟随壁纸" else "跟随系统", Shade.LIGHT to "浅色", Shade.DARK to "深色", (Shade.WALLPAPER to "壁纸取色").takeIf { Build.VERSION.SDK_INT >= 31 })
         }
 
-    /** 换成 [next]。流光和图片的颜色选项和别的不一样，换过去或换回来都从默认的开始。 */
-    fun turn(next: Back) = copy(back = next, shade = if (next != back && (OWN.contains(next) || OWN.contains(back))) Shade.SYSTEM else shade)
+    /** 正在用自己的图片。 */
+    val pictured get() = back == Back.FLOW && image
 
-    /** 换了手机或恢复备份后，图片可能不在这台手机上，这时先用玻璃。 */
-    fun usable(context: Context) = if (back == Back.PHOTO && !Photo.has(context, photo)) copy(back = Back.GLASS) else this
+    /** 换成 [next]。流光的颜色选项和别的不一样，换过去或换回来都从默认的开始。 */
+    fun turn(next: Back) = copy(back = next, shade = if (next != back && (next == Back.FLOW || back == Back.FLOW)) Shade.SYSTEM else shade)
+
+    /** 流光用不用图片；两种的颜色选项不一样，也从默认的开始。 */
+    fun picture(on: Boolean) = copy(back = Back.FLOW, image = on, shade = Shade.SYSTEM)
+
+    /** 换了手机或恢复备份后，图片可能不在这台手机上，这时当作没有用图片。 */
+    fun usable(context: Context) = if (image && !Photo.has(context, photo)) copy(image = false) else this
 
     /** 底色淡到壁纸会影响看字，跟随系统时改为跟着壁纸选深浅。 */
     val thin get() = back == Back.NONE || back == Back.GLASS && clear > THIN
@@ -39,21 +50,23 @@ data class Skin(val back: Back = Back.GLASS, val shade: Shade = Shade.SYSTEM, va
     /** 底色的不透明程度，0 到 255。 */
     val alpha get() = if (back == Back.GLASS) 255 * (100 - clear) / 100 else 255
 
-    fun save() = "$back,$shade,$clear" + if (photo > 0) ",$photo" else ""
+    fun save() = "$back,$shade,$clear" + if (photo > 0) ",$photo,${if (image) 1 else 0},${square.save()},${wide.save()}" else ""
 
     companion object {
         /** 可以选的透明程度；再往上就是“全透明”。 */
         val CLEAR = 0..90
         private const val THIN = 40
-        private val OWN = setOf(Back.FLOW, Back.PHOTO)
 
         fun of(saved: String?): Skin {
             val part = saved.orEmpty().split(',')
             val usual = Skin()
+            // 4.1.0 里图片是单独的一种背景。
+            val old = part[0] == "PHOTO"
             return Skin(
-                Back.entries.firstOrNull { it.name == part.getOrNull(0) } ?: usual.back, Shade.entries.firstOrNull { it.name == part.getOrNull(1) } ?: usual.shade,
+                if (old) Back.FLOW else Back.entries.firstOrNull { it.name == part[0] } ?: usual.back, Shade.entries.firstOrNull { it.name == part.getOrNull(1) } ?: usual.shade,
                 part.getOrNull(2)?.toIntOrNull()?.takeIf { it in CLEAR } ?: usual.clear,
-                part.getOrNull(3)?.toLongOrNull()?.takeIf { it > 0 } ?: usual.photo,
+                old || part.getOrNull(4) == "1", part.getOrNull(3)?.toLongOrNull()?.takeIf { it > 0 } ?: usual.photo,
+                Spot.of(part.drop(5).take(3)), Spot.of(part.drop(8).take(3)),
             )
         }
     }
@@ -70,8 +83,8 @@ class Paint(private val context: Context, wanted: Skin) {
 
     /** 固定为深色或浅色；为空时由桌面跟着系统选，切换深浅不用等下次更新。 */
     val dark: Boolean? = when {
+        skin.pictured && skin.shade != Skin.Shade.LIGHT && skin.shade != Skin.Shade.DARK -> Photo.dark(context, skin)
         skin.back == Skin.Back.FLOW -> skin.shade == Skin.Shade.DARK
-        skin.back == Skin.Back.PHOTO && (skin.shade == Skin.Shade.SYSTEM || skin.shade == Skin.Shade.WALLPAPER) -> Photo.dark(context, skin.photo)
         skin.shade == Skin.Shade.LIGHT -> false
         skin.shade == Skin.Shade.DARK -> true
         skin.thin && skin.shade == Skin.Shade.SYSTEM -> darkWallpaper()
@@ -100,7 +113,7 @@ class Paint(private val context: Context, wanted: Skin) {
     /** 背景和各处的字色，[size] 是组件的大小。桌面会在原来的内容上接着改，所以每次都要全部写一遍。 */
     fun cover(views: RemoteViews, size: SizeF) {
         val glass = skin.back == Skin.Back.GLASS
-        val drawn = if (skin.back == Skin.Back.FLOW || skin.back == Skin.Back.PHOTO) Glass.backdrop(context, skin, dark == true, size.width, size.height) else null
+        val drawn = if (skin.back == Skin.Back.FLOW) Glass.backdrop(context, skin, dark == true, size.width, size.height) else null
         views.setViewVisibility(R.id.fill, if (skin.back == Skin.Back.NONE) View.GONE else View.VISIBLE)
         views.setViewVisibility(R.id.edge, if (glass) View.VISIBLE else View.GONE)
         if (drawn != null) views.setImageViewBitmap(R.id.fill, drawn)

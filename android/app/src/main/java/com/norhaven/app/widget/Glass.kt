@@ -5,10 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
-import android.graphics.LinearGradient
-import android.graphics.Rect
+import android.graphics.Matrix
 import android.graphics.RectF
-import android.graphics.Shader
 import android.net.Uri
 import android.util.LruCache
 import androidx.annotation.ColorInt
@@ -17,7 +15,9 @@ import androidx.core.graphics.createBitmap
 import com.norhaven.app.R
 import java.io.File
 import java.io.IOException
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -25,7 +25,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** 玻璃的亮边、流光和折射。安卓不让组件读到后面的壁纸，所以只有自带的背景能在边上弯过去。 */
+/** 玻璃的亮边、流光和折射。安卓不让组件读到后面的壁纸，所以只有自己的图片能在边上弯过去。 */
 object Glass {
     /** 边上这么宽的一圈有折射，最边上的往里偏 [BEND]，单位是 dp。 */
     private const val BAND = 20f
@@ -91,37 +91,38 @@ object Glass {
         )
     }
 
-    /** 斜着的几道光。 */
-    fun flow(width: Int, height: Int, night: Boolean): Bitmap = createBitmap(width, height).also { image ->
-        val canvas = Canvas(image)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.DITHER_FLAG)
-        fun fill(shader: Shader) = canvas.drawPaint(paint.apply { this.shader = shader })
-        val base = if (night) intArrayOf(0xFF1C2440.toInt(), 0xFF35294A.toInt(), 0xFF141A30.toInt()) else intArrayOf(0xFFDDEBFF.toInt(), 0xFFF8DFD6.toInt(), 0xFFE8E4F8.toInt())
-        fill(LinearGradient(0f, 0f, w, 0f, base[0], base[1], Shader.TileMode.CLAMP))
-        fill(LinearGradient(0f, 0f, 0f, h, ColorUtils.setAlphaComponent(base[2], 0), base[2], Shader.TileMode.CLAMP))
-        val band = if (night) intArrayOf(0xFF7F9FDC.toInt(), 0xFF4A55A6.toInt(), 0xFF332F70.toInt(), 0xFF191C42.toInt()) else intArrayOf(0xFFFFF6E8.toInt(), 0xFFF6D3E6.toInt(), 0xFFC3B2EC.toInt(), 0xFF9294D4.toInt())
-        // 沿着垂直于光带的方向，从左上角到右下角。
-        val long = w * SLOPE_X + h * SLOPE_Y
-        for ((start, size) in listOf(0.30f to 0.17f, 0.47f to 0.25f)) {
-            val line = 1.2f / long
-            val stops = floatArrayOf(start - line, start, start + size * 0.16f, start + size * 0.55f, start + size * 0.96f, start + size)
-            val colors = intArrayOf(ColorUtils.setAlphaComponent(band[0], 0), band[0], band[1], band[2], band[3], ColorUtils.setAlphaComponent(band[3], 0))
-            fill(LinearGradient(0f, 0f, SLOPE_X * long, SLOPE_Y * long, colors, stops, Shader.TileMode.CLAMP))
+    /** 没有图片时的流光：干净的底色，彩色的光沿着边走一圈。 */
+    fun flow(width: Int, height: Int, radius: Float, density: Float, night: Boolean): Bitmap {
+        val top = if (night) 0xFF1B2130.toInt() else 0xFFFCFDFF.toInt()
+        val low = if (night) 0xFF10141E.toInt() else 0xFFF1F4FA.toInt()
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) pixels.fill(ColorUtils.blendARGB(top, low, y / height.toFloat()), y * width, (y + 1) * width)
+        val hues = if (night) NIGHT_HUES else DAY_HUES
+        val glow = min(FLOW_GLOW * density, min(width, height) / 2f)
+        ring(width, height, radius, glow) { at, x, y, d, nx, ny ->
+            // 从左上角开始顺时针，颜色首尾相接。
+            val turn = (atan2((y + 0.5f) / height - 0.5f, (x + 0.5f) / width - 0.5f) / (2 * PI.toFloat()) + 1.375f) % 1f * hues.size
+            val hue = ColorUtils.blendARGB(hues[turn.toInt() % hues.size], hues[(turn.toInt() + 1) % hues.size], turn - turn.toInt())
+            val near = (1 - d / glow).coerceIn(0f, 1f)
+            val lit = over(hue, (if (night) 0.62f else 0.70f) * near.pow(2.2f), pixels[at])
+            pixels[at] = trim(over(Color.WHITE, (if (night) 0.55f else 0.90f) * rim(d, nx * LIGHT_X + ny * LIGHT_Y, density), lit), d)
         }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
 
-    private const val SLOPE_X = 0.44f
-    private const val SLOPE_Y = 0.898f
+    private const val FLOW_GLOW = 30f
+    private val DAY_HUES = intArrayOf(0xFF8FC5FF.toInt(), 0xFFB9A6FF.toInt(), 0xFFFFA9D2.toInt(), 0xFFFFCF9E.toInt(), 0xFF9CE5DA.toInt())
+    private val NIGHT_HUES = intArrayOf(0xFF3E86E8.toInt(), 0xFF7A5CF0.toInt(), 0xFFC24B97.toInt(), 0xFFC77B3C.toInt(), 0xFF2F9E97.toInt())
 
-    /** 取图片正中、比例合适的一块。 */
-    fun crop(photo: Bitmap, width: Int, height: Int): Bitmap = createBitmap(width, height).also { image ->
-        val scale = max(width / photo.width.toFloat(), height / photo.height.toFloat())
-        val w = photo.width * scale
-        val h = photo.height * scale
-        val place = RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
-        Canvas(image).drawBitmap(photo, Rect(0, 0, photo.width, photo.height), place, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+    /** 从图片里取 [area] 这一块；形状和 [width]、[height] 对不上时，取它正中最大的一块。 */
+    fun crop(photo: Bitmap, area: RectF, width: Int, height: Int): Bitmap = createBitmap(width, height).also { image ->
+        val scale = max(width / area.width(), height / area.height())
+        val place = Matrix().apply {
+            setTranslate(-area.centerX(), -area.centerY())
+            postScale(scale, scale)
+            postTranslate(width / 2f, height / 2f)
+        }
+        Canvas(image).drawBitmap(photo, place, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
     }
 
     @ColorInt
@@ -196,9 +197,10 @@ object Glass {
     private val drawn = LruCache<List<Any?>, Bitmap>(4)
 
     /** [width] 和 [height] 是组件的大小，单位 dp；图片读不出来时为空。 */
-    fun backdrop(context: Context, skin: Skin, dark: Boolean, width: Float, height: Float): Bitmap? = sized(context, width, height, skin.back, dark, skin.photo) { w, h, radius, density ->
-        val base = if (skin.back == Skin.Back.PHOTO) crop(Photo.read(context, skin.photo) ?: return null, w, h) else flow(w, h, dark)
-        card(base, radius, density, dark)
+    fun backdrop(context: Context, skin: Skin, dark: Boolean, width: Float, height: Float): Bitmap? = sized(context, width, height, dark, skin.image, skin.photo, skin.square, skin.wide) { w, h, radius, density ->
+        if (!skin.image) return@sized flow(w, h, radius, density, dark)
+        val photo = Photo.read(context, skin.photo) ?: return null
+        card(crop(photo, Shape.of(width, height).area(skin, photo), w, h), radius, density, dark)
     }
 
     fun edge(context: Context, width: Float, height: Float): Bitmap? = sized(context, width, height) { w, h, radius, density -> edge(w, h, radius, density) }
@@ -216,6 +218,46 @@ object Glass {
     }
 }
 
+/** 用图片的哪一块：[x]、[y] 是正中的位置，千分之几；[zoom] 是放大了百分之几，100 是刚好占满。 */
+data class Spot(val x: Int = 500, val y: Int = 500, val zoom: Int = 100) {
+    /** 在宽 [width]、高 [height] 的图片上，形状为 [ratio]（宽比高）的一块，不会超出图片。 */
+    fun area(width: Int, height: Int, ratio: Float): RectF {
+        val w = min(width.toFloat(), height * ratio) * 100 / zoom
+        val h = w / ratio
+        val left = (width * x / 1000f - w / 2).coerceIn(0f, max(0f, width - w))
+        val top = (height * y / 1000f - h / 2).coerceIn(0f, max(0f, height - h))
+        return RectF(left, top, left + w, top + h)
+    }
+
+    fun save() = "$x,$y,$zoom"
+
+    companion object {
+        /** 最多放大到几倍，再大就糊了。 */
+        const val MOST = 5f
+
+        /** 从位置的比例和放大倍数得到，超出图片的部分先拉回来。 */
+        fun of(x: Float, y: Float, zoom: Float) = Spot((x * 1000).roundToInt().coerceIn(0, 1000), (y * 1000).roundToInt().coerceIn(0, 1000), (zoom * 100).roundToInt().coerceIn(100, (MOST * 100).roundToInt()))
+
+        fun of(saved: List<String>): Spot {
+            val part = saved.mapNotNull(String::toIntOrNull)
+            return if (part.size == 3 && part[0] in 0..1000 && part[1] in 0..1000 && part[2] in 100..(MOST * 100).roundToInt()) Spot(part[0], part[1], part[2]) else Spot()
+        }
+    }
+}
+
+/** 组件的两种形状，各选图片的一块；[ratio] 是宽比高。 */
+enum class Shape(val label: String, val ratio: Float) {
+    SQUARE("方形", 1f), WIDE("长条", 2.1f);
+
+    fun spot(skin: Skin) = if (this == SQUARE) skin.square else skin.wide
+
+    fun area(skin: Skin, photo: Bitmap) = spot(skin).area(photo.width, photo.height, ratio)
+
+    companion object {
+        fun of(width: Float, height: Float) = if (width / height < 1.5f) SQUARE else WIDE
+    }
+}
+
 /** 自己选的背景图片，缩小后存在 App 里，不上传。[Skin.photo] 是存的时间，也是文件名。 */
 object Photo {
     private const val LONGEST = 1440
@@ -223,7 +265,7 @@ object Photo {
 
     /** 哪一张、配浅色字是否更清楚。 */
     @Volatile
-    private var known: Pair<Long, Boolean>? = null
+    private var known: Pair<List<Any>, Boolean>? = null
 
     private fun file(context: Context, id: Long) = File(context.filesDir, "$PREFIX$id.jpg")
 
@@ -233,11 +275,14 @@ object Photo {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(file(context, id))) { decoder, _, _ -> decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
     }.getOrNull()
 
-    /** 蒙得薄一些就能看清的那种字色。 */
-    fun dark(context: Context, id: Long): Boolean {
-        known?.let { if (it.first == id) return it.second }
-        val photo = read(context, id) ?: return true
-        return (Glass.veil(photo, dark = true) <= Glass.veil(photo, dark = false)).also { known = id to it }
+    /** 蒙得薄一些就能看清的那种字色。只看选中的两块，各个组件用同一种。 */
+    fun dark(context: Context, skin: Skin): Boolean {
+        val key = listOf<Any>(skin.photo, skin.square, skin.wide)
+        known?.let { if (it.first == key) return it.second }
+        val photo = read(context, skin.photo) ?: return true
+        val parts = Shape.entries.map { Glass.crop(photo, it.area(skin, photo), (60 * it.ratio).roundToInt(), 60) }
+        fun veil(dark: Boolean) = parts.sumOf { Glass.veil(it, dark).toDouble() }
+        return (veil(true) <= veil(false)).also { known = key to it }
     }
 
     /** 存下 [uri] 的图片，返回编号；不是图片或读不到时抛出 [IOException]。 */
