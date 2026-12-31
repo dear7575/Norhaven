@@ -70,11 +70,27 @@ class Reporter:
                 return None
         return self.images[image_id]
 
+    def _origin(self, one: dict[str, Any]) -> dict[str, Any] | None:
+        """容器用的镜像，只用来看是从哪里来的。
+
+        新版 Docker 把标签移到新镜像后，旧镜像就没有来源了，看着像本机构建的；
+        更新失败换回旧版的容器正是这样，这时来源看标签现在指着的镜像。
+        """
+
+        image = self._image(one["Image"])
+        if image is None or image.get("RepoDigests"):
+            return image
+        try:
+            tagged = self.engine.image(one["Config"]["Image"])
+        except EngineError:
+            return image
+        return {**image, "RepoDigests": tagged.get("RepoDigests")} if tagged["Id"] != image["Id"] else image
+
     def _row(self, one: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any]:
         state, config, image = one["State"], one["Config"], self._image(one["Image"])
         labels = config.get("Labels") or {}
         cpu, memory = self._usage(one["Id"]) if state.get("Running") else (None, None)
-        reason = blocked(one, image, others)
+        reason = blocked(one, self._origin(one), others)
         update, note = self._update(config["Image"], image) if not reason else (None, "")
         ports = []
         for private, places in ((one.get("NetworkSettings") or {}).get("Ports") or {}).items():
@@ -122,7 +138,7 @@ class Reporter:
                 one = self.engine.container(row["Id"])
             except EngineError:
                 continue
-            if not blocked(one, self._image(one["Image"]), []):
+            if not blocked(one, self._origin(one), []):
                 refs.add(one["Config"]["Image"])
         self.remote = {ref: value for ref, value in self.remote.items() if ref in refs}
         for ref in sorted(refs):

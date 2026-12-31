@@ -118,6 +118,23 @@ def test_new_version_is_found_by_digest(bench) -> None:
     assert {row["name"]: row for row in reporter.collect()}["app"]["update"]
 
 
+def test_old_image_without_a_tag_is_not_taken_for_a_local_one(bench) -> None:
+    """更新失败换回旧版后，新版 Docker 里旧镜像没有来源，仍然可以再更新。"""
+
+    docker = bench.docker
+    docker.box("app", "ghcr.io/me/app:3")
+    docker.publish("ghcr.io/me/app:3", "new")
+    docker.images[docker.find("app")["Image"]]["RepoDigests"] = []
+    docker.tags["ghcr.io/me/app:3"] = docker.remote["ghcr.io/me/app:3"]
+    reporter = Reporter(bench.engine)
+    reporter.check()
+    row = reporter.collect()[0]
+    assert (row["blocked"], row["update"]) == ("", True)
+    docker.images[docker.tags["ghcr.io/me/app:3"]]["RepoDigests"] = []
+    row = Reporter(bench.engine).collect()[0]
+    assert row["blocked"] == "本机构建的镜像", "标签指着的也是本机构建的"
+
+
 def test_containers_that_cannot_be_updated(bench) -> None:
     docker = bench.docker
     gate = docker.box("gate", "ghcr.io/me/app:3")
