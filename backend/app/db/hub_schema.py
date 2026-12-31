@@ -241,6 +241,17 @@ TABLES = (
       ended INTEGER
     )
     """,
+    # 某个发件人的附件自动存进网盘的哪个文件夹。
+    """
+    CREATE TABLE IF NOT EXISTS mail_saves (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      mail_id TEXT NOT NULL,
+      sender TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      folder TEXT NOT NULL,
+      UNIQUE (mail_id, sender)
+    )
+    """,
 )
 # 后来增加的列，旧数据库启动时补上。
 ADDED_COLUMNS = {
@@ -269,6 +280,7 @@ OWNED = (
     "UPDATE docker_hosts SET removed = CAST(strftime('%s', 'now') AS INTEGER) WHERE service_id = :id AND removed = 0",
     "DELETE FROM incident_items WHERE object LIKE :id || '/%' OR node LIKE :id || '/%'",
     "DELETE FROM incidents WHERE service_id = :id",
+    "DELETE FROM mail_saves WHERE mail_id = :id OR target_id = :id",
     "DELETE FROM hub_services WHERE id = :id",
 )
 

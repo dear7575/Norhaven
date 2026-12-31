@@ -7,6 +7,7 @@ from typing import Any
 from websockets.sync.client import connect
 
 from app.services.hub import HubService, account_of
+from app.services.mail_files import MailFiles
 from app.services.mail_watcher import MERGE_ABOVE, MailWatcher
 from app.services.mailpit import MailpitClient, recipients
 from app.services.notices import NoticeService
@@ -31,6 +32,7 @@ class MailpitWatcher(MailWatcher):
 
         super().__init__(service_id, hub, notices)
         self.opener = opener
+        self.files = MailFiles(hub, notices)
 
     def listen(self, service: dict[str, Any]) -> None:
         """保持与 Mailpit 的实时连接。"""
@@ -76,6 +78,7 @@ class MailpitWatcher(MailWatcher):
         fresh = [row for at, row in sorted(rows, key=lambda one: one[0]) if at > seen and not repository.has_mail_notice(source["id"], str(row["ID"]))]
         if fresh:
             self.hub.statuses.pop(self.service_id, None)
+            self.files.arrived(client, fresh)
         if len(fresh) > MERGE_ABOVE:
             self.remind_many(source, len(fresh), [str(row.get("Subject") or "") for row in reversed(fresh)])
         else:

@@ -133,8 +133,7 @@ class MailpitClient(Outside):
         found = self.code(message)
         if found:
             return found
-        response = self._request("GET", f"message/{self._id(message.get('ID'))}/raw")
-        mail = message_from_bytes(response.content, policy=policy.default)
+        mail = message_from_bytes(self.raw(message.get("ID")), policy=policy.default)
         parts = {}
         for name, kind in (("text", "plain"), ("html", "html")):
             part = mail.get_body((kind,))
@@ -146,6 +145,11 @@ class MailpitClient(Outside):
         code = mail_verification_code({"subject": message.get("Subject"), **parts})
         self._keep_code(str(message["ID"]), code)
         return code
+
+    def raw(self, message_id: Any) -> bytes:
+        """邮件原文；读取它不会把邮件标为已读。"""
+
+        return self._request("GET", f"message/{self._id(message_id)}/raw", limit=MAX_FILE_BYTES).content
 
     def shown(self, message: dict[str, Any]) -> dict[str, Any]:
         """列表里的一封邮件。"""

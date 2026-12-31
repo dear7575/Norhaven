@@ -122,6 +122,25 @@ class HubRepository:
 
         return self._all("SELECT * FROM hub_actions WHERE service_id = :id ORDER BY id DESC LIMIT :limit", id=service_id, limit=limit)
 
+    def mail_saves(self, target_id: str = "", mail_id: str = "") -> list[dict[str, Any]]:
+        """自动存附件的发件人，按网盘或按收信的模块查找。"""
+
+        return self._all("SELECT * FROM mail_saves WHERE (:target = '' OR target_id = :target) AND (:mail = '' OR mail_id = :mail) ORDER BY id", target=target_id, mail=mail_id)
+
+    def add_mail_save(self, mail_id: str, sender: str, target_id: str, folder: str) -> None:
+        """记住一个发件人的附件存到哪里。"""
+
+        with self.engine.begin() as connection:
+            connection.execute(text("INSERT INTO mail_saves (mail_id, sender, target_id, folder) VALUES (:mail, :sender, :target, :folder) "
+                                    "ON CONFLICT(mail_id, sender) DO UPDATE SET target_id = excluded.target_id, folder = excluded.folder"),
+                               {"mail": mail_id, "sender": sender, "target": target_id, "folder": folder})
+
+    def delete_mail_save(self, target_id: str, rule_id: int) -> None:
+        """不再自动存这个发件人的附件。"""
+
+        with self.engine.begin() as connection:
+            connection.execute(text("DELETE FROM mail_saves WHERE id = :id AND target_id = :target"), {"id": rule_id, "target": target_id})
+
     def add_alert(self, service_id: str, key: str) -> bool:
         """记下已提醒的事项，之前没有提醒过时返回 True。"""
 
