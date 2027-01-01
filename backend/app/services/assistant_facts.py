@@ -6,7 +6,7 @@ import re
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
 from agent.clean import MASK, clean
@@ -14,6 +14,7 @@ from app.services.docker import DockerService, docker_service
 from app.services.hub import HubService, hub_service
 from app.services.links import LinkService, link_service
 from app.services.outside import parse_time
+from app.services.renewlet_math import parse_day
 from app.services.sites import SiteStore
 from app.services.verification_code import CANDIDATE, KEYWORD
 
@@ -21,11 +22,13 @@ from app.services.verification_code import CANDIDATE, KEYWORD
 logger = logging.getLogger(__name__)
 # 能查的几种内容，和分别来自哪些模块；为空的是 Norhaven 自己的。
 SEES = {"nodes": ("komari",), "renew": ("renewlet",), "proxies": ("npm",), "watched": ("sites",), "containers": ("docker",), "notices": (), "mails": ("clawemail", "mailpit")}
-TITLES = {"nodes": "节点", "outages": "节点离线记录", "renew": "续费", "monthly": "每月花费", "proxies": "站点", "certs": "证书", "watched": "网址监测", "breaks": "网址断开记录",
+TITLES = {"nodes": "节点", "outages": "节点离线记录", "renew": "续费", "due": "要付款的", "monthly": "每月花费", "proxies": "站点", "certs": "证书", "watched": "网址监测", "breaks": "网址断开记录",
           "containers": "容器", "notices": "通知", "mails": "邮件"}
 HISTORY_HOURS = 168
 HISTORY_SECONDS = 1800
 BREAK_DAYS = 30
+# 续费项目的实际状态；过了日期还没续的，Renewlet 里仍然写着使用中。
+RENEW_STATES = {"active": "使用中", "trial": "试用中", "expired": "已过期，还没续费", "paused": "已暂停", "cancelled": "已取消"}
 MAX_NODES, MAX_ROWS, MAX_MAILS, MAX_NOTICES = 40, 200, 20, 60
 # Norhaven 自己的内容，不属于哪个模块。
 NORHAVEN = {"id": "", "kind": "norhaven", "name": "Norhaven"}
@@ -245,38 +248,54 @@ class FactReader:
 
     def _renew(self, facts: Facts, service: dict[str, Any], _zone: tzinfo, homes: dict[str, str]) -> None:
         home = self.hub.outside(service).home()
+        today = date.fromisoformat(home["today"])
+        this_month, next_month = f"{today:%Y-%m}", f"{today.replace(day=1) + timedelta(days=32):%Y-%m}"
+        # 直接把哪个月要付列好，不让模型自己从日期里挑。
+        late: list[str] = []
+        months: dict[str, list[str]] = {this_month: [], next_month: []}
         total, missing = 0.0, False
         for item in home["subscriptions"][:MAX_ROWS]:
-            if item["effective"] not in {"active", "trial"}:
-                continue
+            state, due = item["effective"], None if item["buyout"] else parse_day(item.get("nextBillingDate"))
+            running = state in {"active", "trial"}
             price, currency = float(item.get("price") or 0), str(item.get("currency") or "")
             rate = item["worth"] / price if item["worth"] is not None and price else None
             month = round(item["monthly"] * rate, 2) if rate is not None else 0.0 if not price else None
-            total, missing = total + (month or 0), missing or month is None
+            if running:
+                total, missing = total + (month or 0), missing or month is None
+            left = (due - today).days if due and (running or state == "expired") else None
             key = facts.add("renew", "r", "renew", service, str(item.get("id")), str(item.get("name") or ""), {
-                "价格": f"{price:g} {currency}", "平均每月": f"{item['monthly']:g} {currency}" if item["monthly"] else None, "下次": "买断" if item["buyout"] else item["renewTo"] or item.get("nextBillingDate"),
+                "价格": f"{price:g} {currency}", "平均每月": f"{item['monthly']:g} {currency}" if item["monthly"] else None, "状态": RENEW_STATES.get(state, state), "到期日": "买断，不会到期" if item["buyout"] else due and due.isoformat(),
+                "还剩几天": left if left is not None and left >= 0 else None, "过期几天": -left if left is not None and left < 0 else None,
                 "续费方式": None if item["buyout"] else "自动续费" if item.get("autoRenew") else "手动续费", "所在节点": homes.get(f"{service['id']}/{item.get('id')}"),
             }, ["subscriptions", str(item.get("id"))])
-            facts.plot("cost", "平均每月花费", f" {home['currency']}", key, month or None)
-        facts.sections.setdefault("monthly", []).append({"合计": f"{total:.2f} {home['currency']}", "说明": "有的货币没有汇率，没算进去" if missing else "按现在的汇率"})
+            if running:
+                facts.plot("cost", "平均每月花费", f" {home['currency']}", key, month or None)
+            name = f"{key} {item.get('name') or ''}"
+            if state == "expired":
+                late.append(f"{name}，{due} 到期" if due else name)
+            elif running and due:
+                for day in sorted({due.isoformat(), *item["dates"]}):
+                    if day[:7] in months:
+                        months[day[:7]].append(f"{name}，{day}")
+        facts.sections.setdefault("due", []).append({
+            "模块": service["name"], "今天": home["today"], "过期还没续": late or "没有", f"本月（{this_month}）从今天起要付": months[this_month] or "没有", f"下个月（{next_month}）要付": months[next_month] or "没有"})
+        facts.sections.setdefault("monthly", []).append({"合计": f"{total:.2f} {home['currency']}", "说明": "只算使用中的；" + ("有的货币没有汇率，没算进去" if missing else "按现在的汇率")})
 
     # ---------- 站点、网址和容器 ----------
 
     def _proxies(self, facts: Facts, service: dict[str, Any], _zone: tzinfo, homes: dict[str, str]) -> None:
         client = self.hub.outside(service)
-        for item in client.linkables()[:MAX_ROWS]:
+        for item in client.linkables(stopped=True)[:MAX_ROWS]:
             facts.add("proxies", "p", "proxy", service, item["target"], item["name"], {"域名": item["domains"][1:], "证书": item["note"], "转发到": f"{item['host']}:{item['port']}", "状态": item["value"], "所在节点": homes.get(f"{service['id']}/{item['target']}")},
                       ["nginx", *item["target"].split("/")])
 
     def _sites(self, facts: Facts, service: dict[str, Any], zone: tzinfo, homes: dict[str, str]) -> None:
         now = int(self.clock())
         for site in self.sites.sites(service["id"])[:MAX_ROWS]:
-            if not site["enabled"]:
-                continue
             hours = self.sites.all("SELECT SUM(good) AS good, SUM(bad) AS bad FROM site_hours WHERE site_id = :id AND hour >= :hour", id=site["id"], hour=now // 3600 - HISTORY_HOURS)[0]
             checks = (hours["good"] or 0) + (hours["bad"] or 0)
             key = facts.add("watched", "s", "site", service, str(site["id"]), site["name"], {
-                "网址": site["url"], "状态": {"down": "打不开", "up": "正常"}.get(site["state"], "还没检查"), "原因": site["error"], "响应ms": site["last_ms"],
+                "网址": site["url"], "状态": "已暂停监测" if not site["enabled"] else {"down": "打不开", "up": "正常"}.get(site["state"], "还没检查"), "原因": site["error"], "响应ms": site["last_ms"],
                 "近7天可用%": round((hours["good"] or 0) / checks * 100, 2) if checks else None, "证书到期": self._date(site["cert_until"], zone, True), "所在节点": homes.get(f"{service['id']}/{site['id']}"),
             }, ["sites", str(site["id"])])
             for row in self.sites.all("SELECT * FROM site_breaks WHERE site_id = :id AND started > :at ORDER BY started DESC LIMIT 20", id=site["id"], at=now - BREAK_DAYS * 86400):

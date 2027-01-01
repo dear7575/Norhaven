@@ -2,9 +2,10 @@
 
 import json
 import re
-from datetime import timedelta, timezone
+from datetime import date, timedelta, timezone
 
 import pytest
+from sqlalchemy import text
 
 from app.services.assistant_facts import FactReader
 from app.services.assistant_ops import APP_GUIDE, CAN, DIRECT, FIELDS, GUIDE, KEPT, RISKY
@@ -21,7 +22,7 @@ from tests.fake_komari import ACCOUNT, PASSWORD, FakeKomari
 from tests.fake_mailpit import FakeMailpit
 from tests.fake_npm import FakeNpm
 from tests.fake_openlist import FakeOpenList
-from tests.fake_renewlet import EMAIL, FakeRenewlet
+from tests.fake_renewlet import EMAIL, FakeRenewlet, item
 from tests.fake_renewlet import PASSWORD as RENEW_PASSWORD
 from tests.fake_substore import PATH, FakeSubStore
 from tests.test_docker import row
@@ -144,6 +145,42 @@ def test_everything_can_be_listed(all_in) -> None:
     assert all(key in listed for key in APP_GUIDE)
     looking = all_in.new(act=False)
     assert "POST" not in looking.use("ops", {"module": "app"}) and "POST" not in looking.use("ops", {"module": all_in.module("npm")}) and "没有这个工具" in looking.use("do", {"steps": [{"do": "DELETE p1"}]})
+
+
+def test_renewals_by_month(all_in, monkeypatch) -> None:
+    """手动续费的要给现在这一期的日期，不是续费以后的；过期没续的也要说。"""
+
+    monkeypatch.setattr("app.services.renewlet.RenewletClient._today", lambda *_: date(2027, 1, 1))
+    all_in.renew.items = {one["id"]: one for one in [
+        {**item("vps", "香港 VPS", "8", "USD", 0), "nextBillingDate": "2027-01-05"},
+        {**item("year", "域名", "120", "CNY", 0, billingCycle="annual"), "nextBillingDate": "2027-01-31"},
+        {**item("auto", "音乐会员", "15", "CNY", 0, autoRenew=True), "nextBillingDate": "2027-02-03"},
+        {**item("late", "忘了续的", "9", "CNY", 0), "nextBillingDate": "2026-12-30"},
+        {**item("gone", "不用了的", "30", "CNY", 0, status="cancelled"), "nextBillingDate": "2027-01-09"},
+    ]}
+    found = json.loads(all_in.box.use("look", {"things": ["renew"]}))
+    rows = {row["名称"]: row for row in found["续费"]}
+    assert [(rows[name]["到期日"], rows[name]["状态"], rows[name].get("还剩几天")) for name in ("香港 VPS", "域名", "音乐会员")] == [("2027-01-05", "使用中", 4), ("2027-01-31", "使用中", 30), ("2027-02-03", "使用中", 33)]
+    assert rows["忘了续的"]["状态"] == "已过期，还没续费" and rows["忘了续的"]["过期几天"] == 2
+    assert rows["不用了的"]["状态"] == "已取消" and "还剩几天" not in rows["不用了的"]
+    due = found["要付款的"][0]
+    assert [text.split(" ", 1)[1] for text in due["本月（2027-01）从今天起要付"]] == ["香港 VPS，2027-01-05", "域名，2027-01-31"]
+    assert [text.split(" ", 1)[1] for text in due["下个月（2027-02）要付"]] == ["香港 VPS，2027-02-05", "音乐会员，2027-02-03"]
+    assert [text.split(" ", 1)[1] for text in due["过期还没续"]] == ["忘了续的，2026-12-30 到期"]
+    all_in.renew.items = {}
+    assert json.loads(all_in.box.use("look", {"things": ["renew"]}))["要付款的"][0]["本月（2027-01）从今天起要付"] == "没有"
+
+
+def test_stopped_ones_are_listed(all_in) -> None:
+    """停用的站点和暂停监测的网址也要看得到，否则会回答“没有”。"""
+
+    found = json.loads(all_in.box.use("look", {"things": ["proxies"]}))
+    assert {row["名称"]: row["状态"] for row in found["站点"]}["old.example.com"] == "已停用"
+    service = next(one for one in all_in.box.modules.values() if one["kind"] == "sites")
+    with all_in.hub.repository.engine.begin() as connection:
+        connection.execute(text("INSERT INTO sites (service_id, name, url, every, keyword, slow_ms, enabled) VALUES (:id, '旧博客', 'https://old.example.com', 60, '', 5000, 0)"), {"id": service["id"]})
+    found = json.loads(all_in.box.use("look", {"things": ["watched"]}))
+    assert {row["名称"]: row["状态"] for row in found["网址监测"]}["旧博客"] == "已暂停监测"
 
 
 def test_sites_of_the_proxy(all_in) -> None:
