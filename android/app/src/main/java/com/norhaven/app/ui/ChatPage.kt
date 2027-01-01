@@ -227,7 +227,7 @@ private fun Hello(model: AppModel) {
         if (norhaven && assistant.on) samples(model).forEach { sample ->
             Card(radius = 18.dp) {
                 Row(
-                    Modifier.fillMaxWidth().tap { if (sample.whole) assistant.say(sample.text) else assistant.words = sample.text }.padding(horizontal = 11.dp, vertical = 9.dp),
+                    Modifier.fillMaxWidth().tap { assistant.say(sample.text) }.padding(horizontal = 11.dp, vertical = 9.dp),
                     Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
                 ) {
                     IconTile(sample.icon, sample.hue, 34.dp)
@@ -238,8 +238,8 @@ private fun Hello(model: AppModel) {
     }
 }
 
-/** 一句现成的话；[whole] 为假时先放进输入框，补完再发。 */
-private class Sample(val text: String, val icon: ImageVector, val hue: Hue, val whole: Boolean = true)
+/** 一句现成的话，点了直接问；缺的内容由 AI 接着问。 */
+private class Sample(val text: String, val icon: ImageVector, val hue: Hue)
 
 /** 只列添加了的模块能做的。 */
 private fun samples(model: AppModel): List<Sample> {
@@ -251,7 +251,7 @@ private fun samples(model: AppModel): List<Sample> {
         Sample("帮我回复最新那封邮件", Glyph.Mail, Hue.BLUE).takeIf { HubService.MAIL in kinds && act },
         Sample("下个月要续费哪些", Glyph.Calendar, Hue.PURPLE).takeIf { "renewlet" in kinds },
         Sample("哪台服务器最忙", Glyph.Server, Hue.GREEN).takeIf { "komari" in kinds },
-        Sample("加一个反向代理：", Glyph.Globe, Hue.PURPLE, whole = false).takeIf { "npm" in kinds && act },
+        Sample("加一个反向代理", Glyph.Globe, Hue.PURPLE).takeIf { "npm" in kinds && act },
         Sample("最近哪些网址断过", Glyph.Pulse, Hue.GREEN).takeIf { "sites" in kinds },
         Sample("网盘里最近多了什么", Glyph.Folder, Hue.BLUE).takeIf { "openlist" in kinds },
     ).take(6)
