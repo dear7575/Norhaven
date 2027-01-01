@@ -298,12 +298,13 @@ class NpmClient(Outside):
             for name in site.get("domain_names") or [] if "*" not in name
         ]
 
-    def linkables(self) -> list[dict[str, Any]]:
-        """启用的代理站点、它转发到哪里，以及证书还剩几天。"""
+    def linkables(self, stopped: bool = False) -> list[dict[str, Any]]:
+        """启用的代理站点、它转发到哪里，以及证书还剩几天；[stopped] 时停用的也列出来。"""
 
         found = []
         for site in self._call("GET", "nginx/proxy-hosts", params={"expand": "certificate"}):
-            if not site.get("enabled"):
+            on = bool(site.get("enabled"))
+            if not on and not stopped:
                 continue
             expires = parse_time((site.get("certificate") or {}).get("expires_on"))
             left = int((expires - datetime.now(timezone.utc)).total_seconds() // 86400) if expires else None
@@ -312,7 +313,7 @@ class NpmClient(Outside):
             state = "bad" if broken or (left is not None and left < 0) else "warn" if left is not None and left <= CERT_WARN_DAYS else "ok"
             found.append({
                 "kind": "site", "target": f"proxy-hosts/{site['id']}", "name": title_of(site), "note": note, "state": state,
-                "value": "配置出错" if broken else {"bad": "已过期", "warn": "快到期"}.get(state, "正常"), "host": str(site.get("forward_host") or ""), "port": str(site.get("forward_port") or ""),
+                "value": "已停用" if not on else "配置出错" if broken else {"bad": "已过期", "warn": "快到期"}.get(state, "正常"), "host": str(site.get("forward_host") or ""), "port": str(site.get("forward_port") or ""),
                 "domains": [str(name).lower() for name in site.get("domain_names") or []],
             })
         return found

@@ -62,8 +62,9 @@ class Renew(Outside):
     kind = "renewlet"
 
     def home(self) -> dict:
-        item = {"id": "vps", "name": "新加坡 VPS", "price": 5, "currency": "USD", "worth": 35.0, "monthly": 5, "effective": "active", "buyout": False, "renewTo": "2027-02-09", "autoRenew": True}
-        return {"currency": "CNY", "subscriptions": [item, {**item, "id": "old", "name": "旧的", "effective": "cancelled"}]}
+        item = {"id": "vps", "name": "新加坡 VPS", "price": 5, "currency": "USD", "worth": 35.0, "monthly": 5, "effective": "active", "buyout": False,
+                "nextBillingDate": "2027-01-20", "renewTo": "2027-02-20", "dates": ["2027-01-20", "2027-02-20"], "autoRenew": False}
+        return {"currency": "CNY", "today": "2027-01-15", "subscriptions": [item, {**item, "id": "old", "name": "旧的", "effective": "cancelled"}]}
 
 
 def call(name: str, index: int = 0, **args) -> dict:
@@ -378,7 +379,7 @@ def test_looks_up_then_answers(bench, style) -> None:
     assert (found["input"], found["output"]) == (200, 40), "两次加起来"
     last = bench.bodies()[-1]["messages"]
     told = json.dumps(last, ensure_ascii=False)
-    assert "香港 01" in told and "旧的" not in told and "星期五" in told and Mail.asked == []
+    assert "香港 01" in told and "已取消" in told and "星期五" in told and Mail.asked == []
     if style == "anthropic":
         request = bench.requests[-1]
         assert request.headers["x-api-key"] == KEY and "authorization" not in request.headers

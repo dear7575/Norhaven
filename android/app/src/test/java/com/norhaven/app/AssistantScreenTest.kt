@@ -404,6 +404,19 @@ class AssistantScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     @Test
+    fun `现成的话点了直接问`() {
+        fake.hub.addNpm()
+        chat(ChatMode.NORHAVEN)
+        waitFor("加一个反向代理")
+        absent("：")
+        shot("ai-samples")
+        last("加一个反向代理")
+        answered()
+        assertEquals("加一个反向代理", assistant.asked.single().getString("text"))
+        assertEquals("", model.assistant.words)
+    }
+
+    @Test
     fun `几件事挑着做，删除默认不勾，失败就停`() {
         assistant.failing = "s2"
         chat(ChatMode.NORHAVEN)

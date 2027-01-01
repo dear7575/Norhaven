@@ -44,6 +44,7 @@ _TAGS = re.compile(r"<(script|style)\b.*?</\1>|<[^>]+>", re.I | re.S)
 # 这些内容里可以直接写编号，提交时换成真正的。
 REF_FIELDS = {"mailId", "ids", "notice", "clients", "items"}
 TITLES = {"clawemail": {"POST telegram/send": "发消息到 Telegram"}, "npm": {"POST nginx/certificates/test-http": "检查能不能申请证书"}}
+SAYS = {"nodes": "节点和离线记录", "renew": "续费、订阅、哪天到期和每月花费", "proxies": "反向代理的站点和证书", "watched": "网址监测", "containers": "容器", "notices": "最近的通知", "mails": "最近的邮件"}
 WORKING = {"start", "stop", "restart", "update"}
 
 
@@ -221,7 +222,7 @@ class ToolBox:
     def tools(self) -> list[dict[str, Any]]:
         """现在能用的工具。"""
 
-        things = {"type": "array", "items": {"type": "string", "enum": self.reader.available()}, "description": "要看哪几种，只选需要的"}
+        things = {"type": "array", "items": {"type": "string", "enum": self.reader.available()}, "description": "要看哪几种，只选需要的：" + "、".join(f"{name} {SAYS[name]}" for name in self.reader.available())}
         found = [
             {"name": "look", "description": "看各模块现在的情况，每一项都有编号。先用它，够回答就不用再查。", "schema": {"type": "object", "properties": {"things": things}, "required": ["things"]}},
             {"name": "ops", "description": "列出一个模块能查什么、能做什么、要填哪些内容。没有把握时先看。", "schema": {"type": "object", "properties": {"module": {"type": "string", "description": "m1 这样的模块编号，或者 app"}}, "required": ["module"]}},
