@@ -67,7 +67,7 @@ internal fun PhotoPage(model: AppModel, onBack: () -> Unit) {
         }
         block(14.dp) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
-                Framer(image, shape, spots.getValue(shape)) { spot ->
+                Framer(image, shape, spots.getValue(shape), "图片，框里是${shape.label}组件的背景") { spot ->
                     if (shape == Shape.WIDE) apart = true
                     spots = if (apart) spots + (shape to spot) else Shape.entries.associateWith { spot }
                 }
@@ -81,7 +81,7 @@ internal fun PhotoPage(model: AppModel, onBack: () -> Unit) {
 
 /** 中间是框，外面的部分变暗；图片总是盖满整个框。 */
 @Composable
-private fun Framer(photo: Bitmap, shape: Shape, spot: Spot, onChange: (Spot) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+internal fun Framer(photo: Bitmap, shape: Shape, spot: Spot, description: String, onChange: (Spot) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     val image = remember(photo) { photo.asImageBitmap() }
     val density = LocalDensity.current
     val side = constraints.maxWidth.toFloat()
@@ -110,7 +110,7 @@ private fun Framer(photo: Bitmap, shape: Shape, spot: Spot, onChange: (Spot) -> 
             change(Spot.of(at.x / photo.width, at.y / photo.height, zoom))
         }
     }
-    Canvas(Modifier.fillMaxWidth().height(with(density) { side.toDp() }).clip(RoundedCornerShape(16.dp)).then(gesture).semantics { contentDescription = "图片，框里是${shape.label}组件的背景" }) {
+    Canvas(Modifier.fillMaxWidth().height(with(density) { side.toDp() }).clip(RoundedCornerShape(16.dp)).then(gesture).semantics { contentDescription = description }) {
         drawRect(Color(0xFF15181E))
         val area = spot.area(photo.width, photo.height, shape.ratio)
         val scale = frame.width / area.width()

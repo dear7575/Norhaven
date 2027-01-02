@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.norhaven.app.Tab
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.Look
 import com.norhaven.app.AppModel
 import com.norhaven.app.data.Mail
 import com.norhaven.app.data.Notice
@@ -46,8 +47,11 @@ enum class Hue { GREEN, BLUE, PURPLE, AMBER, RED, TEAL, GRAY, PINK, INDIGO, SKY,
 
 /** 圆角色块，里面放图标或文字；[dot] 为右上角的状态圆点。 */
 @Composable
-fun Tile(hue: Hue, size: Dp = 38.dp, dot: Color? = null, content: @Composable (tint: Color) -> Unit) = Box {
-    val (back, front) = tintOf(hue.ordinal)
+fun Tile(hue: Hue, size: Dp = 38.dp, dot: Color? = null, content: @Composable (tint: Color) -> Unit) = TintTile(tintOf(hue.ordinal), size, dot, content)
+
+@Composable
+internal fun TintTile(tint: Pair<Color, Color>, size: Dp, dot: Color?, content: @Composable (tint: Color) -> Unit) = Box {
+    val (back, front) = tint
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(back), Alignment.Center) { content(front) }
     if (dot != null) StatusDot(dot)
 }
@@ -126,7 +130,9 @@ val Tab.icon
     }
 
 /** 可以接入的服务；[short] 用在位置窄的地方。 */
-class ServiceKind(val label: String, val short: String, val note: String, val icon: ImageVector, val hue: Hue)
+class ServiceKind(val label: String, val short: String, val note: String, val icon: ImageVector, val hue: Hue) {
+    val face get() = Face(icon, hue)
+}
 
 val SERVICES = linkedMapOf(
     HubService.MAIL to ServiceKind("邮件", "ClawEmail", "连接 ClawEmail，收发邮件和验证码", Glyph.Mail, Hue.BLUE),
@@ -144,29 +150,30 @@ val SERVICES = linkedMapOf(
 val HubService.plain get() = kind == "sites" || kind == "docker"
 
 /** 服务的图标和颜色，选过的按选的来。 */
-fun AppModel.face(service: HubService) = hub.source(service.sourceId)?.look.or(service.look.run { icon to hue })
+fun AppModel.face(service: HubService) = hub.source(service.sourceId)?.look.or(service.look.face)
 
 /** 认不出的服务按普通应用显示，例如服务器比 App 新。 */
 val HubService.look get() = SERVICES[kind] ?: ServiceKind(name, name, "", Glyph.Apps, Hue.GRAY)
 
 /** 按内容给通知选图标，认不出来时用铃铛。 */
-fun noticeIcon(kind: String, text: String): Pair<ImageVector, Hue> {
+fun noticeIcon(kind: String, text: String): Face {
     fun has(vararg words: String) = words.any { text.contains(it, ignoreCase = true) }
     return when {
-        kind in SERVICES -> SERVICES.getValue(kind).run { icon to hue }
-        has("ssh", "登录", "login") -> Glyph.Key to Hue.BLUE
-        has("备份", "backup") -> Glyph.Database to Hue.GREEN
-        has("流量", "日报", "周报", "统计", "traffic") -> Glyph.Chart to Hue.GRAY
-        has("证书", "域名", "ssl") -> Glyph.Globe to Hue.PURPLE
-        else -> Glyph.Bell to Hue.TEAL
+        kind in SERVICES -> SERVICES.getValue(kind).face
+        has("ssh", "登录", "login") -> Face(Glyph.Key, Hue.BLUE)
+        has("备份", "backup") -> Face(Glyph.Database, Hue.GREEN)
+        has("流量", "日报", "周报", "统计", "traffic") -> Face(Glyph.Chart, Hue.GRAY)
+        has("证书", "域名", "ssl") -> Face(Glyph.Globe, Hue.PURPLE)
+        else -> Face(Glyph.Bell, Hue.TEAL)
     }
 }
 
-/** 来源选过图标和颜色的按选的来，告警的底色总是红的。 */
+/** 来源选过图标和颜色的按选的来，告警的底色总是红的；图片占满了整块，改成右上角的红点。 */
 @Composable
 fun NoticeTile(model: AppModel, notice: Notice, size: Dp = 38.dp) {
-    val (icon, hue) = model.hub.source(notice.sourceId)?.look.or(noticeIcon(notice.kind, "${notice.title} ${notice.source}"))
-    IconTile(icon, if (notice.alert) Hue.RED else hue, size)
+    val face = model.hub.source(notice.sourceId)?.look.or(noticeIcon(notice.kind, "${notice.title} ${notice.source}"))
+    val pictured = Look.pictureOf(face.art) != null
+    FaceTile(if (notice.alert) face.copy(hue = Hue.RED, own = "") else face, size, if (notice.alert && pictured) palette.danger else null)
 }
 
 /** 服务的状态颜色；还没读到时为空。 */

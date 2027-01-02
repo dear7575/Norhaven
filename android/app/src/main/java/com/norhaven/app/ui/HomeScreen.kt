@@ -258,7 +258,7 @@ private fun TroubleRow(model: AppModel, trouble: Trouble, onOpen: () -> Unit = {
             is Trouble.Down -> trouble.service.let { service ->
                 CardRowContent(
                     trouble.title, if (service.isMail && service.needsLogin) "管理密码已更换" else service.error.orEmpty(),
-                    { model.face(service).let { (icon, hue) -> IconTile(icon, hue, 34.dp, if (service.needsLogin) colors.warning else colors.danger) } }, if (service.needsLogin) colors.text else colors.danger,
+                    { FaceTile(model.face(service), 34.dp, if (service.needsLogin) colors.warning else colors.danger) }, if (service.needsLogin) colors.text else colors.danger,
                 ) {
                     if (service.needsLogin) AppButton(if (service.isMail) "去填写" else "登录", compact = true, description = spaced("登录", service.name), onClick = open)
                 }
@@ -267,7 +267,7 @@ private fun TroubleRow(model: AppModel, trouble: Trouble, onOpen: () -> Unit = {
                 val page = trouble.issue.target.substringBefore('/')
                 CardRowContent(
                     trouble.title, listOf(service.name, trouble.issue.note.lines().first()).filter { it.isNotEmpty() }.joinToString(" · "),
-                    { model.face(service).let { (icon, hue) -> IconTile(if (page == "certificates") Glyph.Lock else icon, hue, 34.dp, if (trouble.issue.bad) colors.danger else colors.warning) } },
+                    { FaceTile(model.face(service).let { if (page == "certificates") it.copy(icon = Glyph.Lock, art = "") else it }, 34.dp, if (trouble.issue.bad) colors.danger else colors.warning) },
                 ) {
                     val action = if (service.kind != "npm" || page.isEmpty()) null else if (page == "certificates") "续期" else "修改"
                     if (action != null) AppButton(action, compact = true, description = "$action：${trouble.title}", onClick = open)

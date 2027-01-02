@@ -43,16 +43,16 @@ import com.norhaven.app.data.shortTime
 import kotlinx.coroutines.launch
 
 /** 模块的图标和颜色。 */
-val Module.look: Pair<ImageVector, Hue>
+val Module.look: Face
     get() = when {
-        kind == Module.HOME -> Glyph.Home to Hue.GRAY
-        kind == Module.NOTICES -> Glyph.Bell to Hue.GRAY
+        kind == Module.HOME -> Face(Glyph.Home, Hue.GRAY)
+        kind == Module.NOTICES -> Face(Glyph.Bell, Hue.GRAY)
         source != null -> source.face
-        else -> picked.or(SERVICES[service?.kind ?: if (kind == Module.MAIL) HubService.MAIL else kind]?.run { icon to hue } ?: (Glyph.Apps to Hue.GRAY))
+        else -> picked.or(SERVICES[service?.kind ?: if (kind == Module.MAIL) HubService.MAIL else kind]?.face ?: Face(Glyph.Apps, Hue.GRAY))
     }
 
 @Composable
-fun ModuleTile(module: Module, size: Dp = 38.dp) = module.look.let { (icon, hue) -> IconTile(icon, hue, size) }
+fun ModuleTile(module: Module, size: Dp = 38.dp) = FaceTile(module.look, size)
 
 /** 正在看的模块；服务列表还没读到时先用已知的名称。 */
 val AppModel.module: Module

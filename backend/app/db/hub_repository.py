@@ -209,6 +209,21 @@ class HubRepository:
         with self.engine.begin() as connection:
             connection.execute(text(f"UPDATE notice_sources SET {assignments} WHERE id = :id"), {**changes, "id": source_id})
 
+    def set_picture(self, source_id: str, digest: str, data: str) -> None:
+        """保存来源的图片，[data] 是 base64；编号为空时删掉。"""
+
+        with self.engine.begin() as connection:
+            connection.execute(text("DELETE FROM source_pictures WHERE source_id = :id"), {"id": source_id})
+            if digest:
+                connection.execute(text("INSERT INTO source_pictures (source_id, digest, data) VALUES (:id, :digest, :data)"),
+                                   {"id": source_id, "digest": digest, "data": data})
+
+    def picture(self, source_id: str) -> str | None:
+        """来源的图片，base64。"""
+
+        rows = self._all("SELECT data FROM source_pictures WHERE source_id = :id", id=source_id)
+        return rows[0]["data"] if rows else None
+
     def renew_token(self, source_id: str) -> str:
         """换一个新 Token，旧的立即失效。"""
 
@@ -223,6 +238,7 @@ class HubRepository:
 
         with self.engine.begin() as connection:
             connection.execute(text("DELETE FROM notice_sources WHERE id = :id"), {"id": source_id})
+            connection.execute(text("DELETE FROM source_pictures WHERE source_id = :id"), {"id": source_id})
 
     # ---------- 通知 ----------
 

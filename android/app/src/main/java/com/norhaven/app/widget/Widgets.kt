@@ -1,5 +1,6 @@
 package com.norhaven.app.widget
 
+import com.norhaven.app.Pictures
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -112,7 +113,8 @@ object Widgets {
             val store = Store(context)
             val session = store.session()
             if (session != null) {
-                val next = Snapshot.read(Api(session), store.widgets?.let(Snapshot::of), kinds, ids(context, WidgetKind.TREND).map { picks(context, it) })
+                val api = Api(session)
+                val next = Snapshot.read(api, store.widgets?.let(Snapshot::of), kinds, ids(context, WidgetKind.TREND).map { picks(context, it) }) { Pictures.sync(context, api, it) }
                 // 读取期间退出登录或换了服务器时，不能再存下来。
                 if (store.session() == session) store.widgets = next.save()
             }

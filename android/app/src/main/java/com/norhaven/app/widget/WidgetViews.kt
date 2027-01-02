@@ -35,10 +35,8 @@ import com.norhaven.app.notify.EXTRA_MAIL
 import com.norhaven.app.notify.EXTRA_NOTICE
 import com.norhaven.app.notify.EXTRA_SERVICE
 import com.norhaven.app.ui.avatarLetter
-import com.norhaven.app.ui.Hue
-import com.norhaven.app.ui.Sign
 import com.norhaven.app.ui.avatarTint
-import com.norhaven.app.ui.inkOf
+import com.norhaven.app.ui.widgetSign
 import com.norhaven.app.ui.percent
 import com.norhaven.app.ui.pingText
 import com.norhaven.app.ui.pingTop
@@ -321,9 +319,15 @@ class WidgetViews(
             setContentDescription(box, action?.label ?: pick.name)
             // 脚本用它自己的图标和颜色，还没读到时和别的按钮一样。
             val look = if (action == null) shot.looks[pick.key.removePrefix(QuickAction.SCRIPT)] else null
-            setImageViewResource(sign, action?.icon ?: Sign.of(look?.icon)?.widget ?: R.drawable.widget_script)
-            val ink = Hue.entries.firstOrNull { it.name.equals(look?.hue, ignoreCase = true) }?.let(::inkOf)
-            if (ink != null) paint.pair(this, sign, "setColorFilter", ink.first, ink.second) else tone(sign, Tone.CONTROL, "setColorFilter")
+            val own = widgetSign(context, look)
+            if (own == null) {
+                setImageViewResource(sign, action?.icon ?: R.drawable.widget_script)
+                tone(sign, Tone.CONTROL, "setColorFilter")
+            } else {
+                setImageViewBitmap(sign, own.image)
+                // 表情和图片用它本来的颜色；桌面会接着原来的改，透明的滤色等于没有。
+                paint.pair(this, sign, "setColorFilter", own.ink?.first ?: 0, own.ink?.second ?: 0)
+            }
             setOnClickPendingIntent(box, activity(intent(action, pick, shot).setData(Uri.parse("norhaven:widget/action/${pick.key}"))))
         }
     }

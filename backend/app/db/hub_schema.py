@@ -30,6 +30,13 @@ TABLES = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS source_pictures (
+      source_id TEXT PRIMARY KEY,
+      digest TEXT NOT NULL,
+      data TEXT NOT NULL
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS notices (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       source_id TEXT NOT NULL,
@@ -313,7 +320,8 @@ ADDED_COLUMNS = {
     "hub_services": {"enabled": "INTEGER NOT NULL DEFAULT 1", "seen": "TEXT NOT NULL DEFAULT ''"},
     "notice_sources": {
         "chat_id": "TEXT NOT NULL DEFAULT ''", "menu": "INTEGER NOT NULL DEFAULT 0", "enabled": "INTEGER NOT NULL DEFAULT 1",
-        # icon 和 hue 是自己选的图标和颜色，没选为空；auto_hue 是没选颜色时脚本用的，分好后不再变。
+        # icon 和 hue 是自己选的图标和颜色，没选为空；用图片的 icon 是“image:编号”，图片在 source_pictures 里。
+        # auto_hue 是没选颜色时脚本用的，分好后不再变。
         "icon": "TEXT NOT NULL DEFAULT ''", "hue": "TEXT NOT NULL DEFAULT ''", "auto_hue": "TEXT NOT NULL DEFAULT ''",
     },
     # mail 不为空的是新邮件，只用来提醒，不显示在通知列表里；about 说明是哪个节点或网址，level 为单独设置的提醒方式。
@@ -339,6 +347,7 @@ OWNED = (
     "DELETE FROM incident_items WHERE object LIKE :id || '/%' OR node LIKE :id || '/%'",
     "DELETE FROM incidents WHERE service_id = :id",
     "DELETE FROM mail_saves WHERE mail_id = :id OR target_id = :id",
+    "DELETE FROM source_pictures WHERE source_id = 'svc-' || :id",
     "DELETE FROM hub_services WHERE id = :id",
 )
 

@@ -1,5 +1,8 @@
 package com.norhaven.app
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.graphics.Bitmap
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,6 +146,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         opened = null
         sources = null
         sourcesError = null
+        Pictures.clear(model.getApplication())
         editingService = null
         newKind = ""
     }
@@ -523,6 +527,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
             try {
                 sources = api.noticeSources()
                 sourcesError = null
+                Pictures.sync(model.getApplication(), api, sources.orEmpty())
             } catch (error: IOException) {
                 sourcesError = model.failure(error)
             }
@@ -537,10 +542,22 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     /** 已经读到的通知里，这个来源最新的一条；告警总是红色，不算。 */
     fun latest(source: NoticeSource) = (allRecent + allNotices.items).filter { it.sourceId == source.id && !it.alert }.maxByOrNull { it.id }
 
-    /** 换图标和颜色，传空的恢复自动；桌面组件上的脚本按钮也跟着变。 */
-    suspend fun restyle(source: NoticeSource, icon: String, hue: String): String? = model.action { api ->
-        keep(api.styleSource(source.id, icon, hue))
+    /** 换图标和颜色，传空的恢复自动，有 [picture] 时用图片；桌面组件上的脚本按钮也跟着变。 */
+    suspend fun restyle(source: NoticeSource, icon: String, hue: String, picture: Bitmap? = null): String? = model.action { api ->
+        keep(api.styleSource(source.id, icon, hue, picture?.let { withContext(Dispatchers.IO) { Pictures.pack(it) } }))
+        Pictures.sync(model.getApplication(), api, sources.orEmpty())
         Widgets.refresh(model.getApplication())
+    }
+
+    /** 取网站的图标交给 [onFound]，[url] 为空时取这个服务自己的。 */
+    suspend fun siteIcon(source: NoticeSource, url: String, onFound: (Bitmap) -> Unit): String? = model.action { api ->
+        val raw = api.siteIcon(source.id, url)
+        val image = try {
+            withContext(Dispatchers.IO) { Pictures.open(raw) }
+        } catch (_: IOException) {
+            throw ApiException(0, "这个网站的图标打不开，可以从相册选一张")
+        }
+        onFound(image)
     }
 
     /** 添加后打开它的设置，里面有要填进脚本的地址。 */

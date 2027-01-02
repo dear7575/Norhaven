@@ -297,6 +297,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         if (token == null && request.headers["x-admin-password"] != password) return json(JSONObject().put("error", "unauthorized"), 401)
         fun query(name: String) = request.url.queryParameter(name)
         if (path.endsWith("/content")) return if (request.method == "PUT") json(hub.drive.take(query("path")!!, request.body?.toByteArray() ?: ByteArray(0))) else MockResponse.Builder().body(Buffer().write(hub.drive.bytes(query("path")!!))).build()
+        if (path.endsWith("/picture")) return hub.pictures[path.split('/')[3]]?.let { MockResponse.Builder().addHeader("content-type", "image/png").body(Buffer().write(it)).build() } ?: json(JSONObject().put("error", "没有图片"), 404)
         if (route == "POST /api/assistant/files") return json(hub.assistant.take(query("name")!!, request.body?.size ?: 0))
         if (route.startsWith("GET /api/assistant/runs/")) return hub.assistant.stream(path.substringAfterLast('/'), query("start")!!.toInt())?.let { MockResponse.Builder().addHeader("content-type", "text/event-stream").body(it).build() }
             ?: json(JSONObject().put("error", "没有收到完整的回答，请重新问"), 404)

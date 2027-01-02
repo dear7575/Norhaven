@@ -271,10 +271,24 @@ class FakeHub(private val now: Instant) {
             .put("trafficUsed", 612L shl 30).put("trafficLimit", 1L shl 40).put("trafficResetAt", now.plus(Duration.ofDays(4)).toString())
     }
 
+    /** 各来源存下的图片，和能取到图标的网站；服务自己的网站写空。 */
+    val pictures = mutableMapOf<String, ByteArray>()
+    val siteIcons = mutableMapOf<String, ByteArray>()
+
+    private fun restyle(target: JSONObject, body: JSONObject) {
+        check(!body.optString("icon").startsWith("image:")) { "服务器不收图片的编号" }
+        body.keys().forEach { if (it != "picture") target.put(it, body.get(it)) }
+        val picture = body.optString("picture").ifEmpty { null }?.let { java.util.Base64.getDecoder().decode(it) }
+        if (picture != null) {
+            pictures[target.getString("id")] = picture
+            target.put("icon", "image:" + java.security.MessageDigest.getInstance("SHA-256").digest(picture).joinToString("") { "%02x".format(it) }.take(16))
+        } else if (body.has("icon")) pictures -= target.getString("id")
+    }
+
     private fun source(id: String, kind: String, name: String, level: String, token: String?, minutesAgo: Long) {
         sources += JSONObject().put("id", id).put("kind", kind).put("name", name).put("level", level).put("forwardTelegram", false).put("nightMute", false)
             .put("token", token ?: JSONObject.NULL).put("lastAt", now.minusSeconds(minutesAgo * 60).toString())
-            .put("icon", "").put("hue", "").put("autoHue", if (kind == "script") COLOURS[sources.count { it.getString("kind") == "script" }] else "")
+            .put("pictures", true).put("icon", "").put("hue", "").put("autoHue", if (kind == "script") COLOURS[sources.count { it.getString("kind") == "script" }] else "")
     }
 
     fun add(source: String, title: String, body: String, minutesAgo: Long, unread: Boolean = true, alert: Boolean = false): JSONObject {
@@ -355,7 +369,8 @@ class FakeHub(private val now: Instant) {
             }
             path.endsWith("/menu") -> press(body)
             "/menu/" in path -> JSONObject().put("page", JSONObject.NULL).also { presses += "page ${path.substringAfterLast('/')}" }
-            method == "PATCH" -> sources.first { it.getString("id") == part[3] }.also { target -> body.keys().forEach { target.put(it, body.get(it)) } }
+            method == "PATCH" -> sources.first { it.getString("id") == part[3] }.also { target -> restyle(target, body) }
+            path.endsWith("/site-icon") -> siteIcons[body.getString("url")]?.let { JSONObject().put("picture", java.util.Base64.getEncoder().encodeToString(it)) } ?: error("这个网站没有能用的图标，可以从相册选一张")
             path.endsWith("/token") -> sources.first { it.getString("id") == part[3] }.put("token", "9999999999:abcdefghijklmnopqrstuvwxyzABCDEFGHI")
             path.endsWith("/test") -> ok.also { add(part[3], "测试通知", "通知会这样显示。", 0) }
             method == "DELETE" -> ok.also { sources.removeIf { it.getString("id") == part[3] } }

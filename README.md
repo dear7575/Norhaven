@@ -88,7 +88,7 @@ docker compose up -d
 - 列表右上方的按钮用来筛选和排序，按钮上写着现在的范围；筛选后变成蓝色，点叉恢复全部。
 - 邮件、通知和 Duck 地址这类列表，短滑露出按钮，滑过半行松手直接执行删除。删除后底部倒数 5 秒，点“撤销”就放回来；倒数结束、再删下一个或离开 App 时才真正删除。站点、订阅、账号和清空等影响较大的操作仍然先确认。
 - 点左上角的图标进入 App 的设置：模块、通知、外观、桌面图标、指纹解锁和退出登录。“设置 → 模块”还可以调整顺序，选择打开 App 时先显示哪一个。
-- 模块和脚本的设置里可以换图标和颜色；没选过的脚本会自动分到不同的颜色，红色只留给告警。
+- 模块和脚本的设置里可以换图标和颜色：250 多个图标可以搜，也可以用表情、相册里的图片或网站自己的图标，颜色能自己调；没选过的脚本会自动分到不同的颜色，红色只留给告警。
 - 有新版本时，打开 App 会提醒，也可以在“设置 → 关于”里检查、下载和安装。有没有新版本由 Norhaven 服务器去查，服务器连不上 GitHub 时，在“网络代理”里设置代理；安装包由手机直接从 GitHub 下载，不占服务器流量。手机连不上 GitHub 时，可以点“从服务器下载”，同一个版本服务器只从 GitHub 取一次，有新版本后删掉旧的。
   - 安装由系统完成，每次都要确认；第一次还要允许 Norhaven 安装应用。登录和设置会保留。
   - 服务器镜像不能在 App 里更新，版本较旧时“关于”里会提示。
@@ -245,6 +245,8 @@ PATCH  /api/notice-sources/{id}
 DELETE /api/notice-sources/{id}
 POST   /api/notice-sources/{id}/token
 POST   /api/notice-sources/{id}/test
+GET    /api/notice-sources/{id}/picture
+POST   /api/notice-sources/{id}/site-icon  # 取网站的图标，不填网址时取这个服务自己的
 POST   /api/notice-sources/{id}/menu    # 打开脚本的菜单，或按下按钮
 GET    /api/notice-sources/{id}/menu/{页面}
 GET    /api/events                      # 实时事件，空闲时每 50 秒发送心跳
