@@ -172,6 +172,7 @@ docker compose up -d
 - 备份：里面有模块、脚本、告警规则、关联和 App 的排列。WebDAV 填 OpenList 平时打开的地址就行，账号要打开 WebDAV 的读取和管理权限。只会删除 Norhaven 自己的旧备份。恢复会替换现在的内容。
 - 问题记录：App 闪退或内容读不出来时记在“设置 → 关于 → 问题记录”里，只存在手机上，地址、密码和 Token 会先去掉。
 - 接收其他通知：在“添加模块”里添加脚本。原来用 Telegram Bot 的脚本，把 `https://api.telegram.org` 换成 `https://<你的域名>/api/tg`，再换掉 Token 即可，Chat ID 不用改。其他软件可以把 JSON 发到 `https://<你的域名>/api/notify/<Token>`，例如 `{"title":"备份完成","message":"1.2 GB"}`，加上 `"alert": true` 按告警处理。
+- 通知排版：文字通知里的“名称：内容”、小标题和验证码会自动排好。Webhook 的 `message` 可以写 Markdown，有标题、粗体、链接、代码块或表格时自动识别；也可以加上 `"format": "markdown"` 写明，或用 `"format": "text"` 照原文显示。
 - 使用脚本的菜单：脚本如果带 Telegram 机器人菜单，并用长轮询（`getUpdates`）收指令，改好上面的接口地址和 Token 后，菜单会作为一个模块出现在 App 左上角的切换列表里，脚本不用另外开端口。打开时 App 发送 `/start`，再把脚本返回的标题、表格和按钮排成原生页面；内容和按钮都由脚本决定，改了脚本不用更新 App。支持 `sendMessage`、`sendRichMessage`、`editMessageText`、`editMessageReplyMarkup` 和 `answerCallbackQuery`，不支持 Webhook 方式的机器人。脚本没有连上时操作不会排队，恢复后也不会补执行。
 - 新邮件通知默认走系统推送（谷歌服务），没有常驻通知。手机需要有谷歌服务，手机和服务器都要能连接 `fcm.googleapis.com`；服务器需要走代理时，在“设置 → 网络代理”填写。内容端到端加密。推送不可用时，设置里会显示原因，并改为每 15 分钟检查一次。“设置 → 推送记录”列出最近收到的推送，可与服务器日志里的通知编号对照。
 - 没有谷歌服务的手机可在“设置 → 接收方式”改为“常驻连接”：通过与服务器的长连接（`/api/events`）送达，但通知栏会一直有一条常驻通知，并需要允许后台运行和自启动。

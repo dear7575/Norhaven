@@ -87,6 +87,18 @@ fun splitMark(text: String): Pair<String, String> {
     return text.take(index).trim() to text.drop(index)
 }
 
+/** 开头的表情代表的状态。 */
+enum class Tone { GOOD, WARN, BAD, IDLE }
+
+fun toneOf(mark: String): Tone? = when {
+    mark.isEmpty() -> null
+    listOf("🔴", "❌", "⛔", "🚨").any { it in mark } -> Tone.BAD
+    listOf("🟡", "🟠", "⚠").any { it in mark } -> Tone.WARN
+    listOf("🟢", "✅").any { it in mark } -> Tone.GOOD
+    listOf("⚪", "⚫").any { it in mark } -> Tone.IDLE
+    else -> null
+}
+
 fun JSONObject.toMenuPage() = MenuPage(
     messageId = getLong("messageId"),
     version = optLong("version"),

@@ -121,6 +121,13 @@ data class Notice(
 ) {
     /** 可以在通知栏里点的脚本按钮。 */
     val actions get() = buttons.ifEmpty { page?.buttons.orEmpty().flatten().filter { it.data != null }.take(2).map { it.text } }
+
+    /** 按常见写法排好的内容。 */
+    val text by lazy { readNotice(title, body, at) }
+    val headline by lazy { headline(title) }
+
+    /** 列表里标题下面的一行：来源和重点。 */
+    val note by lazy { listOf(source.takeIf { it != title }.orEmpty(), text.brief).filter { it.isNotEmpty() }.joinToString(" · ") }
 }
 
 /** 通知说的对象；[type] 是 node、site、docker 或 brief。[incident] 是一次离线的编号，跟着它出问题的都在里面。 */

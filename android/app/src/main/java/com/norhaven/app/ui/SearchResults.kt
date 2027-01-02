@@ -90,8 +90,7 @@ private fun HitRow(model: AppModel, hit: Hit) {
         }
         is Hit.News -> hit.notice.let { notice ->
             FactRow(
-                notice.title, listOf(notice.source.takeIf { it != notice.title }.orEmpty(), notice.body.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("，")).filter { it.isNotEmpty() }.joinToString(" · "),
-                shortTime(notice.at), unread = notice.unread, lead = { NoticeTile(model, notice, 34.dp) }, modifier = Modifier.tap(role = null) { model.hub.open(notice) }.padding(horizontal = 14.dp, vertical = 9.dp),
+                notice.headline, notice.note, shortTime(notice.at), unread = notice.unread, lead = { NoticeTile(model, notice, 34.dp) }, modifier = Modifier.tap(role = null) { model.hub.open(notice) }.padding(horizontal = 14.dp, vertical = 9.dp),
             )
         }
         is Hit.Machine -> hit.node.let { node ->

@@ -164,6 +164,30 @@ def test_webhook_accepts_json_and_plain_text(inbound, notices) -> None:
     ]
 
 
+def test_webhook_keeps_markdown(inbound, notices, test_client) -> None:
+    url = f"/api/notify/{add_source(notices)['token']}"
+    text = "**共 3 项**，[看详情](https://example.com/a)\n\n| 名称 | 大小 |\n| --- | ---: |\n| 数据库 | 1.2 GB |\n\n- 已上传"
+
+    assert inbound.post(url, json={"title": "备份 **完成**", "message": text}).status_code == 200
+    assert inbound.post(url, content=f"# 日报\n{text}".encode()).status_code == 200
+    # 没有明确写法的照普通文字处理；写明格式的按写明的来。
+    assert inbound.post(url, json={"title": "普通", "message": "- 甲\n- 乙 * 2"}).status_code == 200
+    assert inbound.post(url, json={"title": "原文", "message": "**重要**", "format": "text"}).status_code == 200
+    assert inbound.post(url, json={"title": "列表", "message": "- 甲", "format": "markdown"}).status_code == 200
+    # 只有一行标题也能收。
+    assert inbound.post(url, content="## 已重启".encode()).status_code == 200
+
+    found = {item["title"]: item for item in test_client.get("/api/notices").json()["items"]}
+    assert set(found) == {"备份 完成", "日报", "普通", "原文", "列表", "已重启"}
+    for name in ("备份 完成", "日报"):
+        assert found[name]["body"] == "共 3 项，看详情\n名称  大小\n数据库  1.2 GB\n已上传"
+        assert found[name]["page"]["blocks"] == [{"type": "markdown", "text": text}]
+    assert (found["普通"]["body"], found["普通"]["page"]) == ("- 甲\n- 乙 * 2", None)
+    assert (found["原文"]["body"], found["原文"]["page"]) == ("**重要**", None)
+    assert found["列表"]["body"] == "甲" and found["列表"]["page"]["blocks"][0]["text"] == "- 甲"
+    assert found["已重启"]["page"]["blocks"] == []
+
+
 def test_source_token_cannot_read_anything(inbound, notices) -> None:
     token = add_source(notices)["token"]
 

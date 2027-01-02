@@ -16,6 +16,10 @@ STYLES = {
 BRANCH = re.compile(r"^[├└│┌┬─━┃┗┣\s]+")
 PAIR = re.compile(r"^([^:：]{1,16})[:：]\s*(?!//)(\S.*)$")
 MAX_BUTTONS = 100
+MARKDOWN = re.compile(
+    r"^#{1,6} \S|^ {0,3}```|^\s*\|?\s*:?-{2,}:?\s*\|[\s:|-]*$|\*\*[^\s*][^*\n]*\*\*|\[[^\]\n]+\]\(https?://[^)\s]+\)", re.M
+)
+MARKDOWN_LIMIT = 16_000
 
 
 def _tidy(text: str) -> str:
@@ -151,6 +155,27 @@ def _markdown(content: str) -> list[dict[str, Any]]:
         if text:
             blocks.append({"type": kind, "text": text})
     return blocks
+
+
+def looks_like_markdown(text: str) -> bool:
+    """有标题、粗体、链接、代码块或表格这些明确的写法才算；单独的短横和星号不算。"""
+
+    return bool(MARKDOWN.search(text))
+
+
+def read_markdown(title: str, content: str) -> tuple[str, str, dict[str, Any]]:
+    """Webhook 发来的 Markdown：返回标题、去掉标记的正文，以及交给 App 排版的页面。没有标题时用第一行。"""
+
+    content = content.replace("\r\n", "\n").strip()
+    if not title.strip():
+        first, _, content = content.partition("\n")
+        title = re.sub(r"^#{1,6}\s+", "", first)
+    lines = []
+    for block in _markdown(content):
+        rows = ["  ".join(cell for cell in row if cell) for row in block["rows"]] if block["type"] == "table" else [block["text"]]
+        lines += [re.sub(r"^[-*+]\s+", "", row) for row in rows]
+    blocks = [{"type": "markdown", "text": content.strip()[:MARKDOWN_LIMIT]}] if content.strip() else []
+    return " ".join(plain_text(title, "markdown").split()), "\n".join(lines), {"title": "", "blocks": blocks, "buttons": []}
 
 
 def _pairs(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:

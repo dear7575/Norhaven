@@ -257,9 +257,7 @@ data class Snapshot(
         }
 
         private fun line(notice: Notice) = NoticeLine(
-            notice.id, notice.title,
-            listOf(notice.source.takeIf { it != notice.title }.orEmpty(), notice.body.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("，")).filter { it.isNotEmpty() }.joinToString(" · ").take(120),
-            notice.alert, notice.unread, notice.at,
+            notice.id, notice.headline, notice.note.take(120), notice.alert, notice.unread, notice.at,
         )
 
         fun flows(service: String, facts: CardFacts.Subs, today: LocalDate = LocalDate.now()) =

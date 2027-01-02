@@ -104,7 +104,7 @@ private fun SourceGroups(model: AppModel, module: Module, source: NoticeSource) 
         val host = model.session?.baseUrl.orEmpty()
         val masked = "${token.take(4)}···${token.takeLast(4)}"
         Form(
-            if (webhook) "用 POST 发送 JSON：title 为标题，message 为内容；加上 \"alert\": true 按告警处理。也可以直接发送文字。"
+            if (webhook) "用 POST 发送 JSON：title 为标题，message 为内容；加上 \"alert\": true 按告警处理。也可以直接发送文字，或者 Markdown。"
             else "把脚本里的 https://api.telegram.org 换成接口地址，再换掉 Token，Chat ID 不用改。",
             "接收地址",
         ) {
