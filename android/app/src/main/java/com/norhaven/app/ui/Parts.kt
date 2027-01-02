@@ -75,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -160,6 +161,9 @@ fun Badge(count: Int, modifier: Modifier) {
     ) { Label(text, Type.tag.copy(fontSize = 9.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold).digits, color = Color.White) }
 }
 
+/** 是不是在卡片里：次要按钮在白色卡片里用浅灰底，直接放在页面或面板上时浅灰看不出来，改用白底加边框。 */
+internal val LocalInCard = compositionLocalOf { false }
+
 enum class ButtonKind { PRIMARY, SOLID, DANGER, SUBTLE, PLAIN }
 
 @Composable
@@ -177,7 +181,8 @@ fun AppButton(
 ) {
     val colors = palette
     val press = rememberPress(0.97f)
-    val (back, front) = when (kind) {
+    val look = if (kind == ButtonKind.SUBTLE && !LocalInCard.current) ButtonKind.PLAIN else kind
+    val (back, front) = when (look) {
         ButtonKind.PRIMARY -> colors.primary to colors.primaryText
         ButtonKind.SOLID -> colors.solid to colors.solidText
         ButtonKind.DANGER -> colors.dangerSoft to colors.danger
@@ -188,7 +193,7 @@ fun AppButton(
     Row(
         modifier.then(press.shrink).alpha(if (enabled) 1f else 0.45f).heightIn(min = if (compact) 32.dp else 44.dp)
             .clip(RoundedCornerShape(if (compact) 8.dp else 12.dp)).background(back)
-            .then(if (kind == ButtonKind.DANGER || kind == ButtonKind.PLAIN) Modifier.border(0.5.dp, if (kind == ButtonKind.DANGER) colors.dangerLine else colors.line, RoundedCornerShape(if (compact) 8.dp else 12.dp)) else Modifier)
+            .then(if (look == ButtonKind.DANGER || look == ButtonKind.PLAIN) Modifier.border(0.5.dp, if (look == ButtonKind.DANGER) colors.dangerLine else colors.line, RoundedCornerShape(if (compact) 8.dp else 12.dp)) else Modifier)
             .tap(press, feel, enabled && !busy, onClick = onClick)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
             .padding(horizontal = if (compact) 11.dp else 16.dp, vertical = if (compact) 6.dp else 10.dp),
@@ -371,7 +376,7 @@ fun SectionBar(text: String, count: Int? = null, top: Dp = 18.dp, action: String
 
 @Composable
 fun Card(modifier: Modifier = Modifier, radius: Dp = 15.dp, padding: PaddingValues = PaddingValues(), fill: Color = palette.card, ring: Color? = null, content: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.fillMaxWidth().raised(RoundedCornerShape(radius), fill, ring).padding(padding), content = content)
+    Column(modifier.fillMaxWidth().raised(RoundedCornerShape(radius), fill, ring).padding(padding)) { CompositionLocalProvider(LocalInCard provides true) { content() } }
 
 /** 设置分组：标题在卡片外上方，补充说明在卡片外下方。 */
 @Composable
@@ -736,7 +741,8 @@ fun Sheet(title: String?, onDismiss: () -> Unit, content: @Composable ColumnScop
             }
             Label(title, Type.title.copy(fontSize = 16.sp), Modifier.padding(horizontal = 48.dp))
         }
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp), content = content)
+        // 面板常常从卡片里的一行打开，里面重新算。
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp)) { CompositionLocalProvider(LocalInCard provides false) { content() } }
     }
 }
 

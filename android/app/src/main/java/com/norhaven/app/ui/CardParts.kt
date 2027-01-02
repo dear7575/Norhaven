@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,6 +97,6 @@ fun <T> LazyListScope.cardItems(items: List<T>, key: (T) -> Any, line: Dp = 60.d
     val last = if (index == items.lastIndex) 15.dp else 0.dp
     Column(Modifier.animateItem().padding(horizontal = 16.dp).clip(RoundedCornerShape(first, first, last, last)).background(palette.card)) {
         if (index > 0) Divider(line)
-        Box { row(item) }
+        Box { CompositionLocalProvider(LocalInCard provides true) { row(item) } }
     }
 }
