@@ -17,6 +17,7 @@ from sqlalchemy import text
 from app import __version__
 from app.core.credentials import decrypt_credential, encrypt_credential, encryption_enabled
 from app.db.hub_repository import HubRepository, hub_repository
+from app.db.hub_schema import paint_scripts
 from app.db.settings_repository import SENSITIVE_SETTING_KEYS, SettingsRepository
 from app.services.clock import due_today, local_zone
 from app.services.hub import hub_monitor, hub_service
@@ -295,6 +296,8 @@ class BackupService:
                     values = {key: value for key, value in row.items() if key in known and key not in FRESH.get(table, ())}
                     values |= {name: encrypt_credential(values.get(name)) or "" for name in secrets_in}
                     connection.execute(text(f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join(f':{key}' for key in values)})"), values)
+            # 旧备份里的脚本还没有颜色。
+            paint_scripts(connection)
             current = set(connection.execute(text("SELECT key FROM app_settings")).scalars())
             for key, value in settings.items():
                 if key in SKIPPED_SETTINGS or (key in KEPT_SETTINGS and key in current):

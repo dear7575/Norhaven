@@ -584,7 +584,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---------- 模块 ----------
 
     /** 添加了的模块，按设置的顺序，停用的也在里面；服务列表还没读到时先放上记得的邮件。 */
-    val modules: List<Module> get() = order.sort(Module.all(hub.services ?: listOfNotNull(mail.service), hub.scripts)) { it.key }
+    val modules: List<Module> get() = order.sort(Module.all(hub.services ?: listOfNotNull(mail.service), hub.sources.orEmpty())) { it.key }
 
     /** 切换列表里的：总览、通知和在用的模块。 */
     val shownModules: List<Module> get() = listOf(Module.home, Module.notices) + modules.filter { it.enabled }

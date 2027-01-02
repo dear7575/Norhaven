@@ -8,13 +8,13 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from app.core.credentials import decrypt_fields, encrypt_credential
-from app.db.hub_schema import OWNED, prepare
+from app.db.hub_schema import OWNED, paint_scripts, prepare
 from app.db.settings_repository import create_settings_engine
 
 
 NOTICE_KEEP_DAYS = 30
 ACTION_KEEP_DAYS = 90
-SOURCE_FIELDS = {"name", "level", "forward_telegram", "night_mute", "chat_id", "menu", "enabled"}
+SOURCE_FIELDS = {"name", "level", "forward_telegram", "night_mute", "chat_id", "menu", "enabled", "icon", "hue"}
 
 
 def new_token() -> str:
@@ -187,6 +187,7 @@ class HubRepository:
         with self.engine.begin() as connection:
             connection.execute(text("INSERT INTO notice_sources (id, kind, name) VALUES (:id, 'script', :name)"),
                                {"id": source_id, "name": name})
+            paint_scripts(connection)
         self.renew_token(source_id)
         return source_id
 
@@ -199,7 +200,7 @@ class HubRepository:
         return self.source(source_id) or {}
 
     def update_source(self, source_id: str, values: dict[str, Any]) -> None:
-        """修改来源的名称和提醒方式。"""
+        """修改来源的名称、提醒方式、图标和颜色。"""
 
         changes = {key: value for key, value in values.items() if key in SOURCE_FIELDS}
         if not changes:

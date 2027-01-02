@@ -23,12 +23,15 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.Look
 import com.norhaven.app.data.Session
 import com.norhaven.app.data.Store
 import com.norhaven.app.notify.CopyReceiver
 import com.norhaven.app.notify.EXTRA_KIND
 import com.norhaven.app.notify.EXTRA_MAIL
 import com.norhaven.app.notify.EXTRA_SERVICE
+import com.norhaven.app.ui.Hue
+import com.norhaven.app.ui.inkOf
 import com.norhaven.app.widget.CertLine
 import com.norhaven.app.widget.FlowLine
 import com.norhaven.app.widget.LineState
@@ -325,6 +328,20 @@ class WidgetTest {
         assertEquals(listOf("script", "abc", "SSH 安全中心"), listOf(open.getStringExtra(EXTRA_KIND), open.getStringExtra(EXTRA_SERVICE), open.getStringExtra(EXTRA_MAIL)))
         assertEquals(listOf("SSH 安全中心", "验证码"), texts(apply(sample.copy(added = mapOf("mailpit" to "p1")), WidgetKind.ACTIONS, picks = picks)))
         assertEquals(listOf("通知"), texts(apply(sample.copy(added = emptyMap()), WidgetKind.ACTIONS)))
+    }
+
+    @Test
+    fun `脚本按钮用它自己的图标和颜色`() {
+        val picks = listOf(Pick("CODE"), Pick("script:abc", name = "SSH 安全中心"), Pick("script:xyz", name = "备份脚本"))
+        val shot = sample.copy(looks = mapOf("abc" to Look("key", "pink")))
+        assertEquals(shot, Snapshot.of(shot.save()))
+        fun sign(view: View, id: Int) = view.findViewById<ImageView>(id)
+        for (shade in listOf(Skin.Shade.LIGHT, Skin.Shade.DARK)) {
+            val view = apply(shot, WidgetKind.ACTIONS, picks = picks, skin = Skin(Skin.Back.SOLID, shade))
+            val (light, dark) = inkOf(Hue.PINK)
+            assertEquals(android.graphics.PorterDuffColorFilter(if (shade == Skin.Shade.DARK) dark else light, android.graphics.PorterDuff.Mode.SRC_ATOP), sign(view, R.id.sign2).colorFilter)
+            assertEquals("没读到的和别的按钮一样", sign(view, R.id.sign1).colorFilter, sign(view, R.id.sign3).colorFilter)
+        }
     }
 
     @Test

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.norhaven.app.AppIcon
 import com.norhaven.app.AppModel
 import com.norhaven.app.Logo
+import com.norhaven.app.Module
 import com.norhaven.app.data.NoticeLevel
 import com.norhaven.app.data.NoticeSource
 import com.norhaven.app.notify.Link
@@ -70,19 +71,26 @@ internal fun NameSheet(title: String, value: String, action: String, onDismiss: 
     SubmitButton(action, enabled = name.isNotBlank(), busy = busy, onDone = onDismiss) { onSave(name) }
 }
 
-/** 脚本的设置：提醒方式、要填进脚本里的地址，以及菜单。 */
-internal fun LazyListScope.sourceGroups(model: AppModel, source: NoticeSource) = item(key = "source") {
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp), Arrangement.spacedBy(20.dp)) { SourceGroups(model, source) }
+/** 脚本的设置：图标和名称、提醒方式、要填进脚本里的地址，以及菜单。 */
+internal fun LazyListScope.sourceGroups(model: AppModel, module: Module, source: NoticeSource) = item(key = "source") {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp), Arrangement.spacedBy(20.dp)) { SourceGroups(model, module, source) }
 }
 
 @Composable
-private fun SourceGroups(model: AppModel, source: NoticeSource) {
+private fun SourceGroups(model: AppModel, module: Module, source: NoticeSource) {
     val hub = model.hub
     val work = rememberCoroutineScope()
     var webhook by rememberSaveable { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf(false) }
     var chatting by rememberSaveable { mutableStateOf(false) }
+    Group {
+        if (source.look != null) {
+            LookRow(model, module, source)
+            Divider()
+        }
+        SettingRow("修改名称", Glyph.Edit, go = Go.NEXT) { naming = true }
+    }
     Group("提醒方式", source.level.note + "。", PaddingValues(10.dp)) {
         Segments(NoticeLevel.entries.map { it.value to it.label }, source.level.value) { hub.setLevel(source, NoticeLevel.of(it)) }
     }
@@ -119,8 +127,6 @@ private fun SourceGroups(model: AppModel, source: NoticeSource) {
     }
     Group {
         SettingRow("发送测试通知", Glyph.Bell) { work.launch { hub.testSource(source)?.let(model::show) } }
-        Divider()
-        SettingRow("修改名称", Glyph.Edit, go = Go.NEXT) { naming = true }
         Divider()
         SettingRow("重新生成 Token", Glyph.Sync) { asking = true }
     }

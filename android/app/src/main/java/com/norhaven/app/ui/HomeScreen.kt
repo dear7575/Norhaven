@@ -258,7 +258,7 @@ private fun TroubleRow(model: AppModel, trouble: Trouble, onOpen: () -> Unit = {
             is Trouble.Down -> trouble.service.let { service ->
                 CardRowContent(
                     trouble.title, if (service.isMail && service.needsLogin) "管理密码已更换" else service.error.orEmpty(),
-                    { IconTile(service.look.icon, service.look.hue, 34.dp, if (service.needsLogin) colors.warning else colors.danger) }, if (service.needsLogin) colors.text else colors.danger,
+                    { model.face(service).let { (icon, hue) -> IconTile(icon, hue, 34.dp, if (service.needsLogin) colors.warning else colors.danger) } }, if (service.needsLogin) colors.text else colors.danger,
                 ) {
                     if (service.needsLogin) AppButton(if (service.isMail) "去填写" else "登录", compact = true, description = spaced("登录", service.name), onClick = open)
                 }
@@ -267,7 +267,7 @@ private fun TroubleRow(model: AppModel, trouble: Trouble, onOpen: () -> Unit = {
                 val page = trouble.issue.target.substringBefore('/')
                 CardRowContent(
                     trouble.title, listOf(service.name, trouble.issue.note.lines().first()).filter { it.isNotEmpty() }.joinToString(" · "),
-                    { IconTile(if (page == "certificates") Glyph.Lock else service.look.icon, service.look.hue, 34.dp, if (trouble.issue.bad) colors.danger else colors.warning) },
+                    { model.face(service).let { (icon, hue) -> IconTile(if (page == "certificates") Glyph.Lock else icon, hue, 34.dp, if (trouble.issue.bad) colors.danger else colors.warning) } },
                 ) {
                     val action = if (service.kind != "npm" || page.isEmpty()) null else if (page == "certificates") "续期" else "修改"
                     if (action != null) AppButton(action, compact = true, description = "$action：${trouble.title}", onClick = open)
@@ -457,7 +457,7 @@ fun NoticeRow(model: AppModel, notice: Notice, modifier: Modifier = Modifier) {
     ActionRow("notice-${notice.id}", read, delete, menu, modifier, if (notice.unread) "未读" else null, onClick = { model.hub.open(notice) }) {
         FactRow(
             notice.title, listOf(notice.source.takeIf { it != notice.title }.orEmpty(), notice.body.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("，")).filter { it.isNotEmpty() }.joinToString(" · "),
-            shortTime(notice.at), if (notice.alert && notice.unread) colors.danger else colors.text, notice.unread, lead = { NoticeTile(notice, 34.dp) },
+            shortTime(notice.at), if (notice.alert && notice.unread) colors.danger else colors.text, notice.unread, lead = { NoticeTile(model, notice, 34.dp) },
         )
     }
 }

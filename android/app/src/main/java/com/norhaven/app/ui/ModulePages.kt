@@ -47,8 +47,8 @@ val Module.look: Pair<ImageVector, Hue>
     get() = when {
         kind == Module.HOME -> Glyph.Home to Hue.GRAY
         kind == Module.NOTICES -> Glyph.Bell to Hue.GRAY
-        source != null -> noticeIcon(source.kind, source.name)
-        else -> SERVICES[service?.kind ?: if (kind == Module.MAIL) HubService.MAIL else kind]?.run { icon to hue } ?: (Glyph.Apps to Hue.GRAY)
+        source != null -> source.face
+        else -> picked.or(SERVICES[service?.kind ?: if (kind == Module.MAIL) HubService.MAIL else kind]?.run { icon to hue } ?: (Glyph.Apps to Hue.GRAY))
     }
 
 @Composable
