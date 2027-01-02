@@ -38,7 +38,9 @@ import com.norhaven.app.data.MenuSection
 import com.norhaven.app.data.NoticeSource
 import com.norhaven.app.data.layout
 import com.norhaven.app.data.plain
+import com.norhaven.app.data.Tone
 import com.norhaven.app.data.splitMark
+import com.norhaven.app.data.toneOf
 
 /** 脚本返回的菜单页，按内容自动排版。 */
 @Composable
@@ -122,6 +124,7 @@ private fun Blocks(model: AppModel, blocks: List<MenuBlock>) {
     blocks.forEach { block ->
         when {
             block.type == "code" -> line { CodeLine(model, block.text) }
+            block.type == "markdown" -> line { Markdown(block.text, { model.copy(it, "已复制") }, Modifier.padding(14.dp)) }
             block.type == "table" -> block.rows.forEach { row -> line { if (row.size == 1) CodeOrText(model, row[0]) else ValueLine(row[0], row.drop(1).filter { it.isNotEmpty() }.joinToString(" · ")) } }
             else -> line { CodeOrText(model, block.text) }
         }
@@ -130,7 +133,7 @@ private fun Blocks(model: AppModel, blocks: List<MenuBlock>) {
 
 @Composable
 private fun CodeOrText(model: AppModel, text: String) =
-    if (text.startsWith("SHA256:")) CodeLine(model, text) else SelectionContainer { Text(text, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), palette.text, style = Type.body) }
+    if (text.startsWith("SHA256:")) CodeLine(model, text) else LinkedText(model, text, Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
 
 @Composable
 private fun ValueLine(name: String, value: String) {
@@ -201,11 +204,15 @@ private fun MenuLinks(links: List<MenuButton>, busy: String?, onPress: (MenuButt
 /** 通知里原本的表格和按钮；按下按钮后进入对应页面。 */
 @Composable
 fun NoticeContent(model: AppModel, layout: MenuLayout) = Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-    layout.lead?.let {
-        val (mark, words) = splitMark(it)
-        Label(words, Type.body, Modifier.padding(horizontal = 6.dp), when (toneOf(mark)) { Tone.BAD -> palette.danger; Tone.WARN -> palette.warning; else -> palette.text }, lines = 6)
-    }
+    layout.lead?.let { LeadText(it) }
     layout.sections.forEach { SectionCard(model, it.copy(buttons = emptyList()), null) {} }
+}
+
+/** 开头的一句，按前面的表情上色。 */
+@Composable
+internal fun LeadText(text: String) {
+    val (mark, words) = splitMark(text)
+    Label(words.ifEmpty { text }, Type.body, Modifier.padding(horizontal = 6.dp), when (toneOf(mark)) { Tone.BAD -> palette.danger; Tone.WARN -> palette.warning; else -> palette.text }, lines = 6)
 }
 
 @Composable
@@ -215,17 +222,6 @@ fun NoticeActions(model: AppModel, layout: MenuLayout, onPress: (MenuButton) -> 
     if (layout.links.isNotEmpty()) MenuLinks(layout.links, null, press)
 }
 
-/** 开头的表情代表的状态。 */
-private enum class Tone { GOOD, WARN, BAD, IDLE }
-
-private fun toneOf(mark: String): Tone? = when {
-    mark.isEmpty() -> null
-    listOf("🔴", "❌", "⛔", "🚨").any { it in mark } -> Tone.BAD
-    listOf("🟡", "🟠", "⚠").any { it in mark } -> Tone.WARN
-    listOf("🟢", "✅").any { it in mark } -> Tone.GOOD
-    listOf("⚪", "⚫").any { it in mark } -> Tone.IDLE
-    else -> null
-}
 
 /** 按文字给入口选图标，靠前的优先。 */
 private val ICONS: List<Pair<Regex, Pair<ImageVector, Hue>>> = listOf(

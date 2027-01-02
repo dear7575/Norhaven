@@ -46,6 +46,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.norhaven.app.data.splitLinks
 
 /** 回答里的一段。图片不会加载，只当作链接。 */
 internal sealed interface Block {
@@ -215,6 +216,22 @@ private fun inline(text: String, onLink: (String) -> Unit): AnnotatedString {
             }
         }
     }
+}
+
+/** 普通文字，里面的网址能点；链接先给看完整地址，再决定要不要打开。 */
+@Composable
+internal fun LinkedText(model: com.norhaven.app.AppModel, text: String, modifier: Modifier = Modifier) {
+    val colors = palette
+    var link by remember { mutableStateOf<String?>(null) }
+    val shown = remember(text, colors) {
+        buildAnnotatedString {
+            splitLinks(text).forEach { (words, address) ->
+                if (address == null) append(words) else withLink(LinkAnnotation.Clickable(address, TextLinkStyles(SpanStyle(color = colors.control))) { link = address }) { append(words) }
+            }
+        }
+    }
+    SelectionContainer(modifier) { Text(shown, Modifier.fillMaxWidth(), colors.text, style = Type.body) }
+    link?.let { LinkSheet(it, { address -> model.copy(address, "已复制") }) { link = null } }
 }
 
 /** 显示一段 Markdown。链接先给看完整地址，再决定要不要打开。 */

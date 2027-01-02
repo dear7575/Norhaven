@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app.services.bot_menu import FIRST_MESSAGE_ID, BotMenuError, bot_menus
-from app.services.bot_page import read_page
+from app.services.bot_page import looks_like_markdown, read_markdown, read_page
 from app.services.notices import NoticeRateError, notice_service, plain_text, rich_text, split_message
 from app.services.sse import sse_hub
 
@@ -411,7 +411,7 @@ async def receive_telegram(token: str, method: str, request: Request) -> JSONRes
 
 @router.post("/api/notify/{token}")
 async def receive_webhook(token: str, request: Request) -> JSONResponse:
-    """接收 Webhook：JSON 或表单里的 title 和 message，也可以直接发送纯文字。"""
+    """接收 Webhook：JSON 或表单里的 title 和 message，也可以直接发送文字或 Markdown。"""
 
     source = await run_in_threadpool(notice_service.repository.source_by_token, token)
     if not source:
@@ -421,13 +421,18 @@ async def receive_webhook(token: str, request: Request) -> JSONResponse:
         return JSONResponse(status_code=413, content={"error": "内容过长"})
     fields = _parse_fields(raw, request.headers.get("content-type", ""))
     if fields is None:
-        title, body, alert, silent = "", raw.decode("utf-8", "replace"), None, False
+        title, body, alert, silent, style = "", raw.decode("utf-8", "replace"), None, False, ""
     else:
         title = str(fields.get("title") or "")
         body = str(next((fields[key] for key in ("message", "body", "text", "content") if fields.get(key)), ""))
         alert, silent = _flag(fields.get("alert")), bool(_flag(fields.get("silent")))
+        style = str(fields.get("format") or "").lower()
+    page = None
+    # 没写明格式时看内容；写了 format: text 就照原文显示。
+    if style == "markdown" or not style and looks_like_markdown(body):
+        title, body, page = read_markdown(title, body)
     try:
-        notice = await run_in_threadpool(notice_service.receive, source, title, body, alert, silent)
+        notice = await run_in_threadpool(notice_service.receive, source, title, body, alert, silent, page)
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
     except NoticeRateError as exc:

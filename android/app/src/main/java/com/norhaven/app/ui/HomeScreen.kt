@@ -456,8 +456,7 @@ fun NoticeRow(model: AppModel, notice: Notice, modifier: Modifier = Modifier) {
     )
     ActionRow("notice-${notice.id}", read, delete, menu, modifier, if (notice.unread) "未读" else null, onClick = { model.hub.open(notice) }) {
         FactRow(
-            notice.title, listOf(notice.source.takeIf { it != notice.title }.orEmpty(), notice.body.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("，")).filter { it.isNotEmpty() }.joinToString(" · "),
-            shortTime(notice.at), if (notice.alert && notice.unread) colors.danger else colors.text, notice.unread, lead = { NoticeTile(model, notice, 34.dp) },
+            notice.headline, notice.note, shortTime(notice.at), if (notice.alert && notice.unread) colors.danger else colors.text, notice.unread, lead = { NoticeTile(model, notice, 34.dp) },
         )
     }
 }
