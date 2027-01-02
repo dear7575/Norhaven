@@ -172,8 +172,23 @@ enum class NoticeLevel(val value: String, val label: String, val note: String) {
     }
 }
 
-/** 模块或脚本的图标和颜色；[icon] 和 [hue] 是自己选的，没选为空，[auto] 是服务器分给脚本的颜色。 */
-data class Look(val icon: String = "", val hue: String = "", val auto: String = "")
+/**
+ * 模块或脚本的图标和颜色，[icon] 和 [hue] 是自己选的，没选为空，[auto] 是服务器分给脚本的颜色。
+ *
+ * [icon] 是图标的名称、[EMOJI] 加一个表情，或者 [IMAGE] 加图片的编号；[hue] 是颜色的名称或 #rrggbb。[rich] 为假的旧版服务器只能存 4.7.0 的图标和颜色。
+ */
+data class Look(val icon: String = "", val hue: String = "", val auto: String = "", val rich: Boolean = false) {
+    val chosen get() = icon.isNotEmpty() || hue.isNotEmpty()
+
+    companion object {
+        const val EMOJI = "emoji:"
+        const val IMAGE = "image:"
+        private val picture = Regex("$IMAGE([0-9a-f]{8,64})")
+
+        /** 图片的编号，不是图片时为空。 */
+        fun pictureOf(icon: String?) = icon?.let { picture.matchEntire(it)?.groupValues?.get(1) }
+    }
+}
 
 /** 通知来源；[token] 只有脚本和其他软件才有，[look] 为空表示服务器还不能存图标和颜色。 */
 data class NoticeSource(val id: String, val kind: String, val name: String, val level: NoticeLevel, val telegram: Boolean, val nightMute: Boolean, val token: String?, val lastAt: Instant?, val chatId: String? = null, val menu: Boolean = false, val online: Boolean = false, val enabled: Boolean = true, val look: Look? = null) {
@@ -289,7 +304,7 @@ fun JSONObject.toNoticeSource() = NoticeSource(
     menu = optBoolean("menu"),
     online = optBoolean("online"),
     enabled = optBoolean("enabled", true),
-    look = if (has("hue")) Look(text("icon").orEmpty(), text("hue").orEmpty(), text("autoHue").orEmpty()) else null,
+    look = if (has("hue")) Look(text("icon").orEmpty(), text("hue").orEmpty(), text("autoHue").orEmpty(), optBoolean("pictures")) else null,
 )
 
 private fun JSONObject.number(name: String): Double? = if (isNull(name)) null else optDouble(name).takeIf { !it.isNaN() }

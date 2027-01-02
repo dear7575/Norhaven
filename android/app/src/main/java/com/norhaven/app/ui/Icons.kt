@@ -110,7 +110,7 @@ object Glyph {
     val Transfer = line("M8 19V6M4.500 9.500 8 6l3.500 3.500", "M16 5v13M12.500 14.500 16 18l3.500-3.500")
     val Sound = line("M9 17.500V6.500l9-2v11", "M9 17.500a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0Z", "M18 15.500a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0Z")
 
-    private fun line(vararg paths: String, width: Float = 1.7f): ImageVector =
+    internal fun line(vararg paths: String, width: Float = 1.7f): ImageVector =
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
             paths.forEach {
                 addPath(

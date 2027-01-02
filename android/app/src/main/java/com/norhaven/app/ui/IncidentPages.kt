@@ -93,14 +93,14 @@ private fun StateCard(one: Incident) = Card(padding = PaddingValues(14.dp)) {
 
 @Composable
 private fun AffectedRow(model: AppModel, item: Affected) {
-    val (icon, hue) = when (item.kind) {
-        "script" -> model.hub.source(item.about?.id)?.face ?: (Glyph.Code to Hue.GRAY)
-        "docker" -> model.hub.source("svc-${item.about?.service}")?.look.or(Glyph.Box to Hue.TEAL)
-        else -> model.hub.source("svc-${item.about?.service}")?.look.or(Glyph.Globe to Hue.PURPLE)
+    val face = when (item.kind) {
+        "script" -> model.hub.source(item.about?.id)?.face ?: Face(Glyph.Code, Hue.GRAY)
+        "docker" -> model.hub.source("svc-${item.about?.service}")?.look.or(Face(Glyph.Box, Hue.TEAL))
+        else -> model.hub.source("svc-${item.about?.service}")?.look.or(Face(Glyph.Globe, Hue.PURPLE))
     }
     val note = if (item.ended != null) "已恢复，断了 ${spanText(Duration.between(item.started, item.ended))}" else "${verb(item)} ${spanText(Duration.between(item.started, Instant.now()))}"
     val open = item.about?.let { about -> model.opener(about) }
-    CardRow(item.title, note, { IconTile(icon, hue, 34.dp, if (item.ended != null) palette.good else palette.danger) }, onClick = open) { if (open != null) Glyph(Glyph.Forward, 16.dp, tint = palette.faint) }
+    CardRow(item.title, note, { FaceTile(face, 34.dp, if (item.ended != null) palette.good else palette.danger) }, onClick = open) { if (open != null) Glyph(Glyph.Forward, 16.dp, tint = palette.faint) }
 }
 
 private fun moments(one: Incident): List<Moment> {

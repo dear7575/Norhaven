@@ -1,5 +1,6 @@
 package com.norhaven.app.widget
 
+import com.norhaven.app.data.NoticeSource
 import com.norhaven.app.CardFacts
 import com.norhaven.app.Trouble
 import com.norhaven.app.data.Api
@@ -174,8 +175,8 @@ data class Snapshot(
 
         private fun time(text: String?): Instant? = text?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
-        /** 读取最新内容，只读桌面上放了的 [kinds] 用得到的；[trends] 是每个“节点走势”里选了哪些。 */
-        suspend fun read(api: Api, old: Snapshot?, kinds: Set<WidgetKind>, trends: List<List<Pick>> = emptyList()): Snapshot = coroutineScope {
+        /** 读取最新内容，只读桌面上放了的 [kinds] 用得到的；[trends] 是每个“节点走势”里选了哪些，[onSources] 用来准备脚本的图片。 */
+        suspend fun read(api: Api, old: Snapshot?, kinds: Set<WidgetKind>, trends: List<List<Pick>> = emptyList(), onSources: suspend (List<NoticeSource>) -> Unit = {}): Snapshot = coroutineScope {
             val last = old ?: Snapshot()
             val overview = try {
                 api.hubOverview()
@@ -218,7 +219,11 @@ data class Snapshot(
             }
             val flows = several("substore", WidgetKind.FLOW, need(WidgetKind.FLOW), last.flows) { found -> found.flatMap { (service, facts) -> flows(service.id, facts as CardFacts.Subs) } }
             val sites = several("npm", WidgetKind.SITES, need(WidgetKind.SITES), last.sites) { found -> sites(found.map { it.first.id to it.second as CardFacts.Proxy }) }
-            val looks = async { if (!need(WidgetKind.ACTIONS)) emptyMap() else part(WidgetKind.ACTIONS, last.looks) { api.noticeSources().filter { it.fromScript }.associate { it.id to it.sign } } }
+            val looks = async { if (!need(WidgetKind.ACTIONS)) emptyMap() else part(WidgetKind.ACTIONS, last.looks) {
+                val scripts = api.noticeSources()
+                onSources(scripts)
+                scripts.filter { it.fromScript }.associate { it.id to it.sign }
+            } }
             val nodes = nodes(services)
             if (nodes == null && services.any { it.isKomari }) stale += WidgetKind.SERVERS
             val lined = nodes?.let { part ->

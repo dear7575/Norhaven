@@ -384,8 +384,8 @@ private fun RefCard(model: AppModel, reply: AssistantReply) = Column(verticalArr
     Card(radius = 18.dp) {
         reply.refs.forEachIndexed { index, ref ->
             if (index > 0) Divider(60.dp)
-            val (icon, hue) = if (ref.type == AssistantModel.NOTICE) Glyph.Bell to Hue.RED else model.hub.source("svc-${ref.service}")?.look.or(SERVICES[ref.serviceKind]?.run { icon to hue } ?: (Glyph.Info to Hue.GRAY))
-            CardRow(ref.name, ref.serviceName, { IconTile(icon, hue, 34.dp) }, onClick = { model.assistant.open(ref) }) { Glyph(Glyph.Forward, 16.dp, tint = palette.faint) }
+            val face = if (ref.type == AssistantModel.NOTICE) Face(Glyph.Bell, Hue.RED) else model.hub.source("svc-${ref.service}")?.look.or(SERVICES[ref.serviceKind]?.face ?: Face(Glyph.Info, Hue.GRAY))
+            CardRow(ref.name, ref.serviceName, { FaceTile(face, 34.dp) }, onClick = { model.assistant.open(ref) }) { Glyph(Glyph.Forward, 16.dp, tint = palette.faint) }
         }
     }
     reply.refs.firstOrNull { it.type == AssistantModel.RENEW }?.let { ref -> AppButton(if (reply.refs.size == 1) "到期前提醒我" else "${ref.name} 到期前提醒我", compact = true) { model.assistant.remind(ref) } }
@@ -457,8 +457,8 @@ private fun PlanCard(model: AppModel, plan: ChatPlan, index: Int, able: Boolean)
 
 @Composable
 private fun StepTile(model: AppModel, step: PlanStep) {
-    val (icon, hue) = if (step.danger) Glyph.Trash to Hue.RED else model.hub.services.orEmpty().firstOrNull { it.name == step.module }?.let(model::face) ?: (Glyph.Bolt to Hue.TEAL)
-    IconTile(icon, hue, 34.dp)
+    val face = if (step.danger) Face(Glyph.Trash, Hue.RED) else model.hub.services.orEmpty().firstOrNull { it.name == step.module }?.let(model::face) ?: Face(Glyph.Bolt, Hue.TEAL)
+    FaceTile(face, 34.dp)
 }
 
 /** 要改的每一项，发出去的写全文。 */

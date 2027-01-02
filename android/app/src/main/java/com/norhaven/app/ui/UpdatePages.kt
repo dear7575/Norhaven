@@ -1,5 +1,7 @@
 package com.norhaven.app.ui
 
+import com.norhaven.app.R
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +37,7 @@ import com.norhaven.app.data.usageText
 @Composable
 fun AboutPage(model: AppModel, onBack: () -> Unit) {
     val update = model.update
+    var licence by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { update.check() }
     PageFrame("关于", onBack) {
         block(28.dp) {
@@ -76,7 +79,17 @@ fun AboutPage(model: AppModel, onBack: () -> Unit) {
                 SettingRow("作者", Glyph.User, value = "北港不夏")
                 Divider()
                 OpenRow("项目主页", Glyph.Code, "https://github.com/dear7575/Norhaven")
+                Divider()
+                SettingRow("开源许可", Glyph.File, go = Go.NEXT) { licence = true }
             }
+        }
+    }
+    if (licence) Sheet("开源许可", { licence = false }) {
+        val context = LocalContext.current
+        val text = remember { context.resources.openRawResource(R.raw.lucide_license).bufferedReader().use { it.readText() } }
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+            Label("部分图标来自 Lucide", Type.row, Modifier.padding(horizontal = 6.dp))
+            Card(padding = PaddingValues(14.dp)) { Label(text, Type.facts, color = palette.text2, lines = Int.MAX_VALUE) }
         }
     }
 }

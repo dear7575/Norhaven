@@ -341,7 +341,15 @@ class WidgetTest {
             val (light, dark) = inkOf(Hue.PINK)
             assertEquals(android.graphics.PorterDuffColorFilter(if (shade == Skin.Shade.DARK) dark else light, android.graphics.PorterDuff.Mode.SRC_ATOP), sign(view, R.id.sign2).colorFilter)
             assertEquals("没读到的和别的按钮一样", sign(view, R.id.sign1).colorFilter, sign(view, R.id.sign3).colorFilter)
+            val own = apply(sample.copy(looks = mapOf("abc" to Look("car", "#0b7f78"), "xyz" to Look("emoji:🐳", "blue"))), WidgetKind.ACTIONS, picks = picks, skin = Skin(Skin.Back.SOLID, shade))
+            val ink = com.norhaven.app.ui.OwnColor.ink("#0b7f78").let { if (shade == Skin.Shade.DARK) it.second else it.first }
+            assertEquals(android.graphics.PorterDuffColorFilter(ink, android.graphics.PorterDuff.Mode.SRC_ATOP), sign(own, R.id.sign2).colorFilter)
+            assertEquals("表情用本来的颜色", android.graphics.PorterDuffColorFilter(0, android.graphics.PorterDuff.Mode.SRC_ATOP), sign(own, R.id.sign3).colorFilter)
+            val drawn = listOf(R.id.sign2, R.id.sign3).map { (sign(own, it).drawable as android.graphics.drawable.BitmapDrawable).bitmap }
+            drawn.forEach { image -> assertTrue("画出了东西", (0 until image.width).any { x -> (0 until image.height).any { y -> android.graphics.Color.alpha(image.getPixel(x, y)) > 200 } }) }
         }
+        val missing = apply(sample.copy(looks = mapOf("abc" to Look("image:0123456789abcdef", "blue"))), WidgetKind.ACTIONS, picks = picks)
+        assertEquals("图片还没下载时先用原来的图标", sign(missing, R.id.sign1).colorFilter, sign(missing, R.id.sign2).colorFilter)
     }
 
     @Test

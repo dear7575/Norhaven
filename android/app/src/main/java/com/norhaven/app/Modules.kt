@@ -73,7 +73,7 @@ data class Module(val key: String, val kind: String, val name: String, val servi
             fun look(service: HubService) = sources.firstOrNull { it.id == service.sourceId }?.look
             services.firstOrNull { it.isMail }?.let { add(Module(MAIL, MAIL, it.name, service = it, enabled = it.enabled, picked = look(it))) }
             val komari = services.filter { it.isKomari }
-            if (komari.isNotEmpty()) add(Module(KOMARI, KOMARI, komari.singleOrNull()?.name ?: "Komari", service = komari.singleOrNull(), enabled = komari.any { it.enabled }, picked = komari.mapNotNull(::look).firstOrNull { it != Look() }))
+            if (komari.isNotEmpty()) add(Module(KOMARI, KOMARI, komari.singleOrNull()?.name ?: "Komari", service = komari.singleOrNull(), enabled = komari.any { it.enabled }, picked = komari.mapNotNull(::look).firstOrNull { it.chosen }))
             services.filter { !it.isKomari && !it.isMail }.forEach { add(Module(it.sourceId, it.kind, it.name, service = it, enabled = it.enabled, picked = look(it))) }
             sources.filter { it.fromScript }.forEach { add(Module("menu-${it.id}", SCRIPT, it.name, source = it, enabled = it.enabled)) }
         }

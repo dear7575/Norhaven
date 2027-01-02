@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -9,12 +10,13 @@ from urllib.parse import parse_qsl
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
 from app.services.bot_menu import FIRST_MESSAGE_ID, BotMenuError, bot_menus
 from app.services.bot_page import looks_like_markdown, read_markdown, read_page
 from app.services.notices import NoticeRateError, notice_service, plain_text, rich_text, split_message
+from app.services.pictures import PictureError, read_picture, site_icon
 from app.services.sse import sse_hub
 
 
@@ -67,9 +69,17 @@ class SourceUpdate(BaseModel):
     nightMute: bool | None = None
     enabled: bool | None = None
     chatId: str | None = Field(default=None, pattern=r"^-?\d{1,18}$")
-    # 图标和颜色是 App 里的名称，传空字符串恢复自动。
-    icon: str | None = Field(default=None, pattern=r"^[a-z]{0,20}$")
-    hue: str | None = Field(default=None, pattern=r"^[a-z]{0,20}$")
+    # 图标是 App 里的名称，或者“emoji:”加一个表情；颜色是名称或 #rrggbb。传空字符串恢复自动。
+    icon: str | None = Field(default=None, pattern=r"^(?:[a-z][a-z0-9-]{0,29}|emoji:[^\s,<>&\"']{1,24})?$")
+    hue: str | None = Field(default=None, pattern=r"^(?:[a-z]{1,20}|#[0-9a-f]{6})?$")
+    # 用图片时带上，PNG 的 base64。
+    picture: str | None = Field(default=None, min_length=1, max_length=140_000)
+
+
+class IconBody(BaseModel):
+    """取网站的图标，不填地址就取这个服务自己的。"""
+
+    url: str = Field(default="", max_length=500)
 
 
 class MenuBody(BaseModel):
@@ -114,7 +124,8 @@ def _source(row: dict[str, Any]) -> dict[str, Any]:
         "forwardTelegram": bool(row["forward_telegram"]), "nightMute": bool(row["night_mute"]),
         "token": row["token"] or None, "lastAt": row["last_at"],
         "enabled": bool(row["enabled"]), "chatId": row["chat_id"] or None, "menu": bool(row["menu"]), "online": bot_menus.online(row["id"]),
-        "icon": row["icon"], "hue": row["hue"], "autoHue": row["auto_hue"],
+        # pictures 让 App 知道这个版本能存表情、图片和自己调的颜色。
+        "icon": row["icon"], "hue": row["hue"], "autoHue": row["auto_hue"], "pictures": True,
     }
 
 
@@ -194,8 +205,43 @@ def update_source(source_id: str, body: SourceUpdate) -> dict[str, Any]:
     }
     changes = {key: int(value) if isinstance(value, bool) else value for key, value in values.items() if value not in (None, "")}
     changes |= {key: value for key, value in (("icon", body.icon), ("hue", body.hue)) if value is not None}
+    if body.picture is not None:
+        try:
+            digest, _ = read_picture(body.picture)
+        except PictureError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        notice_service.repository.set_picture(source_id, digest, body.picture)
+        changes["icon"] = f"image:{digest}"
+    elif body.icon is not None:
+        # 换成了别的图标，原来的图片不再留着。
+        notice_service.repository.set_picture(source_id, "", "")
     notice_service.repository.update_source(source_id, changes)
     return _source(_find_source(source_id))
+
+
+@router.get("/api/notice-sources/{source_id}/picture")
+def read_source_picture(source_id: str) -> Response:
+    """来源的图片。"""
+
+    data = notice_service.repository.picture(source_id)
+    if not data:
+        raise HTTPException(status_code=404, detail="没有图片")
+    return Response(base64.b64decode(data), media_type="image/png", headers={"Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/api/notice-sources/{source_id}/site-icon")
+def find_site_icon(source_id: str, body: IconBody) -> dict[str, str]:
+    """取一个网站的图标给 App 看，选好保存时才会存下来。"""
+
+    _find_source(source_id)
+    service = notice_service.repository.service(source_id.removeprefix("svc-")) if source_id.startswith("svc-") else None
+    address = body.url.strip() or (service or {}).get("base_url") or ""
+    if not address:
+        raise HTTPException(status_code=400, detail="请填写网址")
+    try:
+        return {"picture": base64.b64encode(site_icon(address)).decode()}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/api/notice-sources/{source_id}/token")

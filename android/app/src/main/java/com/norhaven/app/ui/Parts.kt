@@ -452,7 +452,6 @@ fun SwitchRow(title: String, checked: Boolean, icon: ImageVector? = null, note: 
 }
 
 /** 左右滑动选百分比。滑的时候 [onChange] 一直给出新的数，松手后才用 [onDone] 保存。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SlideRow(title: String, percent: Int, range: IntRange, icon: ImageVector, note: String? = null, onChange: (Int) -> Unit, onDone: () -> Unit) = Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -460,8 +459,21 @@ fun SlideRow(title: String, percent: Int, range: IntRange, icon: ImageVector, no
         Label(title, Type.row, Modifier.weight(1f))
         Label("$percent%", Type.value.digits, color = palette.text2)
     }
-    val state = rememberSliderState(percent.toFloat(), trackRange = range.first.toFloat()..range.last.toFloat())
-    LaunchedEffect(percent) { if (state.value.roundToInt() != percent) state.value = percent.toFloat() }
+    Slide(title, percent, range, onDone, track = {
+        Box(Modifier.fillMaxWidth().height(6.dp).background(palette.track, CircleShape)) {
+            Box(Modifier.fillMaxWidth((percent - range.first).toFloat() / (range.last - range.first)).fillMaxHeight().background(palette.switchOn, CircleShape))
+        }
+    }, onChange)
+    // 放在下面，滑动途中出现时不会把滑块顶走。
+    if (note != null) Label(note, Type.facts, Modifier.padding(bottom = 8.dp), palette.text3, lines = 2)
+}
+
+/** 滑块，[track] 是下面的细条。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun Slide(title: String, value: Int, range: IntRange, onDone: () -> Unit = {}, track: @Composable () -> Unit, onChange: (Int) -> Unit) {
+    val state = rememberSliderState(value.toFloat(), trackRange = range.first.toFloat()..range.last.toFloat())
+    LaunchedEffect(value) { if (state.value.roundToInt() != value) state.value = value.toFloat() }
     Slider(
         state = state,
         onValueChange = {
@@ -470,14 +482,8 @@ fun SlideRow(title: String, percent: Int, range: IntRange, icon: ImageVector, no
         },
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = title }, onValueChangeFinished = onDone,
         thumb = { Box(Modifier.size(24.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape).border(0.5.dp, palette.hairline, CircleShape)) },
-        track = {
-            Box(Modifier.fillMaxWidth().height(6.dp).background(palette.track, CircleShape)) {
-                Box(Modifier.fillMaxWidth((percent - range.first).toFloat() / (range.last - range.first)).fillMaxHeight().background(palette.switchOn, CircleShape))
-            }
-        },
+        track = { track() },
     )
-    // 放在下面，滑动途中出现时不会把滑块顶走。
-    if (note != null) Label(note, Type.facts, Modifier.padding(bottom = 8.dp), palette.text3, lines = 2)
 }
 
 /** 圆角方形开关，按住时滑块变宽。 */

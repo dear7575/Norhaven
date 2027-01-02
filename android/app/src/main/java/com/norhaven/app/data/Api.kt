@@ -1,5 +1,7 @@
 package com.norhaven.app.data
 
+import java.io.ByteArrayOutputStream
+import android.util.Base64
 import com.norhaven.app.notify.PushTarget
 import java.io.File
 import java.io.IOException
@@ -225,9 +227,18 @@ class Api(private val session: Session, private val kept: Kept? = null) {
             .apply { if (value.chatId != null) put("chatId", value.chatId) },
     ) { it.toNoticeSource() }
 
-    /** 换图标和颜色，传空的恢复自动。 */
-    suspend fun styleSource(id: String, icon: String, hue: String): NoticeSource =
-        call("PATCH", "/api/notice-sources/${segment(id)}", body = JSONObject().put("icon", icon).put("hue", hue)) { it.toNoticeSource() }
+    /** 换图标和颜色，传空的恢复自动；有 [picture] 时用图片，[icon] 是已经存着的图片时只换颜色。 */
+    suspend fun styleSource(id: String, icon: String, hue: String, picture: ByteArray? = null): NoticeSource =
+        call("PATCH", "/api/notice-sources/${segment(id)}", body = JSONObject().put("hue", hue).apply {
+            if (picture != null) put("picture", Base64.encodeToString(picture, Base64.NO_WRAP)) else if (Look.pictureOf(icon) == null) put("icon", icon)
+        }) { it.toNoticeSource() }
+
+    /** 来源的图片。 */
+    suspend fun picture(source: String): ByteArray = ByteArrayOutputStream().also { download("/api/notice-sources/${segment(source)}/picture", it) }.toByteArray()
+
+    /** 让服务器取网站的图标，[url] 为空时取这个服务自己的。 */
+    suspend fun siteIcon(source: String, url: String): ByteArray =
+        call("POST", "/api/notice-sources/${segment(source)}/site-icon", body = JSONObject().put("url", url)) { Base64.decode(it.getString("picture"), Base64.DEFAULT) }
 
     /** 停用后脚本照常能发，但服务器不保存也不提醒。 */
     suspend fun enableSource(id: String, on: Boolean): NoticeSource =
