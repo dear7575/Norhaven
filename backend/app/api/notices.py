@@ -67,6 +67,9 @@ class SourceUpdate(BaseModel):
     nightMute: bool | None = None
     enabled: bool | None = None
     chatId: str | None = Field(default=None, pattern=r"^-?\d{1,18}$")
+    # 图标和颜色是 App 里的名称，传空字符串恢复自动。
+    icon: str | None = Field(default=None, pattern=r"^[a-z]{0,20}$")
+    hue: str | None = Field(default=None, pattern=r"^[a-z]{0,20}$")
 
 
 class MenuBody(BaseModel):
@@ -111,6 +114,7 @@ def _source(row: dict[str, Any]) -> dict[str, Any]:
         "forwardTelegram": bool(row["forward_telegram"]), "nightMute": bool(row["night_mute"]),
         "token": row["token"] or None, "lastAt": row["last_at"],
         "enabled": bool(row["enabled"]), "chatId": row["chat_id"] or None, "menu": bool(row["menu"]), "online": bot_menus.online(row["id"]),
+        "icon": row["icon"], "hue": row["hue"], "autoHue": row["auto_hue"],
     }
 
 
@@ -176,7 +180,7 @@ def add_source(body: SourceBody) -> dict[str, Any]:
 
 @router.patch("/api/notice-sources/{source_id}")
 def update_source(source_id: str, body: SourceUpdate) -> dict[str, Any]:
-    """修改来源的名称和提醒方式。"""
+    """修改来源的名称、提醒方式、图标和颜色。"""
 
     source = _find_source(source_id)
     values = {
@@ -188,9 +192,9 @@ def update_source(source_id: str, body: SourceUpdate) -> dict[str, Any]:
         # 服务的名称在服务管理里改。
         "name": body.name.strip() if body.name and source["kind"] == "script" else None,
     }
-    notice_service.repository.update_source(source_id, {
-        key: int(value) if isinstance(value, bool) else value for key, value in values.items() if value not in (None, "")
-    })
+    changes = {key: int(value) if isinstance(value, bool) else value for key, value in values.items() if value not in (None, "")}
+    changes |= {key: value for key, value in (("icon", body.icon), ("hue", body.hue)) if value is not None}
+    notice_service.repository.update_source(source_id, changes)
     return _source(_find_source(source_id))
 
 

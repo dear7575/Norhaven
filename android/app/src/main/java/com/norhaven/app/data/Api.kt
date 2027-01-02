@@ -225,6 +225,10 @@ class Api(private val session: Session, private val kept: Kept? = null) {
             .apply { if (value.chatId != null) put("chatId", value.chatId) },
     ) { it.toNoticeSource() }
 
+    /** 换图标和颜色，传空的恢复自动。 */
+    suspend fun styleSource(id: String, icon: String, hue: String): NoticeSource =
+        call("PATCH", "/api/notice-sources/${segment(id)}", body = JSONObject().put("icon", icon).put("hue", hue)) { it.toNoticeSource() }
+
     /** 停用后脚本照常能发，但服务器不保存也不提醒。 */
     suspend fun enableSource(id: String, on: Boolean): NoticeSource =
         call("PATCH", "/api/notice-sources/${segment(id)}", body = JSONObject().put("enabled", on)) { it.toNoticeSource() }

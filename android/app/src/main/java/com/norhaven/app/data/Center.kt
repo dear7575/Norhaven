@@ -165,8 +165,11 @@ enum class NoticeLevel(val value: String, val label: String, val note: String) {
     }
 }
 
-/** 通知来源；[token] 只有脚本和其他软件才有。 */
-data class NoticeSource(val id: String, val kind: String, val name: String, val level: NoticeLevel, val telegram: Boolean, val nightMute: Boolean, val token: String?, val lastAt: Instant?, val chatId: String? = null, val menu: Boolean = false, val online: Boolean = false, val enabled: Boolean = true) {
+/** 模块或脚本的图标和颜色；[icon] 和 [hue] 是自己选的，没选为空，[auto] 是服务器分给脚本的颜色。 */
+data class Look(val icon: String = "", val hue: String = "", val auto: String = "")
+
+/** 通知来源；[token] 只有脚本和其他软件才有，[look] 为空表示服务器还不能存图标和颜色。 */
+data class NoticeSource(val id: String, val kind: String, val name: String, val level: NoticeLevel, val telegram: Boolean, val nightMute: Boolean, val token: String?, val lastAt: Instant?, val chatId: String? = null, val menu: Boolean = false, val online: Boolean = false, val enabled: Boolean = true, val look: Look? = null) {
     val fromScript get() = kind == "script"
 }
 
@@ -279,6 +282,7 @@ fun JSONObject.toNoticeSource() = NoticeSource(
     menu = optBoolean("menu"),
     online = optBoolean("online"),
     enabled = optBoolean("enabled", true),
+    look = if (has("hue")) Look(text("icon").orEmpty(), text("hue").orEmpty(), text("autoHue").orEmpty()) else null,
 )
 
 private fun JSONObject.number(name: String): Double? = if (isNull(name)) null else optDouble(name).takeIf { !it.isNaN() }

@@ -98,6 +98,22 @@ def test_backup_moves_to_a_new_server(make, dav) -> None:
     assert new.settings.load("phone.layout") == {"order": ["a"]} and new.settings.get("backup.auto") == "1" and cleared == [1]
 
 
+def test_icons_and_colours_are_restored(make, dav) -> None:
+    old, new = make("old"), make("new")
+    fill(old)
+    chosen, plain = old.repository.sources()[0]["id"], old.repository.add_source("路由器")
+    old.repository.update_source(chosen, {"icon": "globe", "hue": "pink"})
+    with old.engine.begin() as connection:
+        # 4.7.0 以前的备份没有颜色。
+        connection.execute(text("UPDATE notice_sources SET auto_hue = ''"))
+    old.save(True, "my backup password")
+    old.save_dav("https://nas.example.com/dav", "backup", "p@ss", "备份", 2)
+    old.run()
+    new.restore(next(iter(dav.files.values())), "my backup password")
+    assert (new.repository.source(chosen)["icon"], new.repository.source(chosen)["hue"]) == ("globe", "pink")
+    assert new.repository.source(plain)["auto_hue"]
+
+
 def test_only_own_old_files_are_cleaned(make, dav) -> None:
     service = make("one")
     service.save(True, "my backup password")

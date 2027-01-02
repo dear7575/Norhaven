@@ -5,6 +5,7 @@ import com.norhaven.app.Trouble
 import com.norhaven.app.data.Api
 import com.norhaven.app.data.ApiException
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.Look
 import com.norhaven.app.data.MailApi
 import com.norhaven.app.data.Node
 import com.norhaven.app.data.Notice
@@ -14,6 +15,7 @@ import com.norhaven.app.data.objects
 import com.norhaven.app.data.text
 import com.norhaven.app.ui.comingRenewals
 import com.norhaven.app.ui.dueText
+import com.norhaven.app.ui.sign
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -88,6 +90,8 @@ data class Snapshot(
     val sites: SitePart? = null,
     /** 添加了哪些模块，以及每种的第一个的编号。 */
     val added: Map<String, String> = emptyMap(),
+    /** 各个脚本的图标和颜色。 */
+    val looks: Map<String, Look> = emptyMap(),
 ) {
     /** 邮件和 Mailpit 加起来的未读；两个都没有时为空。 */
     val unread get() = listOfNotNull(mail, pit).ifEmpty { null }?.sumOf { it.unread }
@@ -102,7 +106,7 @@ data class Snapshot(
         .put("recent", JSONArray(recent.map { JSONObject().put("id", it.id).put("title", it.title).put("note", it.note).put("alert", it.alert).put("unread", it.unread).put("at", it.at?.toString()) }))
         .put("flows", flows?.let { list -> JSONArray(list.map { JSONObject().put("key", it.key).put("name", it.name).put("left", it.left).put("used", it.used).put("total", it.total).put("reset", it.reset?.toString()).put("expires", it.expires?.toString()) }) })
         .put("sites", sites?.let { part -> JSONObject().put("service", part.service).put("running", part.running).put("broken", JSONArray(part.broken)).put("certs", JSONArray(part.certs.map { JSONObject().put("title", it.title).put("expires", it.expires?.toString()) })) })
-        .put("added", JSONObject(added))
+        .put("added", JSONObject(added)).put("looks", JSONObject(looks.mapValues { (_, look) -> "${look.icon},${look.hue}" }))
         .put("nodes", nodes?.let { JSONObject().put("online", it.online).put("total", it.total).put("offline", JSONArray(it.offline)).put("up", it.up).put("down", it.down).put("list", JSONArray(it.list.map(::save))) })
         .put("renew", renew?.let { JSONObject().put("service", it.service).put("name", it.name).put("cost", it.cost).put("due", it.due?.toString()).put("count", it.count).put("sum", it.sum) })
         .toString()
@@ -144,6 +148,7 @@ data class Snapshot(
 
         private fun JSONObject.number(name: String) = optDouble(name).takeIf { !it.isNaN() }
         private fun JSONObject.numbers(name: String): List<Double?> = optJSONArray(name)?.let { list -> List(list.length()) { at -> list.optDouble(at).takeIf { !it.isNaN() } } }.orEmpty()
+        private fun JSONObject.texts(name: String): Map<String, String> = optJSONObject(name)?.let { list -> list.keys().asSequence().associateWith { list.getString(it) } }.orEmpty()
         private fun JSONObject.words(name: String): List<String> = optJSONArray(name)?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty()
 
         /** 更新 App 后格式变了时当作没有，重新读取。 */
@@ -161,7 +166,7 @@ data class Snapshot(
                 body.objects("recent").map { NoticeLine(it.getLong("id"), it.optString("title"), it.optString("note"), it.optBoolean("alert"), it.optBoolean("unread"), time(it.text("at"))) },
                 if (body.isNull("flows")) null else body.objects("flows").map { FlowLine(it.getString("key"), it.optString("name"), it.optLong("left"), it.optLong("used"), it.optLong("total"), day(it.text("reset")), time(it.text("expires"))) },
                 body.optJSONObject("sites")?.let { part -> SitePart(part.getString("service"), part.getInt("running"), part.words("broken"), part.objects("certs").map { CertLine(it.optString("title"), time(it.text("expires"))) }) },
-                body.optJSONObject("added")?.let { list -> list.keys().asSequence().associateWith { list.getString(it) } }.orEmpty(),
+                body.texts("added"), body.texts("looks").mapValues { (_, look) -> Look(look.substringBefore(','), look.substringAfter(',')) },
             )
         } catch (_: JSONException) {
             null
@@ -213,6 +218,7 @@ data class Snapshot(
             }
             val flows = several("substore", WidgetKind.FLOW, need(WidgetKind.FLOW), last.flows) { found -> found.flatMap { (service, facts) -> flows(service.id, facts as CardFacts.Subs) } }
             val sites = several("npm", WidgetKind.SITES, need(WidgetKind.SITES), last.sites) { found -> sites(found.map { it.first.id to it.second as CardFacts.Proxy }) }
+            val looks = async { if (!need(WidgetKind.ACTIONS)) emptyMap() else part(WidgetKind.ACTIONS, last.looks) { api.noticeSources().filter { it.fromScript }.associate { it.id to it.sign } } }
             val nodes = nodes(services)
             if (nodes == null && services.any { it.isKomari }) stale += WidgetKind.SERVERS
             val lined = nodes?.let { part ->
@@ -232,7 +238,7 @@ data class Snapshot(
             Snapshot(
                 Instant.now(), null, notices = notices.await().first, recent = notices.await().second, mail = mail.await(), pit = pit.await(), renew = renew.await(), flows = flows.await(), sites = sites.await(),
                 nodes = lined ?: last.nodes.takeIf { services.any { it.isKomari } }, added = services.asReversed().associate { it.kind to it.id },
-                pending = Trouble.of(services, overview.alerts).map(::line), stale = stale.toSet(),
+                pending = Trouble.of(services, overview.alerts).map(::line), stale = stale.toSet(), looks = looks.await(),
             )
         }
 

@@ -117,6 +117,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.ColorUtils
 import com.norhaven.app.data.Mail
 import com.norhaven.app.data.prettyCode
 import com.norhaven.app.data.shortTime
@@ -213,8 +214,15 @@ fun BigCode(code: String, modifier: Modifier = Modifier) = Text(
 private val LightTints = listOf(
     0xFFE6F4EE to 0xFF1F7A57, 0xFFE9EFFC to 0xFF3A62C4, 0xFFF4EAFA to 0xFF8A45B5, 0xFFFCF2DF to 0xFF8F5B0C,
     0xFFFDEAE9 to 0xFFB83A35, 0xFFE6F3F7 to 0xFF1F6D84, 0xFFF1F1F2 to 0xFF55575D,
+    0xFFFDE8F2 to 0xFFC4317F, 0xFFECEAFE to 0xFF5B45D6, 0xFFDFF3FF to 0xFF0A82C0, 0xFFEEF6D8 to 0xFF668A08, 0xFFF3E7DF to 0xFF74452C, 0xFFF3E2EA to 0xFF7A2350,
 )
-private val DarkTints = listOf(0xFF2F4A43, 0xFF2C3A55, 0xFF4A3357, 0xFF50402A, 0xFF51302F, 0xFF33424A, 0xFF3A3A40)
+private val DarkTints = listOf(
+    0xFF26543F, 0xFF2B4172, 0xFF56336F, 0xFF66480F, 0xFF632D2D, 0xFF17505E, 0xFF3D3E44,
+    0xFF7A2A58, 0xFF41339A, 0xFF0C5D90, 0xFF4E6212, 0xFF553D30, 0xFF4F1F3E,
+)
+
+/** 头像用前几种颜色。 */
+private const val AVATARS = 7
 
 @Composable
 fun Avatar(name: String, size: Dp = 38.dp) {
@@ -224,16 +232,26 @@ fun Avatar(name: String, size: Dp = 38.dp) {
 fun avatarLetter(name: String) = name.firstOrNull(Char::isLetterOrDigit)?.uppercase() ?: "@"
 
 /** 头像在浅色和深色下的底色与字色，给桌面组件用。 */
-fun avatarTint(name: String): Pair<Pair<Int, Int>, Pair<Int, Int>> = Math.floorMod(name.hashCode(), Hue.entries.size).let { index ->
+fun avatarTint(name: String): Pair<Pair<Int, Int>, Pair<Int, Int>> = Math.floorMod(name.hashCode(), AVATARS).let { index ->
     (LightTints[index].first.toInt() to LightTints[index].second.toInt()) to (DarkTints[index].toInt() to android.graphics.Color.WHITE)
 }
 
 /** 写着字母的色块，颜色由 [seed] 决定。 */
 @Composable
-fun LetterTile(text: String, seed: String, size: Dp = 38.dp, dot: Color? = null) = Tile(Hue.entries[Math.floorMod(seed.hashCode(), Hue.entries.size)], size, dot) {
+fun LetterTile(text: String, seed: String, size: Dp = 38.dp, dot: Color? = null) = Tile(Hue.entries[Math.floorMod(seed.hashCode(), AVATARS)], size, dot) {
     val scale = if (text.length > 1) 0.37f else 0.42f
     Label(text, Type.row.copy(fontSize = (size.value * scale).sp, lineHeight = (size.value * 0.5f).sp), Modifier.clearAndSetSemantics {}, it)
 }
+
+/** 选颜色时的圆点。 */
+@Composable
+internal fun swatch(hue: Hue) = if (palette.dark) Color(soft(hue)) else Color(LightTints[hue.ordinal].second)
+
+/** 直接画在深色底上的图标用的颜色：字色和浅底各一半，够亮也还分得清。 */
+private fun soft(hue: Hue) = LightTints[hue.ordinal].let { (back, front) -> ColorUtils.blendARGB(back.toInt(), front.toInt(), 0.5f) }
+
+/** 桌面组件上图标的颜色，浅色和深色底各一个。 */
+fun inkOf(hue: Hue): Pair<Int, Int> = LightTints[hue.ordinal].second.toInt() to soft(hue)
 
 /** 第 [index] 种配色的底色和字色。 */
 @Composable

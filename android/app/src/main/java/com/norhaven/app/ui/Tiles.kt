@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.norhaven.app.Tab
 import com.norhaven.app.data.HubService
+import com.norhaven.app.AppModel
 import com.norhaven.app.data.Mail
 import com.norhaven.app.data.Notice
 import com.norhaven.app.data.Store
@@ -40,8 +41,8 @@ import java.security.Key
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-/** 色块的颜色，顺序与头像的配色一致。 */
-enum class Hue { GREEN, BLUE, PURPLE, AMBER, RED, TEAL, GRAY }
+/** 色块的颜色，顺序与头像的配色一致；头像只用前 7 种，新的加在后面，免得原来的头像变色。 */
+enum class Hue { GREEN, BLUE, PURPLE, AMBER, RED, TEAL, GRAY, PINK, INDIGO, SKY, LIME, BROWN, PLUM }
 
 /** 圆角色块，里面放图标或文字；[dot] 为右上角的状态圆点。 */
 @Composable
@@ -142,6 +143,9 @@ val SERVICES = linkedMapOf(
 /** 由 Norhaven 自己做的，不用填地址和密码。 */
 val HubService.plain get() = kind == "sites" || kind == "docker"
 
+/** 服务的图标和颜色，选过的按选的来。 */
+fun AppModel.face(service: HubService) = hub.source(service.sourceId)?.look.or(service.look.run { icon to hue })
+
 /** 认不出的服务按普通应用显示，例如服务器比 App 新。 */
 val HubService.look get() = SERVICES[kind] ?: ServiceKind(name, name, "", Glyph.Apps, Hue.GRAY)
 
@@ -158,9 +162,10 @@ fun noticeIcon(kind: String, text: String): Pair<ImageVector, Hue> {
     }
 }
 
+/** 来源选过图标和颜色的按选的来，告警的底色总是红的。 */
 @Composable
-fun NoticeTile(notice: Notice, size: Dp = 38.dp) {
-    val (icon, hue) = noticeIcon(notice.kind, "${notice.title} ${notice.source}")
+fun NoticeTile(model: AppModel, notice: Notice, size: Dp = 38.dp) {
+    val (icon, hue) = model.hub.source(notice.sourceId)?.look.or(noticeIcon(notice.kind, "${notice.title} ${notice.source}"))
     IconTile(icon, if (notice.alert) Hue.RED else hue, size)
 }
 

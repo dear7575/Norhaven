@@ -107,7 +107,7 @@ class FakeHub(private val now: Instant) {
         incidents += JSONObject().put("id", 7).put("service", "k1").put("node", "n1").put("name", "东京 02").put("started", at(730)).put("told", at(600)).put("ended", if (over) at(90) else JSONObject.NULL).put("seconds", if (over) 640 else 730)
             .put("items", JSONArray(listOf(
                 one("site", "博客", 640, JSONObject("""{"type":"site","service":"w1","id":"1","name":"博客"}""")), one("site", "网盘", 635, JSONObject("""{"type":"site","service":"w1","id":"2","name":"网盘"}""")),
-                one("docker", "东京 02", 420, JSONObject("""{"type":"docker","service":"d1","id":"h2","name":"东京 02"}""")), one("script", "备份脚本", 300, null),
+                one("docker", "东京 02", 420, JSONObject("""{"type":"docker","service":"d1","id":"h2","name":"东京 02"}""")), one("script", "备份脚本", 300, JSONObject("""{"type":"script","service":"","id":"backup","name":"备份脚本"}""")),
             )))
         add("svc-k1", if (over) "东京 02 已恢复在线" else "东京 02 离线，影响 2 个网址", if (over) "离线 11 分钟，2 个网址都恢复了" else "博客、网盘", 10, alert = !over)
             .put("about", JSONObject("""{"type":"node","service":"k1","id":"n1","name":"东京 02","incident":7}"""))
@@ -274,6 +274,7 @@ class FakeHub(private val now: Instant) {
     private fun source(id: String, kind: String, name: String, level: String, token: String?, minutesAgo: Long) {
         sources += JSONObject().put("id", id).put("kind", kind).put("name", name).put("level", level).put("forwardTelegram", false).put("nightMute", false)
             .put("token", token ?: JSONObject.NULL).put("lastAt", now.minusSeconds(minutesAgo * 60).toString())
+            .put("icon", "").put("hue", "").put("autoHue", if (kind == "script") COLOURS[sources.count { it.getString("kind") == "script" }] else "")
     }
 
     fun add(source: String, title: String, body: String, minutesAgo: Long, unread: Boolean = true, alert: Boolean = false): JSONObject {
@@ -402,6 +403,9 @@ class FakeHub(private val now: Instant) {
     private fun error(text: String) = JSONObject().put("error", text).put("status", if (text == "Not Found") 404 else 502)
 
     companion object {
+        /** 服务器依次分给脚本的颜色。 */
+        private val COLOURS = listOf("teal", "amber", "purple", "green", "pink", "blue")
+
         /** 示例里“邮件”的编号。 */
         const val MAIL = "m1"
         const val MAIL_LOST = "管理密码已更换，请重新填写"

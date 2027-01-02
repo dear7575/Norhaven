@@ -80,7 +80,7 @@ fun NoticeSheet(model: AppModel, notice: Notice, onDismiss: () -> Unit) = Sheet(
     val layout = remember(notice) { notice.page?.layout(root = false, inside = true) }
     Card(radius = 16.dp, padding = PaddingValues(16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            NoticeTile(notice)
+            NoticeTile(model, notice)
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                 Label(notice.title, Type.row, color = if (notice.alert) palette.danger else palette.text, lines = 4)
                 Label("${notice.source} · ${fullTime(notice.at)}", Type.facts.digits, color = palette.text3)

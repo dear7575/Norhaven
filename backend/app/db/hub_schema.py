@@ -313,10 +313,14 @@ ADDED_COLUMNS = {
     "hub_services": {"enabled": "INTEGER NOT NULL DEFAULT 1", "seen": "TEXT NOT NULL DEFAULT ''"},
     "notice_sources": {
         "chat_id": "TEXT NOT NULL DEFAULT ''", "menu": "INTEGER NOT NULL DEFAULT 0", "enabled": "INTEGER NOT NULL DEFAULT 1",
+        # icon 和 hue 是自己选的图标和颜色，没选为空；auto_hue 是没选颜色时脚本用的，分好后不再变。
+        "icon": "TEXT NOT NULL DEFAULT ''", "hue": "TEXT NOT NULL DEFAULT ''", "auto_hue": "TEXT NOT NULL DEFAULT ''",
     },
     # mail 不为空的是新邮件，只用来提醒，不显示在通知列表里；about 说明是哪个节点或网址，level 为单独设置的提醒方式。
     "notices": {"page": "TEXT", "mail": "TEXT", "about": "TEXT", "level": "TEXT NOT NULL DEFAULT ''"},
 }
+# 分给脚本的颜色，名称与 App 里的一致，排在前面的彼此更容易分清；红色留给告警。
+HUES = ("teal", "amber", "purple", "green", "pink", "blue", "lime", "indigo", "sky", "brown", "plum", "gray")
 # 移除模块时一起删除的内容。
 OWNED = (
     "DELETE FROM hub_alerts WHERE service_id = :id",
@@ -339,6 +343,19 @@ OWNED = (
 )
 
 
+def paint_scripts(connection: Connection) -> None:
+    """给还没有颜色的脚本各分一种，用得最少的优先，脚本之间尽量不重复。"""
+
+    rows = connection.execute(text(
+        "SELECT id, hue, auto_hue FROM notice_sources WHERE kind = 'script' ORDER BY created_at, rowid"
+    )).mappings().all()
+    used = [row["hue"] or row["auto_hue"] for row in rows]
+    for row in rows:
+        if not row["auto_hue"]:
+            used.append(min(HUES, key=used.count))
+            connection.execute(text("UPDATE notice_sources SET auto_hue = :hue WHERE id = :id"), {"id": row["id"], "hue": used[-1]})
+
+
 def prepare(connection: Connection) -> None:
     """建立缺少的表和列。"""
 
@@ -349,4 +366,5 @@ def prepare(connection: Connection) -> None:
         for name, kind in columns.items():
             if name not in known:
                 connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {kind}"))
+    paint_scripts(connection)
     connection.execute(text("CREATE INDEX IF NOT EXISTS idx_notices_created ON notices (created_at)"))

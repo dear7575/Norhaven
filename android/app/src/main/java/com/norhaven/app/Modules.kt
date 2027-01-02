@@ -1,6 +1,7 @@
 package com.norhaven.app
 
 import com.norhaven.app.data.HubService
+import com.norhaven.app.data.Look
 import com.norhaven.app.data.NoticeSource
 
 /**
@@ -46,8 +47,8 @@ enum class Tab(val kind: String, val label: String) {
     }
 }
 
-/** 可以单独添加、停用和移除的一项：邮件、Komari、一个接入的服务，或一个脚本；总览和通知固定都有。 */
-data class Module(val key: String, val kind: String, val name: String, val service: HubService? = null, val source: NoticeSource? = null, val enabled: Boolean = true) {
+/** 可以单独添加、停用和移除的一项：邮件、Komari、一个接入的服务，或一个脚本；总览和通知固定都有。[picked] 是服务自己选的图标和颜色。 */
+data class Module(val key: String, val kind: String, val name: String, val service: HubService? = null, val source: NoticeSource? = null, val enabled: Boolean = true, val picked: Look? = null) {
     /** 带菜单的脚本。 */
     val menu get() = source?.takeIf { it.menu }
 
@@ -67,13 +68,14 @@ data class Module(val key: String, val kind: String, val name: String, val servi
         val home = Module(HOME, HOME, "总览")
         val notices = Module(NOTICES, NOTICES, "通知")
 
-        /** 添加了的模块，包括停用的。几个 Komari 的节点放在一起显示，合成一项。 */
-        fun all(services: List<HubService>, scripts: List<NoticeSource>): List<Module> = buildList {
-            services.firstOrNull { it.isMail }?.let { add(Module(MAIL, MAIL, it.name, service = it, enabled = it.enabled)) }
+        /** 添加了的模块，包括停用的。几个 Komari 的节点放在一起显示，合成一项，图标用第一个选过的。 */
+        fun all(services: List<HubService>, sources: List<NoticeSource>): List<Module> = buildList {
+            fun look(service: HubService) = sources.firstOrNull { it.id == service.sourceId }?.look
+            services.firstOrNull { it.isMail }?.let { add(Module(MAIL, MAIL, it.name, service = it, enabled = it.enabled, picked = look(it))) }
             val komari = services.filter { it.isKomari }
-            if (komari.isNotEmpty()) add(Module(KOMARI, KOMARI, komari.singleOrNull()?.name ?: "Komari", service = komari.singleOrNull(), enabled = komari.any { it.enabled }))
-            services.filter { !it.isKomari && !it.isMail }.forEach { add(Module(it.sourceId, it.kind, it.name, service = it, enabled = it.enabled)) }
-            scripts.forEach { add(Module("menu-${it.id}", SCRIPT, it.name, source = it, enabled = it.enabled)) }
+            if (komari.isNotEmpty()) add(Module(KOMARI, KOMARI, komari.singleOrNull()?.name ?: "Komari", service = komari.singleOrNull(), enabled = komari.any { it.enabled }, picked = komari.mapNotNull(::look).firstOrNull { it != Look() }))
+            services.filter { !it.isKomari && !it.isMail }.forEach { add(Module(it.sourceId, it.kind, it.name, service = it, enabled = it.enabled, picked = look(it))) }
+            sources.filter { it.fromScript }.forEach { add(Module("menu-${it.id}", SCRIPT, it.name, source = it, enabled = it.enabled)) }
         }
     }
 }

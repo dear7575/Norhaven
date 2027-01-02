@@ -23,6 +23,7 @@ import com.norhaven.app.data.ServiceAction
 import com.norhaven.app.data.parsing
 import com.norhaven.app.data.spaced
 import com.norhaven.app.notify.Notifier
+import com.norhaven.app.widget.Widgets
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -532,6 +533,15 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     val scripts get() = sources.orEmpty().filter { it.fromScript }
 
     fun source(id: String?) = sources?.firstOrNull { it.id == id }
+
+    /** 已经读到的通知里，这个来源最新的一条；告警总是红色，不算。 */
+    fun latest(source: NoticeSource) = (allRecent + allNotices.items).filter { it.sourceId == source.id && !it.alert }.maxByOrNull { it.id }
+
+    /** 换图标和颜色，传空的恢复自动；桌面组件上的脚本按钮也跟着变。 */
+    suspend fun restyle(source: NoticeSource, icon: String, hue: String): String? = model.action { api ->
+        keep(api.styleSource(source.id, icon, hue))
+        Widgets.refresh(model.getApplication())
+    }
 
     /** 添加后打开它的设置，里面有要填进脚本的地址。 */
     suspend fun addSource(name: String): String? = model.action { api ->

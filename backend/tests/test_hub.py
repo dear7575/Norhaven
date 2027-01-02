@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from app.db.credential_migration import prepare_stored_credentials
 from app.db.hub_repository import HubRepository, service_source_id
+from app.db.hub_schema import HUES
 from app.db.settings_repository import create_settings_engine
 from app.services.alerts import AlertService, duration_text
 from app.services.hub import HubMonitor, HubService, normalize_url
@@ -264,6 +265,44 @@ def test_sources_and_notices_can_be_managed(test_client, inbound, notices) -> No
     assert inbound.post(f"/api/notify/{renewed}", json={"title": "x"}).status_code == 401
     assert test_client.get("/api/notices").json()["total"] == 2
     assert test_client.patch(url, json={"level": "ring"}).status_code == 404
+
+
+def test_icon_and_colour_can_be_chosen(test_client, inbound, notices) -> None:
+    source = test_client.post("/api/notice-sources", json={"name": "备份脚本"}).json()
+    url = f"/api/notice-sources/{source['id']}"
+    assert (source["icon"], source["hue"]) == ("", "") and source["autoHue"] in HUES
+
+    changed = test_client.patch(url, json={"icon": "database", "hue": "purple"}).json()
+    assert (changed["icon"], changed["hue"], changed["autoHue"]) == ("database", "purple", source["autoHue"])
+    # 改别的设置时不动图标和颜色，传空的才恢复自动。
+    assert test_client.patch(url, json={"level": "list", "name": "备份"}).json()["hue"] == "purple"
+    restored = test_client.patch(url, json={"icon": "", "hue": ""}).json()
+    assert (restored["icon"], restored["hue"], restored["name"]) == ("", "", "备份")
+    assert test_client.patch(url, json={"hue": "red; x"}).status_code == 422
+
+    # 接入的服务也能选，但没有自动分的颜色。
+    service = notices.repository.add_service("komari", "Komari", "https://status.example.com", "")
+    chosen = test_client.patch(f"/api/notice-sources/{service_source_id(service)}", json={"icon": "globe", "hue": "pink"}).json()
+    assert (chosen["icon"], chosen["hue"], chosen["autoHue"], chosen["name"]) == ("globe", "pink", "", "Komari")
+
+
+def test_scripts_get_different_colours(notices) -> None:
+    repository = notices.repository
+    first = repository.add_source("脚本 1")
+    repository.update_source(first, {"hue": HUES[1]})
+    for index in range(2, len(HUES)):
+        repository.add_source(f"脚本 {index}")
+    rows = repository.sources()
+    shown = [row["hue"] or row["auto_hue"] for row in rows if row["kind"] == "script"]
+    assert len(shown) == len(HUES) - 1 == len(set(shown))
+
+    # 更新前就有的脚本，启动时补上颜色；再次启动不变，删掉一个也不影响别的。
+    with repository.engine.begin() as connection:
+        connection.execute(text("UPDATE notice_sources SET hue = '', auto_hue = ''"))
+    colours = {row["id"]: row["auto_hue"] for row in HubRepository(repository.engine).sources() if row["kind"] == "script"}
+    assert "" not in colours.values() and len(set(colours.values())) == len(colours)
+    repository.delete_source(first)
+    assert all(row["auto_hue"] == colours[row["id"]] for row in HubRepository(repository.engine).sources() if row["kind"] == "script")
 
 
 def test_old_notices_are_removed(notices) -> None:

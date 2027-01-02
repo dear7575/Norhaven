@@ -70,6 +70,10 @@ private fun InAppGroup(model: AppModel, module: Module, more: @Composable () -> 
     val card = model.cards.firstOrNull { it.key == module.key }
     SwitchRow("在总览显示", card?.shown == true) { model.showCard(module.key, it) }
     model.hub.source(module.service?.sourceId)?.let { source ->
+        if (source.look != null) {
+            Divider()
+            LookRow(model, module, source)
+        }
         Divider()
         SettingRow("提醒方式", Glyph.Bell, value = source.level.label, go = Go.NEXT) { model.levelOf = source.id }
     }
@@ -272,7 +276,7 @@ fun KomariSettings(root: Root) {
             return@RootPage
         }
         // 排序和总览里几个 Komari 是同一项，开关和移除则各管各的。
-        val module = Module(Module.KOMARI, Module.KOMARI, service.name, service, enabled = service.enabled)
+        val module = Module(Module.KOMARI, Module.KOMARI, service.name, service, enabled = service.enabled, picked = hub.source(service.sourceId)?.look)
         if (all.size > 1) block(8.dp) { WhichService(all, service.id) { chosen = it } }
         block(if (all.size > 1) 14.dp else 8.dp) { ModuleHead(model, module) }
         if (ready) komariGroups(model) else if (service.enabled && !service.signed) block {
@@ -344,7 +348,7 @@ fun ModulePage(model: AppModel, onBack: () -> Unit) {
         val source = module.source
         when {
             source != null -> {
-                sourceGroups(model, source)
+                sourceGroups(model, module, source)
                 block { InAppGroup(model, module) }
                 block { RemoveButton(module, "它的 Token 会立即失效，脚本不能再发通知。已收到的通知会保留。") { model.hub.deleteSource(source).also { if (it == null) onBack() } } }
             }

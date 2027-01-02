@@ -35,7 +35,10 @@ import com.norhaven.app.notify.EXTRA_MAIL
 import com.norhaven.app.notify.EXTRA_NOTICE
 import com.norhaven.app.notify.EXTRA_SERVICE
 import com.norhaven.app.ui.avatarLetter
+import com.norhaven.app.ui.Hue
+import com.norhaven.app.ui.Sign
 import com.norhaven.app.ui.avatarTint
+import com.norhaven.app.ui.inkOf
 import com.norhaven.app.ui.percent
 import com.norhaven.app.ui.pingText
 import com.norhaven.app.ui.pingTop
@@ -316,8 +319,11 @@ class WidgetViews(
             setTextViewText(text, action?.label ?: pick.name)
             show(text, !low)
             setContentDescription(box, action?.label ?: pick.name)
-            setImageViewResource(sign, action?.icon ?: R.drawable.widget_script)
-            tone(sign, Tone.CONTROL, "setColorFilter")
+            // 脚本用它自己的图标和颜色，还没读到时和别的按钮一样。
+            val look = if (action == null) shot.looks[pick.key.removePrefix(QuickAction.SCRIPT)] else null
+            setImageViewResource(sign, action?.icon ?: Sign.of(look?.icon)?.widget ?: R.drawable.widget_script)
+            val ink = Hue.entries.firstOrNull { it.name.equals(look?.hue, ignoreCase = true) }?.let(::inkOf)
+            if (ink != null) paint.pair(this, sign, "setColorFilter", ink.first, ink.second) else tone(sign, Tone.CONTROL, "setColorFilter")
             setOnClickPendingIntent(box, activity(intent(action, pick, shot).setData(Uri.parse("norhaven:widget/action/${pick.key}"))))
         }
     }

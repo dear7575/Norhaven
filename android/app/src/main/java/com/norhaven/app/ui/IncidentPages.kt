@@ -94,9 +94,9 @@ private fun StateCard(one: Incident) = Card(padding = PaddingValues(14.dp)) {
 @Composable
 private fun AffectedRow(model: AppModel, item: Affected) {
     val (icon, hue) = when (item.kind) {
-        "script" -> Glyph.Code to Hue.GRAY
-        "docker" -> Glyph.Box to Hue.TEAL
-        else -> Glyph.Globe to Hue.PURPLE
+        "script" -> model.hub.source(item.about?.id)?.face ?: (Glyph.Code to Hue.GRAY)
+        "docker" -> model.hub.source("svc-${item.about?.service}")?.look.or(Glyph.Box to Hue.TEAL)
+        else -> model.hub.source("svc-${item.about?.service}")?.look.or(Glyph.Globe to Hue.PURPLE)
     }
     val note = if (item.ended != null) "已恢复，断了 ${spanText(Duration.between(item.started, item.ended))}" else "${verb(item)} ${spanText(Duration.between(item.started, Instant.now()))}"
     val open = item.about?.let { about -> model.opener(about) }
